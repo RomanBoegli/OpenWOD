@@ -46,18 +46,29 @@ const STATE_TEXT: Record<RowState, string> = { new: 'New', renamed: 'New · id t
 export function ImportPreview({ file, fileName, entries, difficulty, onOpenInEditor, onConfirm, onClose }: ImportPreviewProps) {
   const workouts = file.kind === 'pack' ? file.pack.workouts : [file.workout];
   const collections = file.kind === 'pack' ? file.pack.collections : [];
-  const [rows, setRows] = useState<ImportRow[]>(() => rowsFor(workouts, entries));
-  const [busy, setBusy] = useState(false);
+  /** The action picked for a row, by workout id. A row without one keeps the default of its state. */
+  const [chosen, setChosen] = useState<Record<string, PackDecision['action']>>({});
   const [error, setError] = useState('');
+  // The rows follow the library: a file picked before the library has answered is recognised once it has, and a choice
+  // is kept while its row still offers it (Replace needs a newer version of a saved workout).
+  const current = useMemo(() => rowsFor(workouts, entries).map((row): ImportRow => {
+    const action = chosen[row.workout.id];
+    if (!action || action === row.decision.action) return row;
+    if (action !== 'replace') return { ...row, decision: { action } };
+    return row.state === 'newer' && row.match?.source === 'saved' ? { ...row, decision: { action: 'replace', id: row.match.workout.id, expectedRevision: row.match.workout.revision } } : row;
+  }), [workouts, entries, chosen]);
+  /** The rows as they were when the import began. They stand still while it runs, or every row would turn into "Already in your library" before the dialog closes. */
+  const [importingRows, setImportingRows] = useState<ImportRow[]>();
+  const busy = importingRows !== undefined;
+  const rows = importingRows ?? current;
   const summaries = useMemo(() => new Map(workouts.map(workout => [workout.id, summariseWorkout(workout, { difficulty })])), [workouts, difficulty]);
   const importing = rows.filter(row => row.decision.action !== 'skip').length;
   const single = file.kind === 'workout';
   /** A single workout the editor can represent opens in it once saved. */
   const editable = useMemo(() => file.kind === 'workout' && workoutToBuilder(file.workout) !== null, [file]);
-  const setDecision = (id: string, decision: PackDecision) => setRows(current => current.map(row => row.workout.id === id ? { ...row, decision } : row));
   const confirm = async () => {
-    setBusy(true); setError('');
-    try { await onConfirm(workouts, collections, Object.fromEntries(rows.map(row => [row.workout.id, row.decision]))); } catch (failure) { setError(failure instanceof Error ? failure.message : 'The import failed.'); setBusy(false); }
+    setImportingRows(rows); setError('');
+    try { await onConfirm(workouts, collections, Object.fromEntries(rows.map(row => [row.workout.id, row.decision]))); } catch (failure) { setError(failure instanceof Error ? failure.message : 'The import failed.'); setImportingRows(undefined); }
   };
   return <div className={styles.preview}>
     <p className={shared.dialogIntro}>{file.kind === 'pack' ? `Pack “${file.pack.title ?? fileName}” with ${workouts.length} ${workouts.length === 1 ? 'workout' : 'workouts'}${collections.length ? ` and ${collections.length} ${collections.length === 1 ? 'collection' : 'collections'}` : ''}.` : `One workout from ${fileName}.`} Imports become copies in your library; nothing starts until you press Start.</p>
@@ -74,7 +85,7 @@ export function ImportPreview({ file, fileName, entries, difficulty, onOpenInEdi
           </div>
           <label className={styles.decision}>Action<select value={row.decision.action} aria-label={`Action for ${row.workout.title}`} onChange={event => {
             const action = event.target.value as PackDecision['action'];
-            setDecision(row.workout.id, action === 'replace' && row.match ? { action: 'replace', id: row.match.workout.id, expectedRevision: row.match.workout.revision } : action === 'skip' ? { action: 'skip' } : { action: 'copy' });
+            setChosen(picked => ({ ...picked, [row.workout.id]: action }));
           }}>
             <option value="copy">{row.state === 'already' || row.state === 'newer' ? 'Import another copy' : 'Import'}</option>
             <option value="skip">Skip</option>

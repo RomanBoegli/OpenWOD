@@ -46,6 +46,33 @@ test.describe('workout packs and provenance', () => {
     expect(replaced.document.sharing).toEqual({ id: 'share-b', sourceRevision: 2 });
   });
 
+  test('a pack picked before the library has answered is recognised once it has', async ({ page, api }) => {
+    // Another device imported Fran A. This one has no copy of the library yet, and its first load is held back.
+    expect((await api.put('/api/v1/workouts/fran-a', { document: shared('fran-a', 'Fran A', 'share-a', 1) })).status).toBe(201);
+    let answer!: () => void;
+    const held = new Promise<void>(resolve => { answer = resolve; });
+    await page.route(/\/api\/v1\/workouts(\?.*)?$/, async route => { await held; await route.continue(); });
+    await page.goto('/');
+    await page.locator('input[type=file]').setInputFiles(packFile({ workouts: [shared('fran-a', 'Fran A', 'share-a', 1), shared('fran-b', 'Fran B', 'share-b', 1)], collections: [] }));
+    const dialog = page.getByRole('dialog', { name: 'Preview your WOD' });
+    const rows = dialog.getByRole('list', { name: 'Workouts in the file' }).getByRole('listitem');
+    await expect(rows).toHaveCount(2);
+    // Nothing is known yet, and Fran B gets another choice than its default meanwhile.
+    await expect(rows.first()).toContainText('New');
+    await dialog.getByRole('combobox', { name: 'Action for Fran B' }).selectOption('skip');
+    answer();
+    // The library arrives with the preview open: Fran A is known and skipped, and the choice made for Fran B stays.
+    await expect(rows.first()).toContainText('Already in your library as “Fran A”');
+    await expect(dialog.getByRole('combobox', { name: 'Action for Fran A' })).toHaveValue('skip');
+    await expect(dialog.getByRole('combobox', { name: 'Action for Fran B' })).toHaveValue('skip');
+    await expect(dialog.getByRole('button', { name: /Import/ })).toBeDisabled();
+    await dialog.getByRole('combobox', { name: 'Action for Fran B' }).selectOption('copy');
+    await dialog.getByRole('button', { name: 'Import 1 workout' }).click();
+    await expect(page.getByText('Import done: 1 imported, 1 skipped.')).toBeVisible();
+    expect((await api.get<{ workouts: { id: string }[] }>('/api/v1/workouts')).workouts.map(item => item.id).sort()).toEqual(['fran-a', 'fran-b']);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
   test('exporting assigns a sharing identity once, and a collection exports as a pack after a preview', async ({ page, api }) => {
     expect((await api.put('/api/v1/workouts/mine', { document: { ...bundledWorkout('cindy'), id: 'mine', revision: 1, title: 'Mine', sharing: undefined } })).status).toBe(201);
     await page.goto('/#/wod/mine');
