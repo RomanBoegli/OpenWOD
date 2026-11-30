@@ -54,9 +54,11 @@ A change there is a change in behaviour and must be deliberate.
 
 ## Recorded voices
 
-`npm run cues:generate` renders five English voice packs with [Piper](https://github.com/OHF-Voice/piper1-gpl) into `apps/web/public/cues/<pack>/` (needs `uv` and `ffmpeg`. `CUE_PACKS=british` renders one): the fixed cues (Go, Rest, countdown, A, B, Next, Last interval, …) as `<cue>.mp3`, every bundled movement's spoken name under `names/<movement-id>.mp3`, and the few names a bundled workout writes differently from its record under `names/text/<slug>.mp3`, about 300 clips and 3 MB per pack.
-Names the bundled workouts write differently from their record ("Plank rows" for Renegade rows) are recorded as written under `names/text/<slug>.mp3`. `npm run workouts:bundle` lists them in `packages/domain/src/generated/cue-phrases.json`, and the app plays a record's clip only for the record's own name (AUD-10).
-The list of packs and cue texts lives in `scripts/generate-cues.ts`. `scripts/render-cues.py` does the synthesis with the Piper Python API so a voice model loads once per pack.
+`npm run cues:generate` renders five English voice packs with [Piper](https://github.com/OHF-Voice/piper1-gpl) into `apps/web/public/cues/<pack>/` (needs `uv` and `ffmpeg`. `CUE_PACKS=british` renders one): the fixed cues (Go, Rest, countdown, A, B, Next, Last interval, …) as `<cue>.mp3`, every bundled movement's spoken name under `names/<movement-id>.mp3`, and every alias under `names/text/<slug>.mp3`, about 1400 clips and 13 MB per pack.
+An alias of other words ("Plank rows" for Renegade rows) is recorded as written under `names/text/<slug>.mp3`, and so is a name a bundled workout writes differently from its record.
+`npm run workouts:bundle` lists them in `packages/domain/src/generated/cue-phrases.json`, and the app plays a record's clip only for the record's own name (AUD-10).
+An abbreviation ("DB RDLs", "C2B", "Row (cal)") gets no clip of its own: the app says it in full, with its record's clip.
+The list of packs and cue texts lives in `scripts/generate-cues.ts`. `scripts/render-cues.py` does the synthesis with the Piper Python API so a voice model loads once per pack, and renders the packs side by side, one process each.
 Every clip is trimmed and brought to the same level (-18 dBFS RMS, peaks under -1 dBFS) in two ffmpeg passes, because single-pass loudness normalisation cannot measure clips this short.
 Piper samples noise on every synthesis, so a clip can once in a while come out silent and is then synthesised again, up to three times, before the render fails naming that clip.
 A pack rendered by an older version of the scripts is rendered again, not resumed.

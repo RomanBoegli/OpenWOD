@@ -77,7 +77,7 @@ The UI additionally suppresses rapid repeated navigation taps.
 
 ## Audio and platform behaviour
 
-Speech is self-contained: five English [Piper](https://github.com/OHF-Voice/piper1-gpl) voices are rendered at image build time (`scripts/generate-cues.ts`, `scripts/render-cues.py`) as fixed cues plus one clip per bundled movement, and the player decodes the clips a workout needs before Play.
+Speech is self-contained: five English [Piper](https://github.com/OHF-Voice/piper1-gpl) voices are rendered at image build time (`scripts/generate-cues.ts`, `scripts/render-cues.py`) as fixed cues plus one clip per bundled movement and one per alias, and the player decodes the clips a workout needs before Play.
 An announcement ("A, kettlebell swings. B, row.") is a sequence of clips when the pack has every name, otherwise the device's best English voice reads the names after the recorded lead cue.
 The device voice is the fallback for a name the pack lacks, and "Device voice only" is one of the voices in the settings.
 Start on a card begins the session with one tap, so the tapped link first waits until the sound output has resumed and those clips and a recorded beep tone have loaded, for two seconds at most, and shows a turning circle meanwhile.
@@ -88,6 +88,8 @@ Each resumed segment obtains a fresh clock mapping.
 Fixed cues (countdown numbers, Go/Rest at a boundary, Get ready, Paused, Resume, Complete) prefer pre-rendered MP3 clips under `apps/web/public/cues/`, decoded once before Play and scheduled at the same instants as the beeps.
 A boundary before a manual Ready gate or at the very end plays no Go/Rest.
 Athlete assignments are spoken from the name clips where the pack has them (AUD-10), and otherwise by device speech, with the best installed voice chosen by `pickDefaultVoice`.
+`nameKey` in `apps/web/src/audio.ts` picks the clip in four steps: the record's own clip when the written name is what it says, the clip of whichever bundled record has that name, the record's clip for an abbreviation ("DB RDLs", `isAbbreviated`), and otherwise a clip of the written text under `names/text/<slug>.mp3`.
+The packs carry such a text clip for every alias that is no abbreviation (`aliasPhrases` in `packages/domain/src/catalogue.ts`).
 Missing clips fall back to beeps plus device speech without any error.
 Speech is optional, device-provided, best-effort, and never controls progression.
 Semantic and audio identities include the session and occurrence.
@@ -197,7 +199,8 @@ The files are the source of truth, so a workout is changed by editing its file, 
 Movements are first-class records (`packages/domain/src/catalogue.ts`): id, display, short and spoken names, aliases, equipment, category, notes, and one optional `family` link to a parent record.
 Every variant is its own record (Hang power cleans, Kipping pull-ups).
 There is no modifier algebra and no generated naming, because coaches already think in named variants and a flat record can be named, spoken, loaded and merged without rules.
-The bundled catalogue (`movements.ts`, more than 270 records) seeds the device.
+The bundled catalogue (`movements.ts`, about 600 records with about 1000 aliases) seeds the device.
+A record added from 1.8.0 on has the slug of its name as its id, the id the app gives a household's own record of that name, so such a record becomes an override of the bundled one instead of standing beside it.
 The user's own records, overrides of bundled ones, removals and merge aliases live in master data on the device (`apps/web/src/master-data.ts`) and compose into one `Catalogue` per render.
 Names resolve loosely (`movementKey`: case, accents, punctuation and a plural s per word are ignored) and a prescription may carry a `movement` id.
 The id wins when it resolves, the name otherwise, so files stay portable (SHR-02) and editing a record never rewrites a workout (LIB-02).

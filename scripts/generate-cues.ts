@@ -1,7 +1,8 @@
 // Renders the spoken cues and every bundled movement name with open-licensed Piper voices into
 // apps/web/public/cues/<pack>/ (cues as <name>.mp3, movement names under names/<id>.mp3) plus packs.json and LICENSE.md.
-// Names bundled workouts write differently from their record ("Plank rows") are recorded as written under
-// names/text/<slug>.mp3, from packages/domain/src/generated/cue-phrases.json (scripts/bundle-workouts.ts writes it).
+// Every alias that is no abbreviation ("Press-Ups", "Plank Rows") and every name a bundled workout writes differently from
+// its record is recorded as written under names/text/<slug>.mp3, from packages/domain/src/generated/cue-phrases.json
+// (scripts/bundle-workouts.ts writes it). An abbreviation gets no clip: the app says it with its record's clip (AUD-10).
 // Everything ships inside the Docker image, so a session never depends on the device's voices.
 //   npm run cues:generate                      # every pack (locally through uv, which fetches piper-tts on demand)
 //   CUE_PACKS=british npm run cues:generate    # one pack

@@ -414,14 +414,39 @@ it('AUD-10: a name written as an alias is announced as written, never with its r
   expect(audio.nameKey({ name: 'Row', movement: 'row' })).toBe('row');
 });
 
-it('AUD-10: the packs record exactly the names bundled workouts write differently from their record', () => {
+it('AUD-10: a household record of its own plays the bundled clip when it is written as a bundled name', () => {
+  const { audio } = setup();
+  // The household made "Kettlebell Halos" before the catalogue had it, under an id of its own.
+  audio.resolveMovement = lane => ({ 'Kettlebell Halos': 'my-halos', 'Halos': 'my-halos', 'SkiErg': 'my-ski' } as Record<string, string>)[lane.name];
+  expect(audio.nameKey({ name: 'Kettlebell Halos' })).toBe('kettlebell-halo');
+  expect(audio.nameKey({ name: 'kettlebell halo', movement: 'my-halos' })).toBe('kettlebell-halo');
+  expect(audio.nameKey({ name: 'SkiErg' })).toBe('ski'); // The clip of the name says the record's spoken name.
+  expect(audio.nameKey({ name: 'Ski Air' })).toBe('ski');
+  expect(audio.nameKey({ name: 'Halos' })).toBe('text/halo'); // An alias stays a clip of its own.
+  audio.resolveMovement = undefined;
+  expect(audio.nameKey({ name: 'Renegade Row Push-Ups' })).toBe('renegade-row-push-ups');
+});
+
+it('AUD-10: the packs record every alias of a bundled record, and every name a bundled workout writes', () => {
   const { audio } = setup();
   const catalogue = new Catalogue(seedMovements);
   audio.resolveMovement = lane => catalogue.resolve(lane)?.id;
   const phrases = JSON.parse(readFileSync(new URL('../../packages/domain/src/generated/cue-phrases.json', import.meta.url), 'utf8')) as Record<string, string>;
-  const keys = new Set(bundledWorkouts.flatMap(workout => collectPrescriptions(workout)).map(lane => audio.nameKey(lane)).filter(key => key.startsWith('text/')));
-  expect([...keys].sort()).toEqual(Object.keys(phrases).map(slug => `text/${slug}`).sort());
-  expect(Object.values(phrases)).toContain('Plank Rows');
+  const recorded = new Set([...seedMovements.map(record => record.id), ...Object.keys(phrases).map(slug => `text/${slug}`)]);
+  const written = [...bundledWorkouts.flatMap(workout => collectPrescriptions(workout)), ...seedMovements.flatMap(record => [record.name, record.shortName, ...(record.aliases ?? [])]).filter((name): name is string => Boolean(name)).map(name => ({ name }))];
+  expect(written.length).toBeGreaterThan(1500);
+  expect(written.map(lane => audio.nameKey(lane)).filter(key => !recorded.has(key))).toEqual([]);
+  expect(phrases['plank-row']).toBe('Plank Rows'); // Other words: a clip of their own, as written.
+  // An abbreviation is said in full, with its record's clip, and the packs carry no clip of the letters.
+  expect(audio.nameKey({ name: 'DB RDLs' })).toBe('dumbbell-romanian-deadlift');
+  expect(audio.nameKey({ name: 'C2B' })).toBe('chest-to-bar-pull-up');
+  expect(audio.nameKey({ name: 'Row (cal)' })).toBe('row');
+  expect(Object.keys(phrases).filter(slug => ['db-rdl', 'c2b', 'row-cal'].includes(slug))).toEqual([]);
+  // One the catalogue does not know stays the device voice's.
+  expect(audio.nameKey({ name: 'DB Pogo Hops' })).toBe('text/db-pogo-hop');
+  // A household's own alias for a bundled record is said in full as well.
+  audio.resolveMovement = lane => lane.name === 'KB Halo Rounds' ? 'kettlebell-halo' : undefined;
+  expect(audio.nameKey({ name: 'KB Halo Rounds' })).toBe('kettlebell-halo');
 });
 
 it('names no movement in a quick timer: the lead words play alone, as speech and as clips (UI-30)', async () => {

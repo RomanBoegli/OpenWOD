@@ -2,7 +2,7 @@ import type { ClockValues, Projection } from '../../../packages/engine/src';
 import truckHornUrl from './assets/truck-horn.m4a';
 import shipHornUrl from './assets/ship-horn.m4a';
 import partyHornUrl from './assets/dj-airhorn.m4a';
-import { movementKey, movementSlug } from '../../../packages/domain/src/catalogue';
+import { isAbbreviated, movementKey, movementSlug } from '../../../packages/domain/src/catalogue';
 import { seedMovements } from '../../../packages/domain/src/movements';
 
 export type SoundMode = 'voice' | 'beeps' | 'silent';
@@ -33,12 +33,16 @@ export function hornSpan(length: number, duration: number): number {
 const START_WAIT_MS = 2000;
 export type CueSource = 'clips' | 'device';
 export type CueName = 'get-ready' | 'go' | 'rest' | 'switch' | 'three' | 'two' | 'one' | 'paused' | 'resume' | 'complete' | 'a' | 'b' | 'next' | 'last-interval' | 'a-waiting' | 'b-waiting' | 'ended';
-/** A recorded voice pack: fixed cues plus, when `names` is set, one clip per bundled movement under names/<id>.mp3. */
+/** A recorded voice pack: fixed cues plus, when `names` is set, one clip per bundled movement under names/<id>.mp3 and one per alias under names/text/<slug>.mp3. */
 export interface CuePack { id: string; label: string; voice?: string; names?: number }
 export const CUE_NAMES: CueName[] = ['get-ready', 'go', 'rest', 'switch', 'three', 'two', 'one', 'paused', 'resume', 'complete', 'a', 'b', 'next', 'last-interval', 'a-waiting', 'b-waiting', 'ended'];
 type Lane = { name: string; spokenName?: string; movement?: string };
 /** The written names each bundled record's clip stands for: its name and its spoken name (the packs say `spokenName ?? name`). */
 const RECORDED = new Map(seedMovements.map(record => [record.id, [record.name, record.spokenName].filter((text): text is string => Boolean(text)).map(movementKey)]));
+/** The same by what is said: a name's key, then a spoken name's, to the record whose clip says it. */
+const RECORDED_TEXT = new Map<string, string>();
+for (const record of seedMovements) RECORDED_TEXT.set(movementKey(record.name), record.id);
+for (const record of seedMovements) if (record.spokenName && !RECORDED_TEXT.has(movementKey(record.spokenName))) RECORDED_TEXT.set(movementKey(record.spokenName), record.id);
 type Assignment = { A: Lane; B?: Lane };
 const COUNTDOWN: Record<1 | 2 | 3, CueName> = { 1: 'one', 2: 'two', 3: 'three' };
 
@@ -168,13 +172,17 @@ export class WorkoutAudio {
 
   /**
    * The recorded clip a lane is announced with (AUD-10): its movement record's clip when the written name is what that
-   * clip says, otherwise a clip of the written name itself ("Plank rows" is not read as "Renegade rows"). The packs carry
-   * such text clips for the names bundled workouts write; any other name falls back to the device voice.
+   * clip says, then the clip of whichever bundled record has that name (a household's own record of a bundled name has
+   * an id of its own). An abbreviation is said in full, with the clip of the bundled record it stands for ("DB RDLs").
+   * Any other name gets a clip of the written name itself ("Plank rows" is not read as "Renegade rows"): the packs carry
+   * such text clips for every alias of a bundled record, and a name they lack falls back to the device voice.
    */
   nameKey(lane: Lane): string {
     const text = lane.spokenName ?? lane.name;
-    const id = [this.resolveMovement?.(lane), lane.movement].find(candidate => candidate && RECORDED.get(candidate)?.includes(movementKey(text)));
-    return id ?? `text/${movementSlug(text)}`;
+    const key = movementKey(text);
+    const records = [this.resolveMovement?.(lane), lane.movement];
+    const id = records.find(candidate => candidate && RECORDED.get(candidate)?.includes(key)) ?? RECORDED_TEXT.get(key);
+    return id ?? (isAbbreviated(text) ? records.find(candidate => candidate && RECORDED.has(candidate)) : undefined) ?? `text/${movementSlug(text)}`;
   }
 
   /** Fetches and decodes the recorded names a session will announce, by clip key (see nameKey). Names the pack lacks fall back to device speech. */

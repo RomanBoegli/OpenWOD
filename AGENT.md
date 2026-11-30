@@ -516,7 +516,7 @@ With either horn the clock SHALL hold at each timed boundary for the length of t
 
 **AUD-09** Wake lock and sound readiness SHALL be checked in preflight. Screen Wake Lock requires a secure context and may be released by the platform, so the app SHALL detect release and reacquire when appropriate on return. Unavailable wake lock SHALL be explained before starting. [S3]
 
-**AUD-10** A movement SHALL be announced as written. A recorded name clip of a movement record SHALL play only when the written name, or its spoken name, is that record's own name or spoken name. The voice packs SHALL also record, under `names/text/`, every name the bundled workouts write differently from their record (`packages/domain/src/generated/cue-phrases.json`, written by the registry bundle). Any other name SHALL be read by the device voice.
+**AUD-10** A movement SHALL be announced as written. A recorded name clip of a movement record SHALL play only when the written name, or its spoken name, is that record's own name or spoken name. A name that is the name or spoken name of a bundled record SHALL play that record's clip whichever record the household points at, so a household's own record of a bundled name is heard in the recorded voice. An abbreviation that resolves to a bundled record SHALL be said in full, with that record's clip, because read aloud it is letters: a token of two or more capitals or digits such as DB, C2B or RDLs, a unit in brackets, or a cut-off word. The voice packs SHALL also record, under `names/text/`, every alias of a bundled record that is no abbreviation, and every name the bundled workouts write differently from their record (`packages/domain/src/generated/cue-phrases.json`, written by the registry bundle). Any other name SHALL be read by the device voice.
 
 **AUD-11** The party horn (UI-31) SHALL play `dj-airhorn.m4a` on each tap at the level of a recorded beep tone, taps in a row overlapping.
 With the fun buttons switched on its recording SHALL be fetched and decoded with the session's sound, so the first tap sounds at once, and otherwise at the first tap.
@@ -771,6 +771,7 @@ Tests below define release gates at their applicable milestones. Unit tests use 
 | AT-38 | The fun buttons are on by default. Switched off, a running session shows no horn button. Switch them on again: the button is there once the session runs, not on the ready screen, and nothing of the horn is loaded yet in a test build. H asks for `dj-airhorn.m4a` once, and further taps ask for nothing more. The clock reads what it read. In Silent mode the button is gone. | UI-31, AUD-11 |
 | AT-39 | With the fun buttons on, tap Just do it in a running session: the clip's file is asked for only then, `just-do-it.mov` in WebKit and `just-do-it.webm` elsewhere, and never the other. Its layer takes no pointer events, the clock runs on, and Pause under it still works. With reduced motion there is no Just do it button and no video element. | UI-32, ENG-11 |
 | AT-40 | In a running pair session at 1180 by 796, Zoom in draws the stations at 115 %: the station is taller and nothing scrolls. The - key twice gives 85 % and a shorter station, + gives 100 % and the first height again, and Zoom out stops at 75 %. The step is kept under `openwod.stage-zoom.v1`, not among the preferences, and the next session opens with it. With 150 % stored, a frame 520 px high shows less than 150 % with Zoom in disabled and nothing scrolling, a frame 1400 px high shows 150 %, and the low frame takes it back again. In the context view the row under way grows. On a phone there are no zoom buttons and a stored step changes nothing. A quick timer has none. | UI-33 |
+| AT-41 | Every name, short name and alias of the bundled catalogue and every name the bundled workouts write finds a recorded clip. "DB RDLs" plays the Dumbbell Romanian Deadlifts clip and "C2B" the chest-to-bar one, "Plank Rows" a clip of its own, and a household record "Kettlebell Halos" under an id of its own the bundled clip. A short name the catalogue does not know stays with the device voice. The production build serves a record clip and an alias clip in every pack, with more than 550 names each. | AUD-10 |
 
 # 15 Where things stand
 
@@ -838,9 +839,10 @@ Every other idea is a GitHub issue with the `enhancement` label (`gh issue list 
 - The interface says "block" and "movement", while the code, the API and the files keep `section` and `slot`.
 - Collections and programs (LIB-03) are one concept named Collections, with one collection per workout.
 - Movement records carry no loads, and loads live on the prescriptions.
+- The first 277 bundled records keep the ids they shipped with (`push-up` for Push-Ups). A record added from 1.8.0 on has the slug of its name as its id (`diamond-push-ups`), which is the id the app gives a household's own record of that name.
 - A session counts as done when it finishes or reaches 80 % of a timed or capped workout.
 - The working title is gone for good, and `npm run check` guards against its return.
-- Requirement IDs are never renumbered. New ones are appended after the highest: the next free IDs are API-04, AUD-12, BLD-18 (BLD-13 reserved for the generator), DAT-15, DEP-20, ENG-16, LIB-10, MOD-06, NFR-15, SHR-08, UI-34 and AT-41.
+- Requirement IDs are never renumbered. New ones are appended after the highest: the next free IDs are API-04, AUD-12, BLD-18 (BLD-13 reserved for the generator), DAT-15, DEP-20, ENG-16, LIB-10, MOD-06, NFR-15, SHR-08, UI-34 and AT-42.
 - Out of scope: teams of three or four athletes, celebrity or Australian voices, and default loads on movement records.
 - Markdown style: one sentence per line and no semicolons.
 

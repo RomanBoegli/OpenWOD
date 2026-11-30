@@ -145,7 +145,9 @@ test.describe('movements and search', () => {
     await page.getByRole('searchbox', { name: 'Find movements' }).fill('hang power');
     const list = page.getByRole('list', { name: 'Movements' });
     await expect(list.getByRole('listitem').first()).toContainText('Cleans');
-    await expect(list.getByRole('listitem').nth(1)).toContainText('Hang Power Cleans');
+    // The variant by its own row: Dumbbell Hang Power Cleans matches the search as well and sorts before it.
+    const variant = list.getByRole('listitem').filter({ hasText: /^Hang Power Cleans/ });
+    await expect(variant).toHaveCount(1);
     await page.getByRole('button', { name: 'Edit Hang Power Cleans' }).click();
     const form = page.getByRole('dialog', { name: 'Edit Hang Power Cleans' });
     const equipment = form.getByRole('combobox', { name: 'Equipment' });
@@ -160,8 +162,8 @@ test.describe('movements and search', () => {
     await expect(form.getByRole('group', { name: 'Equipment', exact: true })).toContainText('Sandbox');
     await form.getByRole('button', { name: 'Remove Barbell' }).click();
     await form.getByRole('button', { name: 'Save movement' }).click();
-    await expect(list.getByRole('listitem').nth(1)).toContainText('Sandbox');
-    await expect(list.getByRole('listitem').nth(1)).not.toContainText('Barbell');
+    await expect(variant).toContainText('Sandbox');
+    await expect(variant).not.toContainText('Barbell');
     await page.getByRole('button', { name: 'Remove Hang Power Cleans' }).click();
     await expect(page.getByRole('dialog', { name: 'Remove Hang Power Cleans?' })).toContainText('bundled record');
     await page.getByRole('dialog', { name: 'Remove Hang Power Cleans?' }).getByRole('button', { name: 'Remove' }).click();

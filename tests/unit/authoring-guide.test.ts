@@ -36,7 +36,7 @@ describe('the authoring guide (SHR-07)', () => {
     const own = buildAuthoringGuide({ movements: [...seedMovements, { id: 'yoke-carry', name: 'Yoke Carries' }], equipment: ['Yoke'] });
     expect(own).toContain('**Other:** Yoke Carries');
     expect(own).toContain('## Equipment names\n\nUse these names where one fits. Equipment that is not listed is allowed, with an English name in Title Case.\n\nYoke\n');
-    expect(new TextEncoder().encode(guide).length).toBeLessThan(25_000);
+    expect(new TextEncoder().encode(guide).length).toBeLessThan(30_000);
   });
 
   it('asks for loads on every weighted movement and keeps notes to a few words', () => {

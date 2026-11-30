@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Catalogue, MOVEMENT_ID_PATTERN, movementKey } from '../../packages/domain/src/catalogue';
+import { aliasPhrases, Catalogue, isAbbreviated, MOVEMENT_ID_PATTERN, movementKey, movementSlug } from '../../packages/domain/src/catalogue';
 import { seedMovements } from '../../packages/domain/src/movements';
 import { bundledWorkouts } from '../../packages/domain/src/bundled';
 import { equipmentName } from '../../packages/domain/src/library';
@@ -7,7 +7,7 @@ import type { WorkoutNode } from '../../packages/domain/src/schema';
 
 const catalogue = new Catalogue(seedMovements);
 
-const ALLOWED_EQUIPMENT = ['Barbell', 'Rowing Machine', 'Bike', 'SkiErg', 'Plyo Box', 'Medicine Ball', 'Slam Ball', 'Jump Rope', 'Pull-Up Bar', 'Rings', 'Kettlebell', 'Dumbbells', 'Bench', 'Sled', 'Sandbag', 'Climbing Rope', 'Wall', 'AbMat', 'Weight Plate', 'Parallettes', 'GHD', 'Battle Rope', 'Tyre', 'Yoke', 'Resistance Band'];
+const ALLOWED_EQUIPMENT = ['Barbell', 'Rowing Machine', 'Bike', 'SkiErg', 'Plyo Box', 'Medicine Ball', 'Slam Ball', 'Jump Rope', 'Pull-Up Bar', 'Rings', 'Kettlebell', 'Dumbbells', 'Bench', 'Sled', 'Sandbag', 'Climbing Rope', 'Wall', 'AbMat', 'Weight Plate', 'Parallettes', 'GHD', 'Battle Rope', 'Tyre', 'Yoke', 'Resistance Band', 'Trap Bar', 'Dip Bars', 'Suspension Trainer', 'Stability Ball', 'Foam Roller', 'Cable Machine', 'Leg Press Machine', 'Leg Extension Machine', 'Leg Curl Machine'];
 
 // Title Case: every word capitalised except short articles, conjunctions and prepositions inside a name, inside hyphenated
 // compounds too ("Toes-to-Bar"). Acronyms and brands (DB, AbMat) pass as written, numbers and the units after them ("10 s") or in
@@ -119,6 +119,26 @@ describe('seed movement catalogue', () => {
     expect(names.filter(name => !catalogue.byName(name))).toEqual([]);
   });
 
+  it('tells an abbreviation from an alias of other words, and records the one in full and the other as written', () => {
+    for (const name of ['DB Cleans', 'C2B', 'RDLs', 'DUs', 'C&J', 'S2OH', 'Row (cal)', 'EZ-Bar Curls', 'Strict HSPU', 'KB Clean & Press', 'Hip & Back Ext.']) expect(isAbbreviated(name), name).toBe(true);
+    for (const name of ['Plank Rows', 'T-Bar Rows', 'L-Sit Hold', 'Warrior 1', 'Figure 8s', 'Sun Salutation A', 'Clean & Press', 'Ab Mat Sit-Ups', 'Concept2 Row']) expect(isAbbreviated(name), name).toBe(false);
+    const phrases = aliasPhrases(seedMovements);
+    const aliases = seedMovements.flatMap(record => record.aliases ?? []);
+    expect(phrases.size).toBe(aliases.filter(alias => !isAbbreviated(alias)).length);
+    expect(phrases.get('press-ups')).toBe('Press-Ups');
+    expect(phrases.has('kb-swing')).toBe(false);
+    // An abbreviation never reaches the voice as letters: no clip is made of one, and what its record's clip says has none.
+    expect([...phrases.values()].filter(isAbbreviated)).toEqual([]);
+    const abbreviated = seedMovements.filter(record => record.aliases?.some(isAbbreviated));
+    expect(abbreviated.length).toBeGreaterThan(100);
+    expect(abbreviated.map(record => record.spokenName ?? record.name).filter(isAbbreviated)).toEqual([]);
+  });
+
+  it('gives a new record the id the app gives a household record of that name, so the two merge', () => {
+    // The first 277 records keep the ids they shipped with ("push-up" for "Push-Ups"); from 1.8.0 on the id is the name's slug.
+    for (const id of ['kettlebell-halo', 'bottom-up-kettlebell-press', 'renegade-row-push-ups', 'diamond-push-ups', 'lat-pulldown', '90-90-hip-switch']) expect(movementSlug(catalogue.get(id)!.name), id).toBe(id);
+  });
+
   it('matches loosely on name and groups variants under their head', () => {
     expect(movementKey('Push Presses')).toBe(movementKey('push press'));
     expect(movementKey('Toes-to-Bar')).toBe(movementKey('toes to bar'));
@@ -128,7 +148,7 @@ describe('seed movement catalogue', () => {
     const cleans = catalogue.grouped().find(group => group.head.id === 'clean');
     expect(cleans?.variants.length).toBeGreaterThanOrEqual(4);
     expect(cleans?.variants.map(record => record.id)).toContain('hang-power-clean');
-    expect(seedMovements.length).toBeGreaterThanOrEqual(170);
-    expect(seedMovements.length).toBeLessThanOrEqual(300);
+    expect(seedMovements.length).toBeGreaterThanOrEqual(550);
+    expect(seedMovements.length).toBeLessThanOrEqual(900);
   });
 });

@@ -46,6 +46,22 @@ export function movementSlug(name: string): string {
   return movementKey(name).replace(/\s+/g, '-').slice(0, 80) || 'movement';
 }
 
+/** A token of capitals, digits or "&" with a capital in it and an optional plural s: "DB", "C2B", "RDLs", "C&J". */
+const ABBREVIATION = /^(?=.*[A-Z])[A-Z0-9&]{2,}s?$/;
+/** A name written short: it has such a token, a unit in brackets ("Row (cal)") or a cut-off word ("Hip & Back Ext."). Read aloud it is letters ("DUs" comes out as "doo"). */
+export const isAbbreviated = (name: string): boolean => /[(.]/.test(name) || name.split(/[\s-]+/).some(token => ABBREVIATION.test(token));
+
+/**
+ * What the voice packs record beside one clip per record (AUD-10): every alias of other words, as written and under the
+ * slug of its text ("Plank Rows" is not read as "Renegade Rows"). An abbreviation needs no clip of its own: it is said
+ * in full, with its record's clip ("DB RDLs" as "Dumbbell Romanian Deadlifts").
+ */
+export function aliasPhrases(records: Movement[]): Map<string, string> {
+  const phrases = new Map<string, string>();
+  for (const record of records) for (const alias of record.aliases ?? []) if (!isAbbreviated(alias)) phrases.set(movementSlug(alias), alias);
+  return phrases;
+}
+
 /** A catalogue with its lookups built once; records are never mutated. */
 export class Catalogue {
   readonly records: Movement[];

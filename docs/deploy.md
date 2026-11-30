@@ -201,7 +201,7 @@ docker compose -f deploy/compose.dev.yaml down
 ```
 
 The preview stack is named `openwod-preview`, binds to loopback on port 8080, and keeps its own volume.
-The image build renders the five recorded voices with Piper (several minutes the first time, cached afterwards).
+The image build renders the five recorded voices with Piper, about 7000 clips (ten minutes or more the first time, cached afterwards).
 Pass `--build-arg CUES=0` to skip them.
 With the preview running, `npm run test:production` runs the same real-interval and recorded-voice tests used to gate release images, in all three browser engines.
 Set `OPENWOD_PRODUCTION_URL` to test a candidate container on a different URL or port.

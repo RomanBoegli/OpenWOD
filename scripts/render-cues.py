@@ -3,6 +3,9 @@
 Spec: {"outDir": str, "voicesDir": str, "packs": [{"id": str, "voice": str}], "clips": {"<name>": "<text>"}, "names": {"<movement-id>": "<text>"}}
 Each pack renders every clip into <outDir>/<pack>/<name>.mp3 and every movement name into <outDir>/<pack>/names/<id>.mp3.
 Files that already exist are kept (an interrupted render resumes). Needs the piper-tts package and ffmpeg on PATH.
+The packs render side by side, one process each and at most one per core: a pack is some 1400 clips, and five in a row
+would take a release runner about 25 minutes. Each process gets its share of the cores for the synthesis, since five
+runtimes that each start a thread per core would fight over a runner's four.
 
 Every clip is trimmed and brought to the same level in two passes: the trimmed clip's RMS is measured, a plain gain moves it to
 TARGET_MEAN_DB, and a limiter keeps the peaks under -1 dBFS. (ffmpeg's single-pass loudnorm cannot measure clips shorter than
@@ -11,6 +14,7 @@ Piper samples noise on every synthesis, so a clip can once in a while come out a
 clip is synthesised again, up to ATTEMPTS times, and the failure names the clip when every attempt was silent.
 """
 import json
+import multiprocessing
 import os
 import re
 import subprocess
@@ -18,8 +22,11 @@ import sys
 import tempfile
 import wave
 from array import array
+from concurrent.futures import ProcessPoolExecutor
+from itertools import repeat
 from pathlib import Path
 
+import onnxruntime
 from piper import PiperVoice
 
 TRIM = 'silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse'
@@ -67,24 +74,44 @@ def render(voice: PiperVoice, text: str, target: Path, work: Path) -> None:
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', str(wav_path), '-af', audio_filter, '-ac', '1', '-ar', '32000', '-b:a', '48k', str(target)], check=True)
 
 
+def limit_threads(threads: int) -> None:
+    """Piper creates its inference session with default options, one thread per core: hand it this process's share instead."""
+    create = onnxruntime.InferenceSession
+
+    def limited(*args, **kwargs):
+        options = kwargs.get('sess_options') or onnxruntime.SessionOptions()
+        options.intra_op_num_threads = threads
+        options.inter_op_num_threads = 1
+        return create(*args, **{**kwargs, 'sess_options': options})
+
+    onnxruntime.InferenceSession = limited
+
+
+def render_pack(spec: dict, pack: dict, threads: int) -> int:
+    """One pack, in a process of its own: its voice model, its work folder, its files."""
+    limit_threads(threads)
+    out_dir = Path(spec['outDir'])
+    model = download(pack['voice'], Path(spec['voicesDir']))
+    voice = PiperVoice.load(str(model))
+    jobs = [(out_dir / pack['id'] / f'{name}.mp3', text) for name, text in spec['clips'].items()]
+    jobs += [(out_dir / pack['id'] / 'names' / f'{movement}.mp3', text) for movement, text in spec['names'].items()]
+    todo = [(target, text) for target, text in jobs if not target.exists()]
+    with tempfile.TemporaryDirectory(prefix='openwod-cues-') as work_name:
+        for target, text in todo:
+            render(voice, text, target, Path(work_name))
+    print(f"{pack['id']}: {len(todo)} rendered, {len(jobs) - len(todo)} kept", flush=True)
+    return len(todo)
+
+
 def main() -> None:
     spec = json.loads(Path(sys.argv[1]).read_text())
     out_dir = Path(spec['outDir'])
-    voices_dir = Path(spec['voicesDir'])
-    voices_dir.mkdir(parents=True, exist_ok=True)
-    rendered = 0
-    with tempfile.TemporaryDirectory(prefix='openwod-cues-') as work_name:
-        work = Path(work_name)
-        for pack in spec['packs']:
-            model = download(pack['voice'], voices_dir)
-            voice = PiperVoice.load(str(model))
-            jobs = [(out_dir / pack['id'] / f'{name}.mp3', text) for name, text in spec['clips'].items()]
-            jobs += [(out_dir / pack['id'] / 'names' / f'{movement}.mp3', text) for movement, text in spec['names'].items()]
-            todo = [(target, text) for target, text in jobs if not target.exists()]
-            for target, text in todo:
-                render(voice, text, target, work)
-            rendered += len(todo)
-            print(f"{pack['id']}: {len(todo)} rendered, {len(jobs) - len(todo)} kept", flush=True)
+    Path(spec['voicesDir']).mkdir(parents=True, exist_ok=True)
+    cores = os.cpu_count() or 1
+    workers = max(1, min(len(spec['packs']), cores))
+    # Spawned, not forked: every process loads the speech runtime afresh, the same on macOS and Linux.
+    with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context('spawn')) as pool:
+        rendered = sum(pool.map(render_pack, repeat(spec), spec['packs'], repeat(max(1, cores // workers))))
     print(f'rendered {rendered} clip(s) into {out_dir}')
 
 

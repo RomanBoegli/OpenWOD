@@ -448,7 +448,8 @@ test.describe('pickers', () => {
     const equipment = form.getByRole('combobox', { name: 'Equipment' });
     await equipment.fill('rowing machine');
     await expect(form.getByRole('listbox', { name: 'Equipment suggestions' }).getByRole('option').first()).toHaveText('Rowing Machine');
-    await expect(form.getByRole('option', { name: /^Add/ })).toHaveCount(0);
+    // The option that adds a new name reads Add “…”. A bundled movement in the form's Variant of list starts with the same letters (Adductor Rock-Backs).
+    await expect(form.getByRole('option', { name: /^Add “/ })).toHaveCount(0);
     await equipment.press('Enter');
     await expect(form.getByRole('button', { name: 'Remove Rowing Machine' })).toBeVisible();
     // A new name typed in lower case is kept in Title Case.

@@ -40,10 +40,10 @@ test('the production container ships the recorded cue packs', async ({ page, req
   expect(packs.ok()).toBe(true);
   const list = (await packs.json()) as { id: string; label: string }[];
   expect(list.map(pack => pack.id)).toEqual(['british', 'american', 'scottish', 'northern', 'american-male']);
-  for (const pack of list) expect((pack as { names?: number }).names, `${pack.id} names`).toBeGreaterThan(150);
-  const name = await request.get('./cues/british/names/row.mp3');
-  expect(name.ok()).toBe(true);
+  for (const pack of list) expect((pack as { names?: number }).names, `${pack.id} names`).toBeGreaterThan(550);
   for (const pack of list) {
+    // A record's clip, one of the records added in 1.8.0, and an alias recorded as written (AUD-10, AT-41).
+    for (const name of ['row', 'kettlebell-halo', 'text/press-ups', 'text/plank-row']) expect((await request.get(`./cues/${pack.id}/names/${name}.mp3`)).ok(), `${pack.id}/names/${name}.mp3`).toBe(true);
     const clip = await request.get(`./cues/${pack.id}/go.mp3`);
     expect(clip.ok(), `${pack.id}/go.mp3`).toBe(true);
     // The container sends audio/mpeg, GitHub Pages audio/mp3: both play, and the decode check below is the real proof.
