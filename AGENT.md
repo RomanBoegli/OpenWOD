@@ -1,6 +1,6 @@
 # Home Workout Player System Requirements and Implementation Plan
 
-Version 1.23 · 25 November 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
+Version 1.24 · 30 November 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
 
 Build a self-hosted responsive web application for collecting, composing, sharing, and performing home workouts, especially solo and partner CrossFit-style and HYROX-style sessions. Initial development and UX review take place in desktop Safari and Firefox, including a Safari window occupying approximately half a monitor. The same application adapts to iPad, iPhone, and other narrow viewports. A shared iPad placed approximately two metres away remains an intended workout display. The app combines a reusable workout library with an execution engine, a context-sensitive player, a perimeter timer, and spoken cues.
 
@@ -775,12 +775,12 @@ Tests below define release gates at their applicable milestones. Unit tests use 
 
 # 15 Where things stand
 
-Recorded 25 November 2026, plan version 1.23.
-All P0 requirements and the 40 acceptance scenarios are implemented with automated tests at their applicable layers, except login (NFR-09, deferred by decision).
+Recorded 30 November 2026, plan version 1.24.
+All P0 requirements and the 41 acceptance scenarios are implemented with automated tests at their applicable layers, except login (NFR-09, deferred by decision).
 The detailed change history lives in the git log, the release notes under `docs/releases/` and `docs/validation.md`.
 
 **Releases.**
-Every release has its notes in `docs/releases/v<version>.md`, and the current one is 1.7.1.
+Every release has its notes in `docs/releases/v<version>.md`, and the current one is 1.8.0.
 Two tags carry no image: `v1.0.0` failed in validation before any image was built, so 1.1.0 is the first published one, and the workflow of `v1.5.0` stopped in the production smoke test, so 1.5.1 publishes its changes.
 
 **New in 1.7.0:**
@@ -801,6 +801,16 @@ Two tags carry no image: `v1.0.0` failed in validation before any image was buil
 - The settings section is titled Training View, its two long hints are shorter, and the count columns of the settings lists are centred.
 - Fixed: a quick timer started from the timer page named its placeholder movement in the device voice after Get ready. The flag that leaves the names out was set by an effect that ran after the first cue. It now comes with every update of the sound (UI-30).
 
+**New in 1.8.0:**
+
+- The bundled movement catalogue grows from 277 to 606 records, with 1027 aliases (LIB-02): kettlebell, dumbbell and band accessory work, push-up, plank and core variants, glutes and calves, cable and machine staples, warm-up drills, stretches and yoga poses.
+- The voice packs record every alias that is no abbreviation, about 1400 clips a pack instead of 300 (AUD-10).
+- An abbreviation is said in full with its record's clip, and a household's own record of a bundled name plays the bundled clip (AUD-10, AT-41).
+- A new bundled record takes the id the app gives a household record of that name, so the two merge.
+- The packs render side by side, one process each (`scripts/render-cues.py`).
+- New equipment names: Trap Bar, Dip Bars, Suspension Trainer, Stability Ball, Foam Roller, Cable Machine, Leg Press Machine, Leg Extension Machine and Leg Curl Machine.
+- Fixed: an import preview opened before the library had loaded showed workouts already in the library as New and would have imported them a second time. Its rows were worked out once, when it opened. They now follow the library (SHR-04).
+
 **Schema and storage versions today.**
 
 - Workout model `schemaVersion` 2, workout file `formatVersion` 3 (`openwod.workout`), pack `formatVersion` 1, JSON export `formatVersion` 1.
@@ -818,11 +828,12 @@ Two tags carry no image: `v1.0.0` failed in validation before any image was buil
 - The physical-device checklist (`docs/device-checklist.md`), AT-18 and the real-device parts of AT-13.
 
 **Next.**
-The workout generator, planned for the release after 1.7.1: a rule-based, deterministic and offline Generate button on the New workout page that fills the editor from the household's own movement catalogue.
+The workout generator, planned for the release after 1.8.0: a rule-based, deterministic and offline Generate button on the New workout page that fills the editor from the household's own movement catalogue.
 Its requirement will be **BLD-13**, appended after BLD-12 when the code starts, and "workout generation by AI" in section 2.2 stays deferred.
 The design is in [docs/plans/workout-generator.md](docs/plans/workout-generator.md).
 A faster browser suite is planned and not started: quick runs in WebKit alone, runs by area and by changed files, more local workers, and four parallel jobs in the Check workflow.
 Its design is in [docs/plans/faster-browser-suite.md](docs/plans/faster-browser-suite.md).
+Recorded voices for a household's own movement names, rendered by the server, are issue #17.
 Every other idea is a GitHub issue with the `enhancement` label (`gh issue list --label enhancement`).
 
 **Standing decisions and constraints.**
