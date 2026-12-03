@@ -624,8 +624,8 @@ test.describe('formats', () => {
     await advance(page, 10_000);
     await expect(page.getByRole('status')).toHaveText('Athlete A works');
     await expect(page.getByText('TEAM ROUND 1 · TURN 1')).toBeVisible();
-    await page.getByTestId('switch').click();
-    await page.getByTestId('switch').click({ force: true });
+    // Both taps in one go, as a double tap lands: two separate clicks could be further apart than the 350 ms window on a slow runner.
+    await page.getByTestId('switch').evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
     await expect(page.getByRole('status')).toHaveText('Athlete B works');
     await expect(page.getByText('TEAM ROUND 1 · TURN 2')).toBeVisible();
     await page.waitForTimeout(400);

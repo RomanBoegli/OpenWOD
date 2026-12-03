@@ -14,6 +14,8 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # A stalled apt mirror or a hung browser would otherwise hold the run (and a release waiting for it) for six hours.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -26,11 +28,13 @@ jobs:
       - run: npm run build:static
       - run: npm run browsers:install -- --with-deps
         if: env.BROWSER_SUITE == 'true'
+        timeout-minutes: 10
       # The server shape in the three engines, the static shape (IndexedDB, no API) in Chromium; the release smoke covers it in all three.
       - run: npm run test:e2e -- --project=chromium --project=firefox --project=webkit --project=static-chromium
         if: env.BROWSER_SUITE == 'true'
+      # Kept for a pass on retry too: a flaky test fails the run (failOnFlakyTests), and its trace says why.
       - uses: actions/upload-artifact@v7
-        if: env.BROWSER_SUITE == 'true' && failure()
+        if: env.BROWSER_SUITE == 'true' && !cancelled()
         with:
           name: browser-test-results
           path: test-results/

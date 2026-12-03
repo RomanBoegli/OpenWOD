@@ -10,6 +10,9 @@ coverage
 .env.*
 !.env.example
 data
+.data
+notes.md
+__pycache__
 *.log
 # Not needed inside the image
 docs

@@ -24,15 +24,20 @@ jobs:
           cache: npm
       - run: npm ci
       # Keep in step with the static job in release.yml: same paths, same key.
+      # The voice models never change under their names, so their cache is shared by every run.
+      - uses: actions/cache@v6
+        with:
+          path: .cache/piper-voices
+          key: piper-voices-v1
+      # The clips only under the exact key of everything their texts come from: a fallback to an older key kept
+      # clips whose text had changed (render-cues.py keeps every file that exists), so a miss renders them all.
       - name: Cache recorded voices
         id: cues
         uses: actions/cache@v6
         with:
           path: |
             apps/web/public/cues
-            .cache/piper-voices
           key: cues-v1-${{ hashFiles('scripts/generate-cues.ts', 'scripts/render-cues.py', 'packages/domain/src/movements.ts', 'packages/domain/src/generated/cue-phrases.json') }}
-          restore-keys: cues-v1-
       - uses: actions/setup-python@v7
         if: steps.cues.outputs.cache-hit != 'true'
         with:

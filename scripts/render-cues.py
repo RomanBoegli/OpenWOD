@@ -71,7 +71,11 @@ def render(voice: PiperVoice, text: str, target: Path, work: Path) -> None:
     # Trim silence, bring the clip to the shared level, encode mono MP3 (decodable by every supported browser).
     gain = TARGET_MEAN_DB - level
     audio_filter = f'{TRIM},volume={gain:.2f}dB,alimiter=limit={PEAK_LIMIT}:attack=2:release=50:level=false'
-    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', str(wav_path), '-af', audio_filter, '-ac', '1', '-ar', '32000', '-b:a', '48k', str(target)], check=True)
+    # Written beside the target and renamed into place: an interrupted render leaves no half-written clip that the next
+    # run would take for done.
+    partial = target.with_name(target.name + '.part')
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', str(wav_path), '-af', audio_filter, '-ac', '1', '-ar', '32000', '-b:a', '48k', '-f', 'mp3', str(partial)], check=True)
+    os.replace(partial, target)
 
 
 def limit_threads(threads: int) -> None:

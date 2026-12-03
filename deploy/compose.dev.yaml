@@ -5,7 +5,7 @@ services:
     build:
       context: ..
     image: openwod:local
-    container_name: openwod-preview
+    # No fixed container name: the restore rehearsal brings up its own stack from this file beside a running preview.
     init: true
     ports:
       - "127.0.0.1:${HTTP_PORT:-8080}:8080"

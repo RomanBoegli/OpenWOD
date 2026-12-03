@@ -6,7 +6,8 @@ import { test as base, expect, type TestInfo } from '@playwright/test';
  * reload within a test keeps its own. The `api` helper talks to the same scope for seeding and assertions. The static
  * projects need none of this: every test gets a fresh browser context, so its own IndexedDB library.
  */
-const API = 'http://127.0.0.1:8787';
+/** The test API of the Playwright config, on its own port so a running development server is never written to. */
+const API = 'http://127.0.0.1:8797';
 
 export interface Api {
   scope: string;

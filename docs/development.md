@@ -96,7 +96,7 @@ The jobs run in this order:
 | `release` | Tags only: creates the GitHub Release with `docs/releases/<tag>.md` as the body plus an image digest line, attaches the zip, refuses an existing release. |
 | `pages` | Tags only: deploys to GitHub Pages, waits until the live site serves the new entry script, and checks that the script carries the tag's version. |
 
-`release` and `pages` wait for both `static` and `manifest`, so nothing is published unless the image and the static site passed.
+`manifest` waits for the static site as well as both images, and `release` and `pages` wait for `manifest`, so nothing is published, `latest` included, unless the image and the static site passed.
 A manual run (`workflow_dispatch`) publishes the image as `sha-<commit>` and builds and smokes the static site, but never creates a release or deploys Pages.
 
 Once per repository, before the first tag that publishes the static site:
@@ -126,7 +126,7 @@ Once per repository, before the first tag that publishes the static site:
    The browser suite does not gate the release, but the smoke tests do: every candidate image and the static site are tested in Chromium, Firefox and WebKit before anything is published.
    When one architecture's job fails or times out, re-run the failed jobs of that run: the other architecture's candidate is already pushed, and the manifest job runs once both image jobs have passed.
    The browser install of the image and static jobs is bounded to ten minutes because the apt mirror of a runner can stall.
-   When it hits the bound, re-run all jobs and the job lands on another runner.
+   When it hits the bound, re-run the failed jobs and the job lands on another runner. Re-running all jobs would build the images again for nothing, and once a manifest is published it refuses to publish the same tag twice.
    When both candidates are already pushed and only the manifest is missing, it can be published from any machine logged into GHCR with a token that may write packages, with the same `docker buildx imagetools create` command the manifest job runs.
    The job summary of the manifest step prints the digest, and the pages job's summary names the live URL.
 6. The first time: open the package on GitHub (Packages → the repository's image) and set its visibility, or add registry credentials to the Portainer stack.

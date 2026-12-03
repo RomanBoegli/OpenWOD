@@ -129,9 +129,10 @@ jobs:
         if: always() && steps.candidate.outcome == 'success'
         run: docker rm --force openwod-smoke
   manifest:
-    needs: image
-    # The skipped Check upstream would skip this job too without always(): only the image jobs decide.
-    if: always() && needs.image.result == 'success'
+    needs: [image, static]
+    # The skipped Check upstream would skip this job too without always(). The static site must have passed as well: the
+    # manifest moves `latest`, and refuses an existing tag on a re-run, so it publishes only what the release will carry.
+    if: always() && needs.image.result == 'success' && needs.static.result == 'success'
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
@@ -193,15 +194,20 @@ jobs:
       - run: npm ci
       # The voices depend on these three files only (the same ones the Dockerfile's cues stage copies). cues.yml warms the
       # key on main, because a cache saved by one tag is not visible to the next tag but main's caches are.
+      # The voice models never change under their names, so their cache is shared by every run.
+      - uses: actions/cache@v6
+        with:
+          path: .cache/piper-voices
+          key: piper-voices-v1
+      # The clips only under the exact key of everything their texts come from: a fallback to an older key kept
+      # clips whose text had changed (render-cues.py keeps every file that exists), so a miss renders them all.
       - name: Cache recorded voices
         id: cues
         uses: actions/cache@v6
         with:
           path: |
             apps/web/public/cues
-            .cache/piper-voices
           key: cues-v1-${{ hashFiles('scripts/generate-cues.ts', 'scripts/render-cues.py', 'packages/domain/src/movements.ts', 'packages/domain/src/generated/cue-phrases.json') }}
-          restore-keys: cues-v1-
       # An exact hit holds every pack complete (only a successful run saves the key), so Piper and ffmpeg are only set up to render.
       - uses: actions/setup-python@v7
         if: steps.cues.outputs.cache-hit != 'true'

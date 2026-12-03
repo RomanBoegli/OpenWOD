@@ -97,7 +97,14 @@ This is the route for a home network without a reverse proxy, with a certificate
    printf 'HTTPS_KEY=%s\n' "$(awk 'NF { printf "%s\\n", $0 }' openwod-key.pem)"
    ```
 
-   Or as files in the data volume, copied in with `docker cp openwod-cert.pem openwod:/data/cert.pem` and the key alike, with `HTTPS_CERT=/data/cert.pem` and `HTTPS_KEY=/data/key.pem` as the variables.
+   Or as files in the data volume, with `HTTPS_CERT=/data/cert.pem` and `HTTPS_KEY=/data/key.pem` as the variables.
+   The server runs as the image's `node` user, and mkcert writes the key readable by its owner alone, so copy the files in owned by that user (uid 1000); a key the server cannot read stops it at every start:
+
+   ```sh
+   docker cp openwod-cert.pem openwod:/data/cert.pem
+   docker cp openwod-key.pem openwod:/data/key.pem
+   docker exec -u 0 openwod chown node:node /data/cert.pem /data/key.pem
+   ```
 3. Update the stack and open `https://YOUR_SERVER_ADDRESS:YOUR_PORT`, with the host port of the stack (`HTTP_PORT`, default `8080`).
    The log's first line names the protocol, and a key without a certificate, or the other way round, stops the container with a message naming the variable.
 

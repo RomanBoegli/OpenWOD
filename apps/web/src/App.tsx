@@ -285,8 +285,10 @@ export default function App() {
   const waitForLibrary = !data.settled && (route.name === 'edit' || route.name === 'copy' || (route.name === 'play' && !recovery)) && BUNDLED_IDS.has(route.id);
   const notice = [data.notice, storageError, importReport, live.notice].filter(Boolean).join(' ');
   const pendingCount = data.pendingIds.size;
-  // The running server's version when known (that is what is deployed), else the version this bundle was built from.
-  const appVersion = data.serverVersion ?? __OPENWOD_VERSION__;
+  // The version this page runs. A home-screen app that stays open is not reloaded by a deploy: when the server runs another
+  // version, the page says so and offers the reload (never in the player, whose session must not be cut short).
+  const appVersion = __OPENWOD_VERSION__;
+  const otherVersion = data.serverVersion !== undefined && data.serverVersion !== __OPENWOD_VERSION__ ? data.serverVersion : undefined;
   const backTarget = route.name === 'play' && route.id === QUICK_TIMER_ID ? { href: TIMER_HREF, label: 'Timer', aria: 'Back to the quick timer' } : current && (route.name === 'play' || route.name === 'edit' || route.name === 'copy') ? { href: workoutHref(current.workout.id), label: 'Overview', aria: 'Back to workout overview' } : current || route.name === 'new' || route.name === 'timer' || route.name === 'settings' || route.name === 'draft' || route.name === 'historyPlay' || route.name === 'notFound' || (route.name !== 'library' && data.loaded) ? { href: '#/', label: 'Library', aria: 'Back to library' } : undefined;
 
   return <div className={styles.app} data-performing={performing}>
@@ -304,6 +306,7 @@ export default function App() {
     </header>
 
     <main className={styles.main}>
+      {otherVersion && route.name !== 'play' && route.name !== 'historyPlay' && <div className={styles.notice} role="status" style={{ marginBottom: 18 }}>The household server runs OpenWOD {otherVersion}; this page still runs {appVersion}. <button type="button" className={styles.quietButton} onClick={() => window.location.reload()}>Reload</button></div>}
       {audioNotice && route.name !== 'play' && <div className={styles.notice} role="status" style={{ marginBottom: 18 }}>{audioNotice} <button type="button" className={styles.quietButton} onClick={() => setAudioNotice('')}>Dismiss</button></div>}
       {live.notice && route.name !== 'library' && <div className={styles.notice} role="alert" style={{ marginBottom: 18 }}>{live.notice} <button type="button" className={styles.quietButton} onClick={live.clearNotice}>Dismiss</button></div>}
       {/* A change made on a settings page that did not go through is told there, not only in the library. */}
