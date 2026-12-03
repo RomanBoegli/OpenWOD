@@ -380,3 +380,18 @@ Version 1.8.0: the bundled movement catalogue grows from 277 to 606 records with
 
 Not recorded in this round: the image, which is built and smoke-tested by the release workflow, and the time its render takes on a release runner, estimated at about 10 minutes from the timings here.
 Also not recorded: how the new clips sound, since they were checked by their phonemes and by the decode test and not by ear, and a session on a physical device.
+
+## Release 1.8.1, 3 December 2026
+
+Version 1.8.1: the fixes of a review of the whole codebase, a timer ring of up to 24 px, chosen colours tinted to read, and the release workflow's build cache, HTTPS smoke and read-only packages.
+
+| Check | Result |
+| --- | --- |
+| The review | Eight reviewers, one per area: engine and compiler, household server and formats, the device's data layer, the training view and its sound, the app shell, the editor and master data, the settings, and build, release and tests. About 110 findings, most reproduced by running code. The ones fixed are in the commits from f409581 on, each with a test that fails without its change where one could be written. Left as they are by decision: the logbook's counts from the newest 50 sessions, a paused session another device then finished, and a few small ones. |
+| The hand-over report | iPad to MacBook did not continue. The likeliest cause: WebKit closes an IndexedDB connection after a sleep, the app kept the dead one until a reload, and Continue here claimed the session on the server before it found it could not store it. A closed connection is now opened anew (a unit test closes it underneath), and Continue here checks storage before it claims. Not reproduced on the devices themselves. |
+| Unit tests and repository check | 391 passed in 40 files, with the type check, the schema check and the registry check; 351 before this round. |
+| Browser scenarios | All six projects with six workers and no retries: 1392 tests, 885 passed, 507 skipped, none failed. New scenarios: an edit started before another device saved stays a conflict after this device read the newer revision; an untouched editor leaves no draft on a refresh; a double tap on Done and on Set done; the settings' miniature keeps its content inside a 20 px ring. An earlier run, made while the training view and the miniature were being edited, had pages reload under it and was discarded. |
+| Production smoke tests, the static site | Against `vite preview` of the static build with all five packs, in Chromium, Firefox and WebKit: 12 passed, 3 skipped (the health check of the server shape), none failed. |
+| Production builds | `npm run build` and `npm run build:static` pass their production checks and carry version 1.8.1. The static build is 70 MB. |
+
+Not recorded in this round: the image and the release workflow's new steps (the registry build cache, the HTTPS smoke and the per-job permissions), which run for the first time on this tag; the restore rehearsal, since Docker was not running on this machine; and a session on a physical device, the device checklist included.
