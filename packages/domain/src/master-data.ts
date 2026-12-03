@@ -35,7 +35,7 @@ export interface MasterData {
   committed: string[];
 }
 
-const COLLECTION_LIMIT = 50;
+export const COLLECTION_LIMIT = 50;
 const COLLECTION_SIZE = 500;
 const MOVEMENT_LIMIT = 600;
 const AUTHOR_LIMIT = 500;

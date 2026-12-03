@@ -1,11 +1,11 @@
 import { bundledWorkouts } from '../../domain/src/bundled';
 import { compileWorkout } from '../../domain/src/compiler';
 import { freeWorkoutId, QUICK_TIMER_ID, slugify } from '../../domain/src/library';
-import { emptyMasterData, isEmptyMasterData, mergeMasterData, sanitiseMasterData, type Collection, type MasterData } from '../../domain/src/master-data';
+import { builtInCollections, COLLECTION_LIMIT, emptyMasterData, isEmptyMasterData, mergeMasterData, sanitiseMasterData, type Collection, type MasterData } from '../../domain/src/master-data';
 import type { Workout } from '../../domain/src/schema';
 import { parseWorkout } from '../../domain/src/validate';
 import type { SectionResult } from '../../engine/src';
-import type { SessionRecord } from '../../engine/src/records';
+import { CORRECTION_LIMIT, type SessionRecord } from '../../engine/src/records';
 import { ConflictError, HouseholdError, NotFoundError } from './errors';
 import { EXPORT_FORMAT, EXPORT_VERSION, summariseExport } from './export';
 import type { DeviceImport, DeviceImportReport, ExportDocument, MasterRow, PackImport, PackImportReport, RestoreReport, SessionListItem, StoredSession, StoredWorkout } from './types';
@@ -28,7 +28,8 @@ export interface HouseholdTables {
   /** Inserts or replaces the session; corrections only ever grow, so a backend may append the new ones. */
   putSession(session: StoredSession): void;
   /** Newest first by `finishedAt` (then id), at most `limit`, without the events, snapshot and corrections. */
-  listSessions(query: { limit: number; before?: string; workoutId?: string }): SessionListItem[];
+  /** `before` alone is strict; with `beforeId` the sessions finished at `before` itself follow when their id sorts after it. */
+  listSessions(query: { limit: number; before?: string; beforeId?: string; workoutId?: string }): SessionListItem[];
   /** Every session in full, newest first. */
   allSessions(): StoredSession[];
   /** Removes the session and its score corrections; nothing happens when it is not stored. */
@@ -128,8 +129,8 @@ export class Household {
     return 'created';
   }
 
-  listSessions({ limit, before, workoutId }: { limit?: number; before?: string; workoutId?: string } = {}): SessionListItem[] {
-    return this.tables.listSessions({ limit: sessionPageSize(limit), ...(before ? { before } : {}), ...(workoutId ? { workoutId } : {}) });
+  listSessions({ limit, before, beforeId, workoutId }: { limit?: number; before?: string; beforeId?: string; workoutId?: string } = {}): SessionListItem[] {
+    return this.tables.listSessions({ limit: sessionPageSize(limit), ...(before ? { before, ...(beforeId ? { beforeId } : {}) } : {}), ...(workoutId ? { workoutId } : {}) });
   }
 
   getSession(id: string): StoredSession | undefined { return this.tables.getSession(id); }
@@ -139,6 +140,7 @@ export class Household {
     const session = this.tables.getSession(id);
     if (!session) throw new NotFoundError(`Session "${id}"`);
     if (expectedRevision !== session.revision) throw new ConflictError(expectedRevision, { revision: session.revision });
+    if (session.corrections.length >= CORRECTION_LIMIT) throw new HouseholdError(409, 'TOO_MANY_CORRECTIONS', `This session has been corrected ${CORRECTION_LIMIT} times, which is as many as it keeps.`);
     const correction = { correctedAt: this.now().toISOString(), previousResults: session.results, ...(note ? { note } : {}) };
     this.tables.putSession({ ...session, results, revision: session.revision + 1, corrections: [...session.corrections, correction] });
     return { revision: session.revision + 1 };
@@ -217,7 +219,8 @@ export class Household {
     }
     if (payload.collections.length) {
       const current = this.getMasterData();
-      const collectionIds = new Set(current.document.collections.map(collection => collection.id));
+      // A bundled collection's id is taken too: a collection stored under one would be read as an edit of it and replace its contents.
+      const collectionIds = new Set([...builtInCollections.map(collection => collection.id), ...current.document.collections.map(collection => collection.id)]);
       const collections: Collection[] = [...current.document.collections];
       let changed = false;
       for (const collection of payload.collections) {
@@ -226,6 +229,8 @@ export class Household {
         // A collection of the same title already here (an earlier import of the pack) takes the new copies instead of a duplicate.
         const existing = collections.find(item => item.title.trim().toLowerCase() === collection.title.trim().toLowerCase());
         if (existing) { existing.workoutIds = [...new Set([...existing.workoutIds, ...workoutIds])]; changed = true; continue; }
+        // Master data keeps a limited number of collections; one beyond it would be dropped on write, so it is not reported as created.
+        if (collections.length >= COLLECTION_LIMIT) continue;
         const id = freeWorkoutId(slugify(collection.title), collectionIds);
         collectionIds.add(id);
         collections.push({ id, title: collection.title, ...(collection.description ? { description: collection.description } : {}), workoutIds });

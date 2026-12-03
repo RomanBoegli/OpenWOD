@@ -315,7 +315,7 @@ export function useLibraryData(): LibraryData {
   const loadMoreSessions = useCallback(async () => {
     const last = serverSessions[serverSessions.length - 1];
     if (!last) return false;
-    try { const more = await backend.listSessions({ limit: SESSION_PAGE, before: last.finishedAt }); setServerSessions(current => [...current, ...more.filter(item => !current.some(existing => existing.id === item.id))]); return more.length >= SESSION_PAGE; } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); return true; }
+    try { const more = await backend.listSessions({ limit: SESSION_PAGE, before: last.finishedAt, beforeId: last.id }); setServerSessions(current => [...current, ...more.filter(item => !current.some(existing => existing.id === item.id))]); return more.length >= SESSION_PAGE; } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); return true; }
   }, [serverSessions]);
 
   const fetchSession = useCallback(async (id: string) => { try { return await backend.getSession(id); } catch { return undefined; } }, []);

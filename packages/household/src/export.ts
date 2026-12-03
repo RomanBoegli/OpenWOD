@@ -3,7 +3,7 @@ import { compileWorkout } from '../../domain/src/compiler';
 import { MasterDataSchema, sanitiseMasterData, type MasterData } from '../../domain/src/master-data';
 import type { Workout } from '../../domain/src/schema';
 import { compileSchema, issuesOf, parseWorkout, WorkoutValidationError } from '../../domain/src/validate';
-import { SessionCorrectionSchema, SessionRecordSchema, type SessionRecord } from '../../engine/src/records';
+import { CORRECTION_LIMIT, SessionCorrectionSchema, SessionRecordSchema, type SessionRecord } from '../../engine/src/records';
 import { HouseholdError } from './errors';
 import type { ExportDocument, ExportSummary, StoredSession, StoredWorkout } from './types';
 
@@ -14,9 +14,13 @@ import type { ExportDocument, ExportSummary, StoredSession, StoredWorkout } from
  */
 export const EXPORT_FORMAT = 'openwod.export';
 export const EXPORT_VERSION = 1;
-export const MAX_RESTORE_BYTES = 32 * 1_048_576;
-export const EXPORT_WORKOUT_LIMIT = 200;
-export const EXPORT_SESSION_LIMIT = 5000;
+/**
+ * What a restore reads. Each limit is above what a household can gather (archived workouts are kept and imports add up
+ * to 200 at a time; the server keeps every session), so a restore never refuses the export the same server wrote.
+ */
+export const MAX_RESTORE_BYTES = 64 * 1_048_576;
+export const EXPORT_WORKOUT_LIMIT = 5000;
+export const EXPORT_SESSION_LIMIT = 50_000;
 
 const STAMP = Type.String({ minLength: 10, maxLength: 40 });
 const StoredWorkoutSchema = Type.Object({
@@ -25,7 +29,7 @@ const StoredWorkoutSchema = Type.Object({
 }, { additionalProperties: false });
 /** A session as exported: the record schema with its snapshot required (checked as a workout below) and the server's receipt time. */
 const StoredSessionSchema = Type.Object({
-  ...SessionRecordSchema.properties, workout: Type.Unknown(), receivedAt: Type.Optional(STAMP), corrections: Type.Optional(Type.Array(SessionCorrectionSchema, { maxItems: 100 })),
+  ...SessionRecordSchema.properties, workout: Type.Unknown(), receivedAt: Type.Optional(STAMP), corrections: Type.Optional(Type.Array(SessionCorrectionSchema, { maxItems: CORRECTION_LIMIT })),
 }, { additionalProperties: false });
 export const ExportDocumentSchema = Type.Object({
   format: Type.Literal(EXPORT_FORMAT), formatVersion: Type.Integer({ minimum: 1 }), exportedAt: STAMP, schemaVersion: Type.Integer({ minimum: 0 }),

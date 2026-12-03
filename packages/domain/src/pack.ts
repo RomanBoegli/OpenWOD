@@ -79,10 +79,14 @@ export function serialisePackFile(pack: WorkoutPack): string {
 
 export type SharedFile = { kind: 'workout'; workout: Workout } | { kind: 'pack'; pack: WorkoutPack };
 
-/** Reads either a single workout file or a pack, deciding by the discriminator. */
+/**
+ * Reads either a single workout file or a pack, deciding by the discriminator. The whole document is read for it, so a
+ * pack written as JSON, with Windows line endings, a quoted key or `format` further down is still taken for a pack.
+ */
 export function parseSharedFile(text: string): SharedFile {
+  if (new TextEncoder().encode(text).length > MAX_PACK_BYTES) fail('/', 'Workout files and packs must be no larger than 4 MB.');
   let format: unknown;
-  try { format = (YAML.parse(text.slice(0, 4096).split('\n').find(line => line.startsWith('format:')) ?? '', YAML_OPTIONS) as { format?: unknown } | null)?.format; } catch { format = undefined; }
+  try { const document: unknown = YAML.parse(text, YAML_OPTIONS); format = document && typeof document === 'object' && !Array.isArray(document) ? (document as { format?: unknown }).format : undefined; } catch { format = undefined; }
   if (format === PACK_FORMAT) return { kind: 'pack', pack: parsePackFile(text) };
   if (format === FILE_FORMAT || format === undefined) return { kind: 'workout', workout: parseWorkoutFile(text) };
   return fail('/format', 'This is not an OpenWOD workout file or pack.');

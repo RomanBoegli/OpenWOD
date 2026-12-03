@@ -101,9 +101,10 @@ class SqliteTables implements HouseholdTables {
     });
   }
 
-  listSessions({ limit, before, workoutId }: { limit: number; before?: string; workoutId?: string }): SessionListItem[] {
-    const where = [before ? 'finished_at < ?' : '', workoutId ? 'workout_id = ?' : ''].filter(Boolean);
-    const params = [before, workoutId].filter((value): value is string => Boolean(value));
+  listSessions({ limit, before, beforeId, workoutId }: { limit: number; before?: string; beforeId?: string; workoutId?: string }): SessionListItem[] {
+    // The page after a row continues behind it in the list's own order (finished_at DESC, id), so rows that tie on time are never skipped.
+    const where = [before ? (beforeId ? '(finished_at < ? OR (finished_at = ? AND id > ?))' : 'finished_at < ?') : '', workoutId ? 'workout_id = ?' : ''].filter(Boolean);
+    const params = [...(before ? (beforeId ? [before, before, beforeId] : [before]) : []), ...(workoutId ? [workoutId] : [])];
     const rows = this.db.prepare(`SELECT * FROM sessions ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY finished_at DESC, id LIMIT ?`).all(...params, limit) as unknown as SessionRow[];
     return rows.map(row => { const { events: _events, workout: _workout, ...item } = this.rowToSession(row, false); return item; });
   }
@@ -198,7 +199,7 @@ export class Store {
       return stored;
     });
   }
-  listSessions(query: { limit?: number; before?: string; workoutId?: string } = {}): SessionListItem[] { return this.transaction(() => this.core.listSessions(query)); }
+  listSessions(query: { limit?: number; before?: string; beforeId?: string; workoutId?: string } = {}): SessionListItem[] { return this.transaction(() => this.core.listSessions(query)); }
   getSession(id: string): StoredSession | undefined { return this.transaction(() => this.core.getSession(id)); }
   correctSession(id: string, results: SectionResult[], note: string | undefined, expectedRevision: number | undefined): { revision: number } { return this.transaction(() => this.core.correctSession(id, results, note, expectedRevision)); }
   /** Deletes a session with its corrections and keeps a tombstone of the id (DAT-14); a live row of that id goes with it. */

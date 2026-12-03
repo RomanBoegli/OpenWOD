@@ -8,6 +8,19 @@ import { WorkoutValidationError } from '../../packages/domain/src/validate';
 const pack = (): WorkoutPack => ({ title: 'Benchmarks to go', workouts: [bundledWorkout('fran'), bundledWorkout('cindy')], collections: [{ title: 'Girls', description: 'Two of them', workoutIds: ['fran', 'cindy'] }] });
 
 describe('workout packs', () => {
+  it('tells a pack from a workout by its format wherever it stands: JSON, Windows line endings, a quoted or later key', async () => {
+    const YAML = (await import('yaml')).default;
+    const text = serialisePackFile(pack());
+    const document = YAML.parse(text) as Record<string, unknown>;
+    const { format, formatVersion, ...rest } = document;
+    for (const variant of [JSON.stringify(document), JSON.stringify(document, null, 2), text.replace(/\n/g, '\r\n'), YAML.stringify({ ...rest, format, formatVersion }), text.replace('format:', '"format":')]) {
+      const shared = parseSharedFile(variant);
+      expect(shared.kind).toBe('pack');
+      if (shared.kind === 'pack') expect(shared.pack.workouts.map(workout => workout.id)).toEqual(['fran', 'cindy']);
+    }
+    expect(parseSharedFile(serialiseWorkoutFile(bundledWorkout('fran')).replace(/\n/g, '\r\n'))).toMatchObject({ kind: 'workout', workout: { id: 'fran' } });
+  });
+
   it('round-trips through canonical YAML with the sharing identity kept and ids remappable', () => {
     const text = serialisePackFile(pack());
     expect(text.startsWith('format: openwod.workoutPack\nformatVersion: 1\ntitle: Benchmarks to go\nworkouts:\n')).toBe(true);

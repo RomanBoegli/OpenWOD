@@ -19,10 +19,11 @@ export const remote = {
   // Read like any stored document: a server on an older build sends no fields it does not know, and the app relies on every field.
   getMasterData: () => request<{ revision: number; document: MasterData }>('GET', '/master-data').then(result => ({ ...result, document: sanitiseMasterData(result.document) })),
   putMasterData: (document: MasterData, ifMatch: number) => request<{ revision: number; updatedAt: string }>('PUT', '/master-data', { body: { document }, ifMatch }),
-  listSessions: (query: { limit?: number; before?: string; workoutId?: string } = {}) => {
+  listSessions: (query: { limit?: number; before?: string; beforeId?: string; workoutId?: string } = {}) => {
     const params = new URLSearchParams();
     if (query.limit) params.set('limit', String(query.limit));
     if (query.before) params.set('before', query.before);
+    if (query.before && query.beforeId) params.set('beforeId', query.beforeId);
     if (query.workoutId) params.set('workoutId', query.workoutId);
     const suffix = params.toString();
     return request<{ sessions: SessionListItem[] }>('GET', `/sessions${suffix ? `?${suffix}` : ''}`).then(result => result.sessions);

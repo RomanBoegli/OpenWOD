@@ -34,6 +34,8 @@ export interface SessionRecord {
 }
 
 const EVENT_LIMIT = 20_000;
+/** Score corrections one session keeps; the household refuses a further one, so every stored session stays restorable. */
+export const CORRECTION_LIMIT = 100;
 const iso = Type.String({ minLength: 10, maxLength: 40 });
 const id = Type.String({ minLength: 1, maxLength: 200 });
 export const SectionResultSchema = Type.Object({
@@ -69,7 +71,7 @@ export const SessionRecordSchema = Type.Object({
   workout: Type.Optional(WorkoutSchema),
   deviceId: Type.String({ minLength: 1, maxLength: 80 }),
   revision: Type.Optional(Type.Integer({ minimum: 1 })),
-  corrections: Type.Optional(Type.Array(SessionCorrectionSchema, { maxItems: 100 })),
+  corrections: Type.Optional(Type.Array(SessionCorrectionSchema, { maxItems: CORRECTION_LIMIT })),
 }, { $id: 'SessionRecord', additionalProperties: false });
 
 /** Round persisted durations to the API's whole milliseconds while the engine keeps its full clock precision. */

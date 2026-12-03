@@ -29,7 +29,8 @@ export interface Backend {
   archiveWorkout(id: string, ifMatch?: number): Promise<void>;
   getMasterData(): Promise<{ revision: number; document: MasterData }>;
   putMasterData(document: MasterData, ifMatch: number): Promise<{ revision: number; updatedAt: string }>;
-  listSessions(query?: { limit?: number; before?: string; workoutId?: string }): Promise<SessionListItem[]>;
+  /** Newest first; the next page starts behind the last row with `before` (its finishedAt) and `beforeId` (its id). */
+  listSessions(query?: { limit?: number; before?: string; beforeId?: string; workoutId?: string }): Promise<SessionListItem[]>;
   getSession(id: string): Promise<SessionRecord & { receivedAt: string }>;
   putSession(record: SessionRecord): Promise<{ id: string; stored: 'created' | 'existing' }>;
   correctSession(id: string, results: SectionResult[], note: string | undefined, ifMatch: number): Promise<{ revision: number }>;

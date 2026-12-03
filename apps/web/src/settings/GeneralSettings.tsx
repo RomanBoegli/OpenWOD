@@ -140,7 +140,7 @@ function BrowserCard({ household }: { household: HouseholdStatus }) {
     setSaving(true);
     try {
       const document = await household.onExportAll();
-      downloadBlob(new Blob([JSON.stringify(document, null, 2)], { type: 'application/json' }), `openwod-backup-${today()}.json`);
+      downloadBlob(new Blob([JSON.stringify(document)], { type: 'application/json' }), `openwod-backup-${today()}.json`);
     } catch (error) { setMessage({ text: `The backup could not be written. ${error instanceof Error ? error.message : String(error)}`, tone: 'alert' }); } finally { setSaving(false); }
   };
   const used = storage.estimated && storage.usage !== undefined ? `${bytes(storage.usage)}${storage.quota ? ` of ${bytes(storage.quota)}` : ''}` : 'Unknown';

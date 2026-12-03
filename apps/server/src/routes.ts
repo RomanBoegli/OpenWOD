@@ -7,8 +7,8 @@ import { basename, join } from 'node:path';
 import { compileWorkout } from '../../../packages/domain/src/compiler';
 import { MasterDataSchema, sanitiseMasterData, type MasterData } from '../../../packages/domain/src/master-data';
 import type { Workout } from '../../../packages/domain/src/schema';
-import { compileSchema, issuesOf, parseWorkout, WorkoutValidationError } from '../../../packages/domain/src/validate';
-import { SectionResultSchema, SessionRecordSchema, type SessionRecord } from '../../../packages/engine/src/records';
+import { assertBounded, compileSchema, issuesOf, parseWorkout, WorkoutValidationError } from '../../../packages/domain/src/validate';
+import { roundSessionTimes, SectionResultSchema, SessionRecordSchema, type SessionRecord } from '../../../packages/engine/src/records';
 import { MAX_RESTORE_BYTES } from '../../../packages/household/src/export';
 import { ApiError, NotFoundError } from './errors';
 import type { LiveSessionClaim, LiveSessionPut, PackDecision, Store } from './store';
@@ -21,11 +21,17 @@ const SETTINGS_BYTES = 64 * 1024;
 const SettingsBody = Type.Object({ document: Type.Record(Type.String({ maxLength: 60 }), Type.Unknown()) }, { additionalProperties: false });
 const DocumentBody = Type.Object({ document: Type.Unknown() }, { additionalProperties: false });
 const CorrectionBody = Type.Object({ results: Type.Array(SectionResultSchema, { maxItems: 100 }), note: Type.Optional(Type.String({ maxLength: 500 })) }, { additionalProperties: false });
-/** Pre-1.0 device records: no events, flags or snapshot. The server fills them in. */
+/**
+ * Pre-1.0 device records: no events, flags or snapshot. The server fills them in. Those builds wrote their times with
+ * the clock's fractions of a millisecond, so times are any number here and rounded on the way in; events, when a record
+ * has them, are checked like an upload's, so the export never carries a log its own restore would refuse.
+ */
+const LegacySectionResultSchema = Type.Object({ ...SectionResultSchema.properties, sectionMs: Type.Number({ minimum: 0 }) }, { additionalProperties: false });
 const LegacySessionSchema = Type.Object({
   id: Type.String({ minLength: 1, maxLength: 120 }), workoutId: Type.String({ minLength: 1, maxLength: 120 }), title: Type.String({ minLength: 1, maxLength: 160 }),
   startedAt: STAMP, finishedAt: STAMP, outcome: Type.Union([Type.Literal('completed'), Type.Literal('capped'), Type.Literal('aborted')]),
-  completion: Type.Number({ minimum: 0, maximum: 1 }), activeMs: Type.Integer({ minimum: 0 }), results: Type.Array(SectionResultSchema, { maxItems: 100 }),
+  completion: Type.Number({ minimum: 0, maximum: 1 }), activeMs: Type.Number({ minimum: 0 }), results: Type.Array(LegacySectionResultSchema, { maxItems: 100 }),
+  events: Type.Optional(SessionRecordSchema.properties.events),
   workoutRevision: Type.Optional(Type.Integer({ minimum: 1 })), interrupted: Type.Optional(Type.Boolean()), modified: Type.Optional(Type.Boolean()), deviceId: Type.Optional(Type.String({ maxLength: 80 })),
 }, { additionalProperties: true });
 const DeviceImportBody = Type.Object({ deviceId: Type.String({ minLength: 1, maxLength: 80 }), workouts: Type.Array(Type.Unknown(), { maxItems: 200 }), masterData: Type.Unknown(), sessions: Type.Array(LegacySessionSchema, { maxItems: 1000 }) }, { additionalProperties: false });
@@ -75,6 +81,11 @@ function workoutDocument(value: unknown): Workout {
   const workout = parseWorkout(value);
   compileWorkout(workout);
   return workout;
+}
+
+/** One query value: a repeated key (`?limit=5&limit=6`) arrives as an array, of which the first counts. */
+function queryValue(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
 }
 
 /** `If-Match: "3"` → 3; absent → undefined (create-only for documents). */
@@ -136,15 +147,18 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
     return need(request).putSettings(document);
   });
 
-  app.get<{ Querystring: { limit?: string; before?: string; workoutId?: string } }>('/api/v1/sessions', async request => ({
-    sessions: need(request).listSessions({ limit: request.query.limit ? Number(request.query.limit) : undefined, before: request.query.before, workoutId: request.query.workoutId }),
-  }));
+  app.get<{ Querystring: { limit?: string | string[]; before?: string | string[]; beforeId?: string | string[]; workoutId?: string | string[] } }>('/api/v1/sessions', async request => {
+    const limit = Number(queryValue(request.query.limit));
+    return { sessions: need(request).listSessions({ limit: Number.isFinite(limit) && limit > 0 ? limit : undefined, before: queryValue(request.query.before), beforeId: queryValue(request.query.beforeId), workoutId: queryValue(request.query.workoutId) }) };
+  });
   app.get<{ Params: { id: string } }>('/api/v1/sessions/:id', async request => {
     const session = need(request).getSession(request.params.id);
     if (!session) throw new NotFoundError(`Session "${request.params.id}"`);
     return session;
   });
   app.put<{ Params: { id: string } }>('/api/v1/sessions/:id', { bodyLimit: LARGE_BODY }, async (request, reply) => {
+    // The record schema holds the recursive workout schema, so the snapshot is bounded before Ajv walks it.
+    assertBounded((request.body as { workout?: unknown } | null)?.workout);
     const record = body(validators.session, request.body, 'session');
     if (record.id !== request.params.id) throw new ApiError(400, 'ID_MISMATCH', 'The session id must match the path.', '/id');
     if (!record.workout) throw new ApiError(400, 'VALIDATION_FAILED', 'A session upload must carry the workout as played.', '/workout');
@@ -193,8 +207,8 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
    * Discards a live session. Idempotent: a repeat, or an id that has no live row, also answers 204. With `?deviceId=`
    * the row goes only while that device controls it, which is how a device ends its own session without a record.
    */
-  app.delete<{ Params: { id: string }; Querystring: { deviceId?: string } }>('/api/v1/live-sessions/:id', async (request, reply) => {
-    const { deviceId } = request.query;
+  app.delete<{ Params: { id: string }; Querystring: { deviceId?: string | string[] } }>('/api/v1/live-sessions/:id', async (request, reply) => {
+    const deviceId = queryValue(request.query.deviceId);
     if (deviceId !== undefined && (!deviceId || deviceId.length > 80)) throw new ApiError(400, 'VALIDATION_FAILED', 'A device id has 1 to 80 characters.', '/deviceId');
     need(request).deleteLiveSession(liveId(request.params.id), deviceId);
     return reply.code(204).send();
@@ -204,7 +218,7 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
     const payload = body(validators.deviceImport, request.body, 'device import');
     const workouts = payload.workouts.map(workoutDocument);
     const masterData = sanitiseMasterData(payload.masterData);
-    const sessions: SessionRecord[] = payload.sessions.map(session => ({
+    const sessions: SessionRecord[] = payload.sessions.map(session => roundSessionTimes({
       id: session.id, workoutId: session.workoutId, workoutRevision: session.workoutRevision ?? 1, title: session.title, startedAt: session.startedAt, finishedAt: session.finishedAt,
       outcome: session.outcome, interrupted: session.interrupted ?? false, modified: session.modified ?? false, completion: session.completion, activeMs: session.activeMs,
       results: session.results, events: session.events ?? [], deviceId: session.deviceId || payload.deviceId, ...(session.workout ? { workout: workoutDocument(session.workout) } : {}),
@@ -225,7 +239,8 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
 
   app.get('/api/v1/export', async (request, reply) => {
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    return reply.header('Content-Disposition', `attachment; filename="openwod-export-${stamp}.json"`).type('application/json').send(JSON.stringify(need(request).exportAll(), null, 2));
+    // Compact: a household's years of sessions stay well inside what the restore accepts.
+    return reply.header('Content-Disposition', `attachment; filename="openwod-export-${stamp}.json"`).type('application/json').send(JSON.stringify(need(request).exportAll()));
   });
   app.get('/api/v1/backup', async (request, reply) => {
     const store = need(request);

@@ -120,6 +120,30 @@ export function describeHouseholdSemantics(name: string, open: OpenHousehold) {
       expect((await household.listSessions({ limit: 0 })).map(item => item.id)).toEqual(['s3']);
       expect((await household.listSessions())[0]).toMatchObject({ revision: 1, receivedAt: expect.stringMatching(/^\d{4}-/) });
     }));
+
+    it('pages behind the last row, so sessions finished at the same moment are never skipped', () => using(open, async household => {
+      const at = '2026-10-26T12:00:00.000Z';
+      for (const id of ['t1', 't2', 't3', 't4']) await household.putSession({ ...playedSession(id, bundledWorkout('fran')), finishedAt: at });
+      await household.putSession({ ...playedSession('older', bundledWorkout('fran')), finishedAt: '2026-10-26T11:00:00.000Z' });
+      const seen: string[] = [];
+      for (let page = await household.listSessions({ limit: 2 }); page.length; ) {
+        seen.push(...page.map(item => item.id));
+        const last = page[page.length - 1];
+        page = await household.listSessions({ limit: 2, before: last.finishedAt, beforeId: last.id });
+      }
+      expect(seen).toEqual(['t1', 't2', 't3', 't4', 'older']);
+      const last = { finishedAt: at, id: 't2' };
+      expect((await household.listSessions({ workoutId: 'fran', limit: 10, before: last.finishedAt, beforeId: last.id })).map(item => item.id)).toEqual(['t3', 't4', 'older']);
+    }));
+
+    it('keeps at most 100 score corrections per session, so every stored session stays restorable', () => using(open, async household => {
+      const session = playedSession('s1', bundledWorkout('fran'));
+      await household.putSession(session);
+      for (let revision = 1; revision <= 100; revision++) await household.correctSession('s1', session.results, undefined, revision);
+      await expect(household.correctSession('s1', session.results, undefined, 101)).rejects.toMatchObject({ status: 409, code: 'TOO_MANY_CORRECTIONS' });
+      expect((await household.getSession('s1'))?.corrections).toHaveLength(100);
+      expect(parseExportDocument(clean(await household.exportAll())).sessions).toHaveLength(1);
+    }));
   });
 
   describe(`${name}: deleted sessions (DAT-14)`, () => {
@@ -219,6 +243,14 @@ export function describeHouseholdSemantics(name: string, open: OpenHousehold) {
       expect((await household.getMasterData()).document.collections).toEqual([{ id: 'girls', title: 'Girls', workoutIds: ['fran-2', 'mine'] }]);
       await expect(household.importPack({ workouts: [fran], collections: [], decisions: { fran: { action: 'replace', id: 'mine', expectedRevision: 1 } } })).rejects.toMatchObject({ status: 409 });
       expect((await household.listWorkouts()).map(item => item.id).sort()).toEqual(['fran-2', 'mine']);
+    }));
+
+    it('gives a pack collection titled like a bundled one its own id, leaving the bundled collection as it was', () => using(open, async household => {
+      const report = await household.importPack({ workouts: [own('x'), own('y')], collections: [{ title: 'Benchmarks', workoutIds: ['x', 'y'] }], decisions: {} });
+      expect(report.collections).toBe(1);
+      const master = (await household.getMasterData()).document;
+      expect(master.collectionEdits).toEqual({});
+      expect(master.collections).toEqual([{ id: 'benchmarks-2', title: 'Benchmarks', workoutIds: ['x', 'y'] }]);
     }));
   });
 

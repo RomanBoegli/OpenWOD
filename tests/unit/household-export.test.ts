@@ -25,7 +25,7 @@ describe('household export: parseExportDocument', () => {
     expect(parsed.masterData).toEqual(value.masterData);
     parsed.workouts[0].document.title = 'Changed';
     expect(value.workouts[0].document.title).not.toBe('Changed');
-    expect(MAX_RESTORE_BYTES).toBe(32 * 1_048_576);
+    expect(MAX_RESTORE_BYTES).toBe(64 * 1_048_576);
   });
 
   it('refuses another format, a newer version and invalid content, naming the field', () => {

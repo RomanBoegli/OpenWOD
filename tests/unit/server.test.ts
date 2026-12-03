@@ -262,7 +262,53 @@ describe('server', () => {
     } finally { await from.close(); await to.close(); source.close(); target.close(); }
   });
 
-  it('lets browsers keep the icons and hashed files, never the page', async () => {
+  it('answers odd requests with 4xx, never 500, and serves ids of every allowed length', async () => {
+    const { store } = await Store.open(':memory:');
+    const server = await createServer({ webRoot: '/does-not-exist', store });
+    try {
+      // Ids may have 120 characters; the router must not refuse them at its default of 100.
+      const long = `w-${'x'.repeat(116)}`;
+      expect((await server.inject({ method: 'PUT', url: `/api/v1/workouts/${long}`, payload: { document: own(long) } })).statusCode).toBe(201);
+      expect((await server.inject(`/api/v1/workouts/${long}`)).statusCode).toBe(200);
+      // Repeated or malformed query values fall back to the first value or the default.
+      await server.inject({ method: 'PUT', url: '/api/v1/sessions/s1', payload: playedSession('s1', bundledWorkout('fran')) });
+      for (const query of ['limit=abc', 'limit=5&limit=6', 'before=a&before=b', 'workoutId=fran&workoutId=cindy', 'limit=-3']) {
+        expect((await server.inject(`/api/v1/sessions?${query}`)).statusCode, query).toBe(200);
+      }
+      expect((await server.inject({ method: 'DELETE', url: '/api/v1/live-sessions/x?deviceId=a&deviceId=b' })).statusCode).toBe(204);
+      // A workout snapshot nested far too deep is refused before the recursive schema walks it.
+      // The text is built by hand: serialising 20,000 levels would overflow the test's own stack.
+      const depth = 20_000;
+      const nested = `${'{"kind":"repeat","count":1,"children":['.repeat(depth)}{"kind":"rest"}${']}'.repeat(depth)}`;
+      const record = JSON.stringify({ ...playedSession('s-deep', bundledWorkout('fran')), workout: { ...bundledWorkout('fran'), sections: '@nested' } }).replace('"@nested"', `[${nested}]`);
+      const deep = await server.inject({ method: 'PUT', url: '/api/v1/sessions/s-deep', payload: record, headers: { 'content-type': 'application/json' } });
+      expect(deep.statusCode).toBe(400);
+      expect((await server.inject('/api/v1/health/live')).statusCode).toBe(200);
+    } finally { await server.close(); store.close(); }
+  });
+
+  it('moves a pre-1.0 device library whose times carry fractions of a millisecond', async () => {
+    const { store } = await Store.open(':memory:');
+    const server = await createServer({ webRoot: '/does-not-exist', store });
+    try {
+      const { workout: _workout, events: _events, ...legacy } = playedSession('old-1', bundledWorkout('fran'));
+      const session = { ...legacy, activeMs: 183456.789, results: legacy.results.map(result => ({ ...result, sectionMs: result.sectionMs + 0.25 })) };
+      const imported = await server.inject({ method: 'POST', url: '/api/v1/import/device', payload: { deviceId: 'ipad', workouts: [], masterData: emptyMasterData(), sessions: [session] } });
+      expect(imported.statusCode).toBe(200);
+      const stored = (await server.inject('/api/v1/sessions/old-1')).json();
+      expect(stored.activeMs).toBe(183457);
+      expect(Number.isInteger(stored.results[0].sectionMs)).toBe(true);
+      const refused = await server.inject({ method: 'POST', url: '/api/v1/import/device', payload: { deviceId: 'ipad', workouts: [], masterData: emptyMasterData(), sessions: [{ ...session, id: 'old-2', events: [{ bogus: true }] }] } });
+      expect(refused.statusCode).toBe(400);
+    } finally { await server.close(); store.close(); }
+  });
+
+  it('lets browsers keep the icons and hashed files, never the page, even when the web root sits under an assets folder', async () => {
+    const nested = join(scratch, 'assets', 'cues', 'web');
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(join(nested, 'index.html'), '');
+    const inside = await createServer({ webRoot: nested });
+    try { expect((await inside.inject('/')).headers['cache-control']).toBe('no-store'); } finally { await inside.close(); }
     const webRoot = join(scratch, 'web');
     for (const dir of ['assets', 'cues', 'icons']) mkdirSync(join(webRoot, dir), { recursive: true });
     for (const file of ['index.html', 'favicon.svg', 'assets/app-1a2b.js', 'cues/beep.mp3', 'icons/apple-touch-icon.png']) writeFileSync(join(webRoot, file), '');

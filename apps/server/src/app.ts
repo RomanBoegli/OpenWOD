@@ -1,7 +1,7 @@
 import Fastify, { type FastifyRequest, type FastifyServerOptions } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 import { errorHandler } from './errors';
 import { registerRoutes } from './routes';
 import { Store } from './store';
@@ -23,12 +23,17 @@ export function appVersion(): string {
   try { return (JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { version?: string }).version ?? '0.0.0'; } catch { return '0.0.0'; }
 }
 
-/** Hashed build files never change and cue clips change with a voice pack only. Everything else is fetched afresh, so an upgrade shows at once. */
-function cacheControl(filePath: string): string {
-  if (filePath.includes('/assets/')) return 'public, max-age=31536000, immutable';
-  if (filePath.includes('/cues/')) return 'public, max-age=86400';
+/**
+ * Hashed build files never change and cue clips change with a voice pack only. Everything else is fetched afresh, so an
+ * upgrade shows at once. The rules read the path inside the web root, so a root that itself sits under a folder named
+ * `assets` or `cues` never makes index.html immutable.
+ */
+export function cacheControl(webRoot: string, filePath: string): string {
+  const path = relative(webRoot, filePath).split(sep).join('/');
+  if (path.startsWith('assets/')) return 'public, max-age=31536000, immutable';
+  if (path.startsWith('cues/')) return 'public, max-age=86400';
   // Firefox keeps a favicon for bookmarks and history only from a response it may store, so icons are revalidated rather than never stored.
-  if (filePath.endsWith('/favicon.svg') || filePath.includes('/icons/')) return 'no-cache';
+  if (path === 'favicon.svg' || path.startsWith('icons/')) return 'no-cache';
   return 'no-store';
 }
 
@@ -37,7 +42,8 @@ const SCOPE_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 export async function createServer({ logger = false, webRoot = resolve('dist/web'), trustProxy = false, https, store, scopes = false, version = appVersion() }: ServerOptions = {}) {
   // One instance type for both protocols: Fastify's overloads would otherwise split the return type by server class, and nothing here depends on it.
-  const app = Fastify({ logger, bodyLimit: 1_048_576, trustProxy, ...(https ? { https } : {}) } as FastifyServerOptions);
+  // Ids may have 120 characters (and a percent-encoded one more), so the router must not refuse them at its default of 100.
+  const app = Fastify({ logger, bodyLimit: 1_048_576, maxParamLength: 512, trustProxy, ...(https ? { https } : {}) } as FastifyServerOptions);
   app.setErrorHandler(errorHandler);
   const scoped = new Map<string, Store>();
   const storeOf = (request: FastifyRequest): Store | undefined => (request as FastifyRequest & { scopedStore?: Store }).scopedStore ?? store;
@@ -63,7 +69,7 @@ export async function createServer({ logger = false, webRoot = resolve('dist/web
       setHeaders(response, filePath) {
         response.header('X-Content-Type-Options', 'nosniff');
         response.header('Referrer-Policy', 'same-origin');
-        response.header('Cache-Control', cacheControl(filePath));
+        response.header('Cache-Control', cacheControl(webRoot, filePath));
       },
     });
   }

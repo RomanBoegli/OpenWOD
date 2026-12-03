@@ -28,7 +28,7 @@ const MASTER_KEY = 1;
 interface Preload {
   workouts?: boolean;
   master?: boolean;
-  sessions?: 'keys' | 'all' | { id: string } | { list: { limit: number; before?: string; workoutId?: string } };
+  sessions?: 'keys' | 'all' | { id: string } | { list: { limit: number; before?: string; beforeId?: string; workoutId?: string } };
   /** The ids of deleted sessions, for the operations that may meet one (an upload, an import, a restore, a delete). */
   deleted?: boolean;
 }
@@ -44,7 +44,7 @@ const toListItem = ({ events: _events, workout: _workout, corrections: _correcti
  * the last row's finishing time are read too and ordered by id, so a tie never depends on the index's own order.
  * Only keys are read unless `values` asks for the records.
  */
-function walk(source: IDBIndex, range: IDBKeyRange | null, direction: 'prev' | 'next', limit: number, values: boolean): Promise<(SessionKey & { value?: StoredSession })[]> {
+function walk(source: IDBIndex, range: IDBKeyRange | null, direction: 'prev' | 'next', limit: number, values: boolean, after?: SessionKey): Promise<(SessionKey & { value?: StoredSession })[]> {
   return new Promise((resolve, reject) => {
     const rows: (SessionKey & { value?: StoredSession })[] = [];
     const request = values ? source.openCursor(range, direction) : source.openKeyCursor(range, direction);
@@ -53,6 +53,8 @@ function walk(source: IDBIndex, range: IDBKeyRange | null, direction: 'prev' | '
       const cursor = request.result;
       if (!cursor) { done(); return; }
       const finishedAt = String(Array.isArray(cursor.key) ? cursor.key[1] : cursor.key);
+      // A page that continues behind `after` leaves out the rows that tie with it on time but come before it by id.
+      if (after && finishedAt === after.finishedAt && String(cursor.primaryKey) <= after.id) { cursor.continue(); return; }
       if (rows.length >= limit && finishedAt !== rows[rows.length - 1].finishedAt) { done(); return; }
       rows.push({ id: String(cursor.primaryKey), finishedAt, ...(values ? { value: (cursor as IDBCursorWithValue).value as StoredSession } : {}) });
       cursor.continue();
@@ -61,11 +63,15 @@ function walk(source: IDBIndex, range: IDBKeyRange | null, direction: 'prev' | '
   });
 }
 
-/** The newest sessions first, by finishing time or within one workout, strictly before `before` when given. */
-async function listRange(sessions: IDBObjectStore, { limit, before, workoutId }: { limit: number; before?: string; workoutId?: string }): Promise<StoredSession[]> {
+/**
+ * The newest sessions first, by finishing time or within one workout, strictly before `before` when given, or behind
+ * the row `before`/`beforeId` in the list's order when both are.
+ */
+async function listRange(sessions: IDBObjectStore, { limit, before, beforeId, workoutId }: { limit: number; before?: string; beforeId?: string; workoutId?: string }): Promise<StoredSession[]> {
+  const after = before && beforeId ? { finishedAt: before, id: beforeId } : undefined;
   const rows = workoutId
-    ? await walk(sessions.index('byWorkout'), IDBKeyRange.bound([workoutId], [workoutId, before ?? []], false, Boolean(before)), 'prev', limit, true)
-    : await walk(sessions.index('byFinished'), before ? IDBKeyRange.upperBound(before, true) : null, 'prev', limit, true);
+    ? await walk(sessions.index('byWorkout'), IDBKeyRange.bound([workoutId], [workoutId, before ?? []], false, Boolean(before) && !after), 'prev', limit, true, after)
+    : await walk(sessions.index('byFinished'), before ? IDBKeyRange.upperBound(before, !after) : null, 'prev', limit, true, after);
   return rows.map(row => row.value!);
 }
 
@@ -275,8 +281,8 @@ export function createLocalBackend({ sessionLimit = STATIC_SESSION_LIMIT, now = 
       local(() => check('masterData', document, 'master data'));
       return run('readwrite', { master: true }, household => household.putMasterData(sanitiseMasterData(document), ifMatch));
     },
-    listSessions: (query: { limit?: number; before?: string; workoutId?: string } = {}) => {
-      const list = { limit: sessionPageSize(query.limit), ...(query.before ? { before: query.before } : {}), ...(query.workoutId ? { workoutId: query.workoutId } : {}) };
+    listSessions: (query: { limit?: number; before?: string; beforeId?: string; workoutId?: string } = {}) => {
+      const list = { limit: sessionPageSize(query.limit), ...(query.before ? { before: query.before, ...(query.beforeId ? { beforeId: query.beforeId } : {}) } : {}), ...(query.workoutId ? { workoutId: query.workoutId } : {}) };
       return run('readonly', { sessions: { list } }, household => household.listSessions(list));
     },
     getSession: (id: string): Promise<StoredSession> => run('readonly', { sessions: { id } }, household => household.getSession(id) ?? notFound(`Session "${id}"`)),
