@@ -51,6 +51,8 @@ interface EditorProps {
   authors: string[];
   authorSpelling: (name: string) => string;
   savedAt?: string;
+  /** The browser refused to keep the draft (storage full or blocked): it lasts as long as this tab. */
+  draftUnsaved?: boolean;
   /** The revision the edit starts from when replacing; the editor keeps the one it opened with, whatever loads later. */
   baseRevision?: number;
   onAutosave: (draft: BuilderDraft, baseRevision?: number) => void;
@@ -69,7 +71,7 @@ const editList = (items: BuilderItem[], path: number[], change: (list: BuilderIt
   : change(items);
 const derivedEquipment = (lanes: Prescription[], catalogue: Catalogue) => [...lanes.flatMap(lane => catalogue.equipmentOf(lane)), ...inferEquipment(lanes.filter(lane => !catalogue.resolve(lane)).map(lane => lane.name))];
 
-export function Editor({ mode, workoutId, initial, importedFrom, catalogue, difficulty: calibration, onAddMovement, authors, authorSpelling, savedAt, baseRevision: openedAt, onAutosave, onSave, onDiscard }: EditorProps) {
+export function Editor({ mode, workoutId, initial, importedFrom, catalogue, difficulty: calibration, onAddMovement, authors, authorSpelling, savedAt, draftUnsaved, baseRevision: openedAt, onAutosave, onSave, onDiscard }: EditorProps) {
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState<{ revision: number; document?: Workout }>();
   const [failed, setFailed] = useState(false);
@@ -400,7 +402,7 @@ export function Editor({ mode, workoutId, initial, importedFrom, catalogue, diff
             {unmatched.length > 1 && <button type="button" className={shared.quietButton} onClick={() => addToCatalogue(unmatched)}><Icon name="plus" size={14} />Add all {unmatched.length}</button>}
           </div>}
           {(issues.length > 0 || compiled.error || failed) && <ul className={styles.issues} role="alert">{failed && <li>The workout was not saved. Your edits are still here: try again.</li>}{issues.map(issue => <li key={issue.path}>{issue.message}</li>)}{compiled.error && <li>{compiled.error}</li>}</ul>}
-          <p className={styles.status} aria-live="polite">{dirty ? 'Unsaved changes…' : savedAt ? `Draft saved on this device · ${new Date(savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Drafts save automatically on this device.'}</p>
+          <p className={styles.status} aria-live="polite">{dirty ? 'Unsaved changes…' : draftUnsaved ? 'This device could not keep the draft: save the workout, or keep this tab open.' : savedAt ? `Draft saved on this device · ${new Date(savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Drafts save automatically on this device.'}</p>
           <div className={styles.saveActions}>
             <button type="button" className={shared.primaryButton} disabled={!canSave || saving} onClick={() => void save()}><Icon name="check" />{saving ? 'Saving…' : mode === 'replace' ? 'Save changes' : 'Save to library'}</button>
             <button type="button" className={shared.quietButton} onClick={() => setDiscarding(true)}>Discard draft</button>

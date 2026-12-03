@@ -70,6 +70,9 @@ The DOM is written only when a displayed value changes.
 One engine exists per session.
 Train again creates a new session rather than cloning the workout.
 Previous at a section's first occurrence restarts it.
+In the rest after a for time or strength section that its last Done ended, Previous goes back to that last task with the section clock where the score left it; after a cap, a Finish or an AMRAP or you-go-I-go block it restarts the rest and the score stays.
+Previous section from such a rest drops the scores of both sections it goes back over.
+The host drops a Done or Finish that comes within 0.4 s of a new step (a double tap's second tap), measured on the session's clock, and crosses any boundary already due before it pauses on its own (hidden page, leaving, hand-over), so that pause is never refused as stale.
 Previous/Next reset the selected slot while retaining section/active elapsed time and mark the session modified.
 Commands carry IDs and target the current occurrence.
 Navigation creates a new visit identity.
@@ -125,9 +128,11 @@ In test builds a header selects a per-test in-memory database, which lets the br
 On the device (`apps/web/src/data/`), IndexedDB holds five stores in the server shape: checkpoints and progress records of running sessions, the outbox of writes that have not reached the server, a cache of the household data for an instant and offline start, and metadata.
 `useLibraryData` owns the household state for the app: cache first, then the server, with writes going to the server directly and into the outbox on a network failure.
 The outbox flushes single-flight with backoff on reconnect, when the tab becomes visible and on a timer, and a master-data conflict is resolved by merging ours over the server's.
+A second queued edit of a workout keeps the first one's expected revision, a workout conflict that holds exactly the queued revision counts as uploaded (an answer that was lost), and a server error on one item leaves the others to go ahead.
+A connection the browser closed underneath (WebKit after a sleep) is opened anew, once, by the next transaction.
 Everything not yet uploaded is labelled in the header, on the card, in the logbook and in settings (DAT-09).
 The settings are the household's too (DAT-12): `useSharedPreferences` keeps a copy in the browser for an instant start and follows one settings document on the server, read with `GET /api/v1/settings` on start, focus and reconnect and replaced with `PUT` after a change.
-The last change wins, a change made offline is marked and sent on the next chance, and each device validates the server's copy field by field with `normalisePreferences`.
+The last change wins field by field: a push reads the server's copy and sends it with only the fields this device changed since it last agreed with it, so an offline change never undoes another device's, and fields of a newer build are kept. A change made offline is marked and sent on the next chance, and each device validates the server's copy field by field with `normalisePreferences`.
 An empty server takes the first device's settings unless they are the defaults, and the static shape keeps its settings in the browser.
 A pre-1.0 device library is offered for a one-time move to the server, in one transaction that renames colliding ids and remaps sessions and collections.
 
@@ -146,7 +151,7 @@ A last send when the page is hidden is marked keepalive when its body fits the b
 The server keeps one row per running session in `live_sessions` (migration 4): the last checkpoint, the progress record that extends it, and the controlling device with a generation that counts the hand-overs.
 Only the controlling device may write.
 Any other device is answered `409 SESSION_TAKEN_OVER` with the controller's name, which the uplink reports once before it stops, and a session already uploaded or deleted is answered `409 SESSION_FINISHED`.
-A checkpoint saved before the stored one is ignored unless it carries a higher revision, because requests can arrive out of order and two devices' clocks can differ.
+A checkpoint replaces the stored one when it carries a higher revision, or the same revision saved no earlier: the engine's revision only grows within a session, while requests can arrive out of order and two devices' clocks can differ.
 A progress record is kept only while it names the stored checkpoint revision.
 `POST /api/v1/live-sessions/:id/claim` makes the caller the controller and returns both records.
 `adoptSession` writes them into the device's IndexedDB in one transaction, and from there the ordinary recovery restores the session paused (ENG-12).
@@ -202,7 +207,8 @@ There is no modifier algebra and no generated naming, because coaches already th
 The bundled catalogue (`movements.ts`, about 600 records with about 1000 aliases) seeds the device.
 A record added from 1.8.0 on has the slug of its name as its id, the id the app gives a household's own record of that name, so such a record becomes an override of the bundled one instead of standing beside it.
 The user's own records, overrides of bundled ones, removals and merge aliases live in master data on the device (`apps/web/src/master-data.ts`) and compose into one `Catalogue` per render.
-Names resolve loosely (`movementKey`: case, accents, punctuation and a plural s per word are ignored) and a prescription may carry a `movement` id.
+Names resolve loosely (`movementKey`: case, accents, punctuation and a plural s per word are ignored, and when that finds nothing, the plural of a short word and -ies as well: "Push-Up", "Overhead Carry") and a prescription may carry a `movement` id, which the editor saves.
+A merge hides the merged record, bundled or yours, and points its spellings at the record kept; undoing the merge of its name brings it back with those spellings. The movement form edits a record as stored, never with the spellings merged into it.
 The id wins when it resolves, the name otherwise, so files stay portable (SHR-02) and editing a record never rewrites a workout (LIB-02).
 Summaries take equipment from the records of recognised movements and fall back to keyword inference for the rest.
 
@@ -244,7 +250,7 @@ It returns null only for a document the compiler would reject, which the UI repo
 The unit tests reopen every bundled workout and 300 generated trees and compare what they do, work by work.
 The live summary compiles the draft with the same compiler as the player. `validateDraft` adds author-level messages before structural checks.
 Drafts autosave to browser storage (`openwod.drafts.v2`, debounced, read once from `openwod.drafts.v1`), one draft per workout plus one for a new workout, and are removed when saved or discarded.
-Saving replaces a saved workout at the next revision or creates a new saved workout with a free slugged ID.
+Saving replaces a saved workout at the revision the edit started from, kept with its draft, so a newer revision saved elsewhere meanwhile is a conflict and never overwritten; or it creates a new saved workout with a free slugged ID that avoids every bundled id and moves on when the server answers that an id is taken (an archived workout).
 A bundled workout is edited in place as a saved workout under the same id (DAT-13), or duplicated.
 
 ## Deployment and tests

@@ -41,6 +41,15 @@ function singular(word: string): string {
   return word.slice(0, -1);
 }
 
+/**
+ * A looser key for a name the exact key misses: the plural of a short word ("Push-Up" ≈ "Push-Ups", "V-Up" ≈ "V-Ups")
+ * and -ies ("Overhead Carry" ≈ "Overhead Carries"). Only lookups use it, after the exact key: slugs, record ids and the
+ * voice packs' clip names keep movementKey.
+ */
+function looseKey(key: string): string {
+  return key.split(' ').map(word => word.length === 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word.length >= 4 && word.endsWith('ie') ? `${word.slice(0, -2)}y` : word).join(' ');
+}
+
 export const MOVEMENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,79}$/;
 export function movementSlug(name: string): string {
   return movementKey(name).replace(/\s+/g, '-').slice(0, 80) || 'movement';
@@ -67,6 +76,8 @@ export class Catalogue {
   readonly records: Movement[];
   private readonly byId = new Map<string, Movement>();
   private readonly byKey = new Map<string, Movement>();
+  /** By looseKey, for names the exact key misses; a loose key of two records is no key (null). */
+  private readonly byLooseKey = new Map<string, Movement | null>();
 
   constructor(records: Movement[]) {
     this.records = [...records].sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
@@ -74,18 +85,27 @@ export class Catalogue {
     // Names win over aliases so an alias never shadows another record's proper name.
     for (const record of this.records) for (const alias of record.aliases ?? []) if (!this.byKey.has(movementKey(alias))) this.byKey.set(movementKey(alias), record);
     for (const record of this.records) this.byKey.set(movementKey(record.name), record);
+    for (const [key, record] of this.byKey) {
+      const loose = looseKey(key);
+      const known = this.byLooseKey.get(loose);
+      this.byLooseKey.set(loose, known === undefined || known === record ? record : null);
+    }
   }
 
   get(id: string): Movement | undefined { return this.byId.get(id); }
-  /** The record for a prescription: its `movement` id when it resolves, otherwise an exact name or alias match. */
+  /** The record for a prescription: its `movement` id when it resolves, otherwise a name or alias match. */
   resolve(prescription: { movement?: string; name: string }): Movement | undefined {
-    return (prescription.movement && this.byId.get(prescription.movement)) || this.byKey.get(movementKey(prescription.name));
+    return (prescription.movement && this.byId.get(prescription.movement)) || this.byName(prescription.name);
   }
-  byName(name: string): Movement | undefined { return this.byKey.get(movementKey(name)); }
+  byName(name: string): Movement | undefined {
+    const key = movementKey(name);
+    return this.byKey.get(key) ?? this.byLooseKey.get(looseKey(key)) ?? undefined;
+  }
   /** A known name as its record writes it, whatever case, plural or punctuation it was typed in: the record's name, or the alias that matched ("toes to bar" → "Toes-to-Bar"). */
   spelling(name: string): string | undefined {
     const record = this.byName(name);
-    return record && [record.name, ...(record.aliases ?? [])].find(known => movementKey(known) === movementKey(name));
+    const key = movementKey(name);
+    return record && ([record.name, ...(record.aliases ?? [])].find(known => movementKey(known) === key) ?? [record.name, ...(record.aliases ?? [])].find(known => looseKey(movementKey(known)) === looseKey(key)));
   }
   /** The family head for a record, or the record itself when it has no parent or the parent is unknown. */
   head(record: Movement): Movement { return (record.family && this.byId.get(record.family)) || record; }

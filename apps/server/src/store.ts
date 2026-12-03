@@ -264,7 +264,9 @@ export class Store {
         return { id, generation: 1, revision: checkpoint.revision, savedAt: checkpoint.savedAt, created: true };
       }
       if (row.device_id !== deviceId) throw new ApiError(409, 'SESSION_TAKEN_OVER', `This session continues on ${row.device_label}.`, undefined, { controller: { deviceId: row.device_id, deviceLabel: row.device_label, generation: row.generation } });
-      const fresh = checkpoint && !(checkpoint.savedAt < row.saved_at && checkpoint.revision <= row.revision) ? checkpoint : undefined;
+      // The engine's revision only grows within a session, hand-overs included: a higher one is newer whatever the clock
+      // of the device that saved it says, a lower one is a request that arrived late; the time decides a tie only.
+      const fresh = checkpoint && (checkpoint.revision > row.revision || (checkpoint.revision === row.revision && checkpoint.savedAt >= row.saved_at)) ? checkpoint : undefined;
       const revision = fresh?.revision ?? row.revision;
       const naming = (record?: LiveProgress) => record?.checkpointRevision === revision ? record : undefined;
       // The stored record extended the checkpoint it came with: a new checkpoint starts over, even at the same revision.

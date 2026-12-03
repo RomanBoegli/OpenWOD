@@ -34,7 +34,7 @@ export interface StoredDraft {
   baseRevision?: number;
 }
 /** Version 2 drafts may hold rests and groups, which an older build cannot open, so they live under their own key. */
-const DRAFTS_KEY = 'openwod.drafts.v2';
+export const DRAFTS_KEY = 'openwod.drafts.v2';
 const DRAFTS_V1_KEY = 'openwod.drafts.v1';
 /** The single draft for a brand-new workout; editing an existing workout uses that workout's ID. */
 export const NEW_DRAFT_ID = 'new';

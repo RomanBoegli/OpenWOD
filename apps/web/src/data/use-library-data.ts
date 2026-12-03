@@ -126,7 +126,16 @@ export function useLibraryData(): LibraryData {
 
   const fetchAll = useCallback(async () => {
     const [workouts, master, sessions] = await Promise.all([backend.listWorkouts(), backend.getMasterData(), backend.listSessions({ limit: SESSION_PAGE })]);
-    setSaved(workouts); setMasterData(master.document); setMasterRevision(master.revision); setServerSessions(sessions);
+    setSaved(workouts); setMasterData(master.document); setMasterRevision(master.revision);
+    // The first page replaces the newest rows; the earlier pages loaded since stay, so a refresh (any app switch, a
+    // delete) never takes the logbook back to its first page. A first page that is not full holds every session.
+    setServerSessions(current => {
+      const last = sessions.at(-1);
+      if (!last || sessions.length < SESSION_PAGE) return sessions;
+      const listed = new Set(sessions.map(item => item.id));
+      const behind = (item: SessionListItem) => item.finishedAt < last.finishedAt || (item.finishedAt === last.finishedAt && item.id > last.id);
+      return [...sessions, ...current.filter(item => !listed.has(item.id) && behind(item))];
+    });
     void writeCache({ workouts, master, sessions });
     if (backend.counts) void backend.counts().then(setStats, () => undefined);
   }, [writeCache]);

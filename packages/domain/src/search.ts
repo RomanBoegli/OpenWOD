@@ -48,9 +48,12 @@ function fieldWords(text: string): string[] {
   return words;
 }
 
+const QUERY_TOKENS = 12;
+
 /** Score for a whole query against weighted fields; 0 when any token matches nothing. */
 export function searchScore(query: string, fields: SearchField[]): number {
-  const tokens = searchTokens(query);
+  // A query is a few words: a pasted paragraph is cut to its first distinct dozen, so typing after it stays instant.
+  const tokens = [...new Set(searchTokens(query.slice(0, 300)))].slice(0, QUERY_TOKENS);
   if (!tokens.length) return 1;
   const words = fields.map(field => ({ weight: field.weight, words: fieldWords(field.text) }));
   let total = 0;

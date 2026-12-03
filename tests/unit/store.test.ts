@@ -113,6 +113,20 @@ async function liveStore() {
   return { store, clock, rows: () => (store.db.prepare('SELECT COUNT(*) AS n FROM live_sessions').get() as { n: number }).n };
 }
 
+describe('store: live checkpoints arriving out of order', () => {
+  it('keeps the higher revision, whatever the clock of the device that saved the lower one says', async () => {
+    const { store } = await liveStore();
+    try {
+      store.putLiveSession('s1', { ...IPAD, checkpoint: checkpointOf('s1', 5, at(10)) });
+      // A late request of revision 3, from a device whose clock jumped forward meanwhile.
+      expect(store.putLiveSession('s1', { ...IPAD, checkpoint: checkpointOf('s1', 3, at(3600)) })).toMatchObject({ revision: 5 });
+      expect(store.getLiveSession('s1')?.checkpoint.revision).toBe(5);
+      // A higher revision saved by a clock that runs behind is newer all the same.
+      expect(store.putLiveSession('s1', { ...IPAD, checkpoint: checkpointOf('s1', 6, at(5)) })).toMatchObject({ revision: 6 });
+    } finally { store.close(); }
+  });
+});
+
 describe('store: migration 4 (live sessions)', () => {
   it('adds the live-session table to a version-3 database, backs it up first, and keeps its sessions', async () => {
     const path = join(scratch, 'v3.sqlite');

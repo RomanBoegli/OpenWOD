@@ -152,3 +152,20 @@ describe('seed movement catalogue', () => {
     expect(seedMovements.length).toBeLessThanOrEqual(900);
   });
 });
+
+describe('names in the singular', () => {
+  it('find the record of a short word or an -ies plural, and never another record', async () => {
+    const { Catalogue: Lookup } = await import('../../packages/domain/src/catalogue');
+    const { seedMovements: seeds } = await import('../../packages/domain/src/movements');
+    const catalogue = new Lookup(seeds);
+    expect(catalogue.byName('Handstand Push-Up')?.id).toBe('handstand-push-up');
+    expect(catalogue.byName('V-Up')?.id).toBe('v-up');
+    expect(catalogue.byName('Overhead Carry')?.id).toBe('overhead-carry');
+    expect(catalogue.spelling('handstand push-up')).toBe('Handstand Push-Ups');
+    for (const record of seeds) {
+      for (const name of [record.name, ...(record.aliases ?? [])]) expect(catalogue.byName(name), name).toBeDefined();
+      const found = catalogue.byName(record.name.replace(/s\b/g, ''));
+      if (found) expect(found.id, record.name).toBe(record.id);
+    }
+  });
+});

@@ -18,7 +18,7 @@ import { SnapshotPlayer } from './History';
 import { QuickTimerPage } from './QuickTimer';
 import { loadQuickTimer } from './quick-timer-store';
 import { builderToWorkout, emptyDraft, workoutToBuilder, type BuilderDraft } from '../../../packages/domain/src/builder';
-import { copyDraftId, copySource, freeWorkoutId, loadDrafts, NEW_DRAFT_ID, persistDrafts, SAVED_LIMIT, slugify, type StoredDraft } from './library-store';
+import { copyDraftId, copySource, DRAFTS_KEY, freeWorkoutId, loadDrafts, NEW_DRAFT_ID, persistDrafts, SAVED_LIMIT, slugify, type StoredDraft } from './library-store';
 import { allCollections, authorRepertoire, authorSpelling, canonicalAuthor, canonicalEquipment, effectiveCatalogue, upsertMovement, type Movement } from './master-data';
 import { linkDraft } from './catalogue-link';
 import { draftHref, editHref, LOGBOOK_HREF, playHref, SETTINGS_HREF, TIMER_HREF, useRoute, workoutHref } from './router';
@@ -101,7 +101,11 @@ export default function App() {
   // A bundled workout you edited is a saved workout with its id and takes its place; one you removed is listed in master data.
   const hiddenWorkouts = useMemo(() => new Set(masterData.hiddenWorkouts), [masterData.hiddenWorkouts]);
   const bundledEntries = useMemo(() => bundledWorkouts.filter(workout => !hiddenWorkouts.has(workout.id) && !saved.some(item => item.id === workout.id)).map(workout => toEntry(workout, 'bundled', summaryOptions(workout.id))), [summaryOptions, hiddenWorkouts, saved]);
-  const savedEntries = useMemo(() => saved.filter(item => !hiddenWorkouts.has(item.id)).map(item => ({ ...toEntry(item.document, 'saved', summaryOptions(item.id)), pending: data.pendingIds.has(item.id), origin: item.origin, addedAt: item.createdAt, ...(BUNDLED_IDS.has(item.id) ? { bundled: true } : {}) })), [saved, summaryOptions, data.pendingIds, hiddenWorkouts]);
+  // A stored workout this build cannot summarise (written by a newer one, or damaged) is left out of the library rather
+  // than failing the whole app on every start; it stays stored, and a matching build lists it again.
+  const savedEntries = useMemo(() => saved.filter(item => !hiddenWorkouts.has(item.id)).flatMap(item => {
+    try { return [{ ...toEntry(item.document, 'saved', summaryOptions(item.id)), pending: data.pendingIds.has(item.id), origin: item.origin, addedAt: item.createdAt, ...(BUNDLED_IDS.has(item.id) ? { bundled: true } : {}) }]; } catch (error) { console.warn(`OpenWOD left out workout "${item.id}": ${error instanceof Error ? error.message : String(error)}`); return []; }
+  }), [saved, summaryOptions, data.pendingIds, hiddenWorkouts]);
   const entries = useMemo<LibraryEntry[]>(() => [...bundledEntries, ...savedEntries], [bundledEntries, savedEntries]);
   const authors = useMemo(() => authorRepertoire(masterData, authorOptions(entries.map(entry => entry.summary))), [masterData, entries]);
   /** Applies an import preview's decisions; a single imported workout opens its overview, or the editor for a workout file the editor can represent. */
@@ -121,6 +125,8 @@ export default function App() {
     if (workout.sharing) return workout;
     const existing = saved.find(item => item.id === workout.id);
     if (!existing) return workout;
+    // A copy taken before the workout got its identity (a second tap, a pack dialog opened earlier) gets the one it has now.
+    if (existing.document.sharing) return { ...workout, sharing: existing.document.sharing };
     const shared = { ...workout, revision: existing.revision + 1, sharing: { id: newId(), sourceRevision: existing.revision + 1 } };
     const result = await data.saveWorkout(shared, existing.revision);
     return result === 'saved' || result === 'queued' ? shared : workout;
@@ -151,8 +157,16 @@ export default function App() {
   }, [data, updateMasterData]);
   const addMovement = useCallback((record: Movement) => updateMasterData(current => upsertMovement(current, record)), [updateMasterData]);
   // Draft updates are functional so autosave never depends on a stale list and never changes identity.
-  const updateDrafts = useCallback((change: (current: StoredDraft[]) => StoredDraft[]) => setDrafts(current => { const next = change(current); const error = persistDrafts(next); if (error) setStorageError(error); return next; }), []);
+  /** Whether the last write of the drafts failed: the editor then says its draft is kept by this tab alone. */
+  const [draftsUnsaved, setDraftsUnsaved] = useState(false);
+  const updateDrafts = useCallback((change: (current: StoredDraft[]) => StoredDraft[]) => setDrafts(current => { const next = change(current); const error = persistDrafts(next); setDraftsUnsaved(Boolean(error)); if (error) setStorageError(error); return next; }), []);
   const discardDraft = useCallback((id: string) => updateDrafts(current => current.filter(draft => draft.id !== id)), [updateDrafts]);
+  // Another tab of this browser wrote the drafts: this tab takes its list, so its own next write keeps the other's drafts.
+  useEffect(() => {
+    const changed = (event: StorageEvent) => { if (event.key === DRAFTS_KEY) setDrafts(loadDrafts()); };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, []);
   /** An imported file becomes an unsaved draft in the editor, its movements linked to the catalogue where names match. */
   const importDraft = useCallback((workout: Workout, fileName: string) => {
     const builder = workoutToBuilder(workout);
@@ -318,7 +332,7 @@ export default function App() {
         : route.name === 'historyPlay' ? <SnapshotPlayer sessionId={route.id} fetchSession={data.fetchSession} live={elsewhere} audio={audio} preferences={preferences} catalogue={catalogue} onPreferencesChange={setPreferences} onPerformingChange={setPerforming} onSessionEnd={recordSession} onSessionClear={clearSession} onShortcuts={showShortcuts} />
         : route.name === 'timer' ? <QuickTimerPage />
         : route.name === 'settings' ? <Settings section={route.section} preferences={preferences} onPreferencesChange={setPreferences} masterData={masterData} onMasterDataChange={updateMasterData} catalogue={catalogue} entries={entries} clipsReady={clipsReady} packs={packs} audio={audio} household={{ mode: data.mode, stats: data.stats, onRestore: data.restore, onExportAll: data.exportAll, connection: data.connection, schemaVersion: data.schemaVersion, serverVersion: data.serverVersion, pendingCount, legacy: data.legacy, migrating: data.migrating, onMigrate: data.migrateDevice, onRefresh: data.refresh, exportPack: requestPackExport }} logbook={{ sessions, onCorrect: data.correctSession, onDelete: data.deleteSession, onLoadMore: data.loadMoreSessions, fetchSession: data.fetchSession }} />
-        : editing ? <Editor key={`${editing.id}:${editing.mode}`} mode={editing.mode} workoutId={editing.mode === 'replace' ? editing.id : undefined} initial={editing.initial} importedFrom={'importedFrom' in editing ? editing.importedFrom : undefined} catalogue={catalogue} difficulty={preferences.difficulty} onAddMovement={addMovement} authors={authors} authorSpelling={authorSpelling(masterData)} savedAt={editingDraft?.updatedAt} baseRevision={'baseRevision' in editing ? editing.baseRevision : undefined} onAutosave={(draft, base) => autosaveDraft(editing.id, editing.mode, draft, base)} onSave={(draft, base) => saveDraft(editing.id, editing.mode, draft, base)} onDiscard={() => { discardDraft(editing.id); window.location.hash = editing.mode === 'replace' ? workoutHref(editing.id) : route.name === 'copy' ? workoutHref(route.id) : '#/'; }} />
+        : editing ? <Editor key={`${editing.id}:${editing.mode}`} mode={editing.mode} workoutId={editing.mode === 'replace' ? editing.id : undefined} initial={editing.initial} importedFrom={'importedFrom' in editing ? editing.importedFrom : undefined} catalogue={catalogue} difficulty={preferences.difficulty} onAddMovement={addMovement} authors={authors} authorSpelling={authorSpelling(masterData)} savedAt={draftsUnsaved ? undefined : editingDraft?.updatedAt} draftUnsaved={draftsUnsaved} baseRevision={'baseRevision' in editing ? editing.baseRevision : undefined} onAutosave={(draft, base) => autosaveDraft(editing.id, editing.mode, draft, base)} onSave={(draft, base) => saveDraft(editing.id, editing.mode, draft, base)} onDiscard={() => { discardDraft(editing.id); window.location.hash = editing.mode === 'replace' ? workoutHref(editing.id) : route.name === 'copy' ? workoutHref(route.id) : '#/'; }} />
         : route.name === 'draft' ? <div className={styles.notice} role="status">That imported draft is no longer on this device. <a href="#/">Back to the library</a>.</div>
         : (route.name === 'edit' || route.name === 'copy') && current ? <div className={styles.notice} role="status">“{current.summary.title}” uses a structure the editor cannot change yet. You can still export it or read through it. <a href={workoutHref(current.workout.id)}>Back to the overview</a>.</div>
         : current ? <Overview key={current.workout.id} entry={current} names={preferences.names} collections={collections.filter(collection => collection.workoutIds.includes(current.workout.id))} sessions={sessions.filter(session => session.workoutId === current.workout.id)} live={elsewhere} loadsFor={preferences.loadsFor} loadUnit={preferences.loadUnit} onRemove={removeWorkout} onExport={workout => { void exportOne(workout); }} />
