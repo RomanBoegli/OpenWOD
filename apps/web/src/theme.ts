@@ -50,32 +50,80 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${f(0)}${f(8)}${f(4)}`;
 }
 
+const channel = (value: number) => { const c = value / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+/** Relative luminance (WCAG) of a #rrggbb colour. */
+function luminance(hex: string): number { const [r, g, b] = [1, 3, 5].map(at => channel(parseInt(hex.slice(at, at + 2), 16))); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
+/** The WCAG contrast ratio of two #rrggbb colours, 1 to 21. */
+export function contrastRatio(a: string, b: string): number { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); }
+
+/** Text reads at 4.5:1 (WCAG AA); a ring, a bar or a dot at 3:1. */
+const TEXT = 4.5, GRAPHIC = 3;
+const GROUND_TOKENS = ['--bg', '--surface-1', '--surface-2'] as const;
+const groundCache = new Map<Theme, string[]>();
+/**
+ * What a tinted colour is read on: the page and the cards at every background depth, tinted with any hue (the accent
+ * tints them). In the light theme the darkest of them decides, in the dark theme the lightest.
+ */
+function grounds(theme: Theme): string[] {
+  let found = groundCache.get(theme);
+  if (!found) {
+    const ladders = Object.values(theme === 'dark' ? NEUTRALS.dark : NEUTRALS.light);
+    found = [...new Set(ladders.flatMap(ladder => GROUND_TOKENS.flatMap(token => Array.from({ length: 12 }, (_, step) => hslToHex(step * 30, ladder[token][0], ladder[token][1])))))];
+    groundCache.set(theme, found);
+  }
+  return found;
+}
+
+/**
+ * The lightness nearest `wanted` at which a hue reads at `ratio` on every one of `against`: the same lightness reads very
+ * differently by hue (a yellow at 31 % is far brighter than a blue), so a colour that falls short is taken darker in the
+ * light theme and lighter in the dark one, and one that reads already stays as it is.
+ */
+function readable(h: number, s: number, wanted: number, against: string[], ratio: number, theme: Theme): number {
+  let l = wanted;
+  while (l > 0 && l < 100 && !against.every(ground => contrastRatio(hslToHex(h, s, l), ground) >= ratio)) l += theme === 'light' ? -0.5 : 0.5;
+  return Math.max(0, Math.min(100, l));
+}
+
+/**
+ * The hue and saturation a chosen colour tints with. A colour with almost no hue of its own (a grey, black, white, or a
+ * near-white tinge) would take whatever hue its rounding gives, red for a pure grey: it keeps the built-in hue instead,
+ * saturated enough to read as an accent.
+ */
+function tint(hex: string, builtIn: string): [number, number] {
+  const channels = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
+  const [h, s] = hexToHsl((Math.max(...channels) - Math.min(...channels)) / 255 < 0.06 ? builtIn : hex);
+  return [h, Math.min(85, Math.max(45, s))];
+}
+
 /**
  * Tints the whole accent family from one chosen colour: the dark theme wants a light, luminous accent, the light theme a
- * deep one that stays readable as text on the page. Only hue and saturation come from the choice, lightness is fixed per
- * theme so any colour keeps the contrast the built-in green was tuned for.
+ * deep one that stays readable as text on the page. Hue and saturation come from the choice; the lightness starts where
+ * the built-in green has it and moves only as far as the hue needs to read: text and the fill under white text at 4.5:1,
+ * the accent itself (rings, bars, the work phase) at 3:1, on every background depth.
  */
 export function accentTokens(hex: string, theme: Theme): Record<(typeof ACCENT_TOKENS)[number], string> {
-  const [h, rawS] = hexToHsl(hex);
-  const s = Math.min(85, Math.max(45, rawS));
+  const [h, s] = tint(hex, BUILT_IN_COLORS.accent[theme]);
   if (theme === 'dark') {
-    const accent = hslToHex(h, s, 75), lighter = hslToHex(h, s, 81);
+    const l = readable(h, s, 75, grounds(theme), TEXT, theme);
+    const accent = hslToHex(h, s, l), lighter = hslToHex(h, s, Math.min(95, l + 6));
     return { '--accent': accent, '--accent-text': accent, '--accent-fill': accent, '--accent-fill-hover': lighter, '--accent-ink': hslToHex(h, 25, 9), '--accent-border': lighter, '--accent-soft': `${accent}10`, '--accent-track': `${accent}1e`, '--focus': lighter, '--phase-work': accent, '--brand-symbol': accent, '--selection': accent, '--selection-ink': hslToHex(h, 25, 9) };
   }
-  const fill = hslToHex(h, s, 31), text = hslToHex(h, s, 27), accent = hslToHex(h, s, 34);
-  return { '--accent': accent, '--accent-text': text, '--accent-fill': fill, '--accent-fill-hover': hslToHex(h, s, 37), '--accent-ink': '#ffffff', '--accent-border': fill, '--accent-soft': `${fill}14`, '--accent-track': `${fill}22`, '--focus': fill, '--phase-work': accent, '--brand-symbol': hslToHex(h, s, 40), '--selection': hslToHex(h, s, 78), '--selection-ink': hslToHex(h, 25, 9) };
+  const fillL = readable(h, s, 31, ['#ffffff'], TEXT, theme), accentL = readable(h, s, 34, grounds(theme), GRAPHIC, theme);
+  const fill = hslToHex(h, s, fillL), text = hslToHex(h, s, readable(h, s, 27, grounds(theme), TEXT, theme)), accent = hslToHex(h, s, accentL);
+  return { '--accent': accent, '--accent-text': text, '--accent-fill': fill, '--accent-fill-hover': hslToHex(h, s, fillL + 6), '--accent-ink': '#ffffff', '--accent-border': fill, '--accent-soft': `${fill}14`, '--accent-track': `${fill}22`, '--focus': fill, '--phase-work': accent, '--brand-symbol': hslToHex(h, s, accentL + 6), '--selection': hslToHex(h, s, 78), '--selection-ink': hslToHex(h, 25, 9) };
 }
 
 const REST_TOKENS = ['--phase-rest'] as const;
 
 /**
- * The rest colour of the player (rest and transition phases, the waiting lane) is tinted the same way: the built-in blue sits
- * at the lightness every choice is brought to, so a chosen hue keeps the contrast of the original in either theme.
+ * The rest colour of the player (rest and transition phases, the waiting lane) is tinted the same way. It names the
+ * phase in words, so it reads as text (4.5:1) on every depth; the built-in blue does at its own lightness, and a hue
+ * that does not is taken darker or lighter until it does.
  */
 export function restTokens(hex: string, theme: Theme): Record<(typeof REST_TOKENS)[number], string> {
-  const [h, rawS] = hexToHsl(hex);
-  const s = Math.min(85, Math.max(45, rawS));
-  return { '--phase-rest': hslToHex(h, s, theme === 'dark' ? 79 : 39) };
+  const [h, s] = tint(hex, BUILT_IN_COLORS.rest[theme]);
+  return { '--phase-rest': hslToHex(h, s, readable(h, s, theme === 'dark' ? 79 : 39, grounds(theme), TEXT, theme)) };
 }
 
 export type DarkBackground = 'black' | 'deep' | 'grey';
@@ -114,50 +162,53 @@ const BUILT_IN_NEUTRAL_HUE: Record<Theme, number> = { dark: 115, light: 90 };
 
 /** The neutrals for a theme: the hue of the chosen accent (or the built-in green's), the depth's saturation and lightness. */
 export function neutralTokens(accentHex: string, depth: DarkBackground | LightBackground, theme: Theme): Record<NeutralToken, string> {
-  const hue = isHex(accentHex) ? hexToHsl(accentHex)[0] : BUILT_IN_NEUTRAL_HUE[theme];
+  // A colour with no hue of its own keeps the built-in neutrals' hue, as its accent keeps the built-in accent's (see tint).
+  const channels = isHex(accentHex) ? [1, 3, 5].map(at => parseInt(accentHex.slice(at, at + 2), 16)) : [];
+  const hue = channels.length && (Math.max(...channels) - Math.min(...channels)) / 255 >= 0.06 ? hexToHsl(accentHex)[0] : BUILT_IN_NEUTRAL_HUE[theme];
   const ladder = theme === 'dark' ? NEUTRALS.dark[depth as DarkBackground] ?? NEUTRALS.dark.deep : NEUTRALS.light[depth as LightBackground] ?? NEUTRALS.light.paper;
   return Object.fromEntries(NEUTRAL_TOKENS.map(token => { const [s, l, alpha = ''] = ladder[token]; return [token, `${hslToHex(hue, s, l)}${alpha}`]; })) as Record<NeutralToken, string>;
 }
 
 const isHex = (value: string) => /^#[0-9a-f]{6}$/i.test(value);
 
-function applyTokens(tokens: readonly string[], values: Record<string, string> | undefined) {
+/**
+ * The custom properties a theme sets over its stylesheet: a chosen accent, a chosen rest colour, and the neutrals when the
+ * accent or the depth differs from the built-in ones. Empty when everything is built in.
+ */
+export function paletteFor(theme: Theme, accentHex: string, restHex: string, depth: DarkBackground | LightBackground): Record<string, string> {
+  const builtInNeutrals = !isHex(accentHex) && depth === DEFAULT_BACKGROUND[theme];
+  return {
+    ...(isHex(accentHex) ? accentTokens(accentHex, theme) : {}),
+    ...(isHex(restHex) ? restTokens(restHex, theme) : {}),
+    ...(builtInNeutrals ? {} : neutralTokens(accentHex, depth, theme)),
+  };
+}
+
+/** Sets the theme's palette over the stylesheet, clearing every token it leaves to the stylesheet. */
+function applyPalette(palette: Record<string, string>) {
   const style = document.documentElement.style;
-  for (const token of tokens) { if (values) style.setProperty(token, values[token]); else style.removeProperty(token); }
+  for (const token of [...ACCENT_TOKENS, ...REST_TOKENS, ...NEUTRAL_TOKENS]) { if (palette[token]) style.setProperty(token, palette[token]); else style.removeProperty(token); }
 }
 
-/** Applies a chosen accent on top of the theme's stylesheet, or clears it so the built-in green returns. */
-function applyAccent(hex: string, theme: Theme) { applyTokens(ACCENT_TOKENS, isHex(hex) ? accentTokens(hex, theme) : undefined); }
-
-/** Applies a chosen rest colour, or clears it so the built-in blue returns. */
-function applyRest(hex: string, theme: Theme) { applyTokens(REST_TOKENS, isHex(hex) ? restTokens(hex, theme) : undefined); }
-
-/** Tints the neutrals with the accent's hue at the chosen depth, or clears them when both are the built-in defaults. */
-function applyNeutrals(accentHex: string, depth: DarkBackground | LightBackground, theme: Theme) {
-  const builtIn = !isHex(accentHex) && depth === DEFAULT_BACKGROUND[theme];
-  applyTokens(NEUTRAL_TOKENS, builtIn ? undefined : neutralTokens(accentHex, depth, theme));
-}
-
-/** The palette index.html applies before first paint, so a chosen background never flashes the built-in one. Mirrors the script there. */
+/**
+ * The palettes index.html applies before first paint, so a chosen background never flashes the built-in one. Both themes
+ * are kept: a change made to the theme not in effect shows from the first frame once that theme is. Mirrors the script there.
+ */
 const PALETTE_KEY = 'openwod.palette';
-function rememberPalette(theme: Theme) {
-  const style = document.documentElement.style;
-  const tokens = Object.fromEntries([...ACCENT_TOKENS, ...REST_TOKENS, ...NEUTRAL_TOKENS].map(token => [token, style.getPropertyValue(token)]).filter(([, value]) => value));
-  try {
-    const stored = JSON.parse(localStorage.getItem(PALETTE_KEY) ?? '{}') as Partial<Record<Theme, Record<string, string>>>;
-    localStorage.setItem(PALETTE_KEY, JSON.stringify({ ...stored, [theme]: tokens }));
-  } catch { /* Storage unavailable: the page still paints, only the first frame shows the built-in palette. */ }
+function rememberPalettes(palettes: Record<Theme, Record<string, string>>) {
+  try { localStorage.setItem(PALETTE_KEY, JSON.stringify(palettes)); } catch { /* Storage unavailable: the page still paints, only the first frame shows the built-in palette. */ }
 }
 
 /** Auto follows the operating system and reacts to live changes; an explicit choice overrides it. Each theme applies its own accent, rest colour and background depth. */
 export function useTheme(preference: ThemePreference, accent: Preferences['accent'], rest: Preferences['restColor'], background: BackgroundChoice) {
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const palettes = { dark: paletteFor('dark', accent.dark, rest.dark, background.dark), light: paletteFor('light', accent.light, rest.light, background.light) };
+    rememberPalettes(palettes);
     const update = () => {
       const theme = resolveTheme(preference, media.matches);
-      applyTheme(theme); applyAccent(accent[theme], theme); applyRest(rest[theme], theme); applyNeutrals(accent[theme], background[theme], theme);
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', document.documentElement.style.getPropertyValue('--bg') || THEME_COLOR[theme]);
-      rememberPalette(theme);
+      applyTheme(theme); applyPalette(palettes[theme]);
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', palettes[theme]['--bg'] || THEME_COLOR[theme]);
     };
     update();
     if (preference !== 'auto') return;
