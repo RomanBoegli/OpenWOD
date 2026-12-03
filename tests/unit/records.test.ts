@@ -47,7 +47,12 @@ describe('session records', () => {
     expect(validate(record)).toBe(true);
     expect(record.outcome).toBe('completed');
     expect(validate({ ...record, extra: 1 })).toBe(false);
-    expect(validate({ ...record, events: Array.from({ length: 20_001 }, (_, i) => ({ id: `s:${i}`, sequence: i, type: 'done', occurrenceId: 'x', activeMs: 0 })) })).toBe(false);
+    // The largest plan the compiler takes (10,000 occurrences, two events each) still fits; far beyond it does not.
+    const events = (length: number) => Array.from({ length }, (_, i) => ({ id: `s:${i}`, sequence: i, type: 'done', occurrenceId: 'x', activeMs: 0 }));
+    expect(validate({ ...record, events: events(20_001) })).toBe(true);
+    expect(validate({ ...record, events: events(30_001) })).toBe(false);
+    // Occurrence ids made of ids of 120 characters run to about 400.
+    expect(validate({ ...record, events: [{ ...record.events[0], occurrenceId: 'o'.repeat(400) }] })).toBe(true);
     expect(validate({ ...record, outcome: 'finished' })).toBe(false);
   });
 
@@ -55,5 +60,16 @@ describe('session records', () => {
     expect(sessionOutcome('aborted', [])).toBe('aborted');
     expect(sessionOutcome('completed', [{ sectionId: 'a', format: 'amrap', outcome: 'capped', sectionMs: 1, unacknowledged: [] }])).toBe('capped');
     expect(sessionOutcome('completed', [{ sectionId: 'a', format: 'forTime', outcome: 'finished', sectionMs: 1, unacknowledged: [] }])).toBe('completed');
+  });
+});
+
+describe('the share of an ended session that was played', () => {
+  it('is 0 for a workout of unknown length, never NaN, and capped at 1 otherwise', async () => {
+    const { abortedCompletion } = await import('../../apps/web/src/session-log');
+    expect(abortedCompletion(0, 0, true)).toBe(0);
+    expect(abortedCompletion(30_000, 0, true)).toBe(0);
+    expect(abortedCompletion(30_000, 0, false)).toBe(0);
+    expect(abortedCompletion(30_000, 120_000, false)).toBe(0.25);
+    expect(abortedCompletion(300_000, 120_000, false)).toBe(1);
   });
 });

@@ -145,6 +145,31 @@ function randomWorkout(seed: number): Workout {
   return { schemaVersion: 2, id: `random-${seed}`, revision: 1, title: 'Random', equipment: [], participants: pair ? 2 : 1, prepMs: 10_000, sections };
 }
 
+describe('you-go-I-go and movement links through a save and a reopen', () => {
+  const ygig = (A: BuilderSlot['A']) => ({ ...emptyDraft(2), title: 'Pairs', participants: 2 as const, sections: [{ ...emptySection(2, 'youGoIGo'), title: 'Pairs', capMs: 600_000, slots: [{ ...emptySlot(2), A }] }] });
+
+  it('lets athlete B follow a changed work unit after the workout is reopened', () => {
+    const saved = builderToWorkout(ygig({ name: 'Burpees', reps: 10 }), { id: 'pairs', revision: 1 });
+    const reopened = workoutToBuilder(saved)!;
+    const changed = { ...reopened, sections: [{ ...reopened.sections[0], slots: [{ ...(reopened.sections[0].slots[0] as BuilderSlot), A: { name: 'Thrusters', reps: 15 } }] }] };
+    const again = builderToWorkout(changed, { id: 'pairs', revision: 2 });
+    const body = again.sections[0].body as Extract<WorkoutNode, { type: 'task' }>;
+    expect(body.assignments).toEqual({ A: { name: 'Thrusters', reps: 15 }, B: { name: 'Thrusters', reps: 15 } });
+  });
+
+  it('builds a valid workout when B mirrors an A with levelled loads', () => {
+    const workout = builderToWorkout(ygig({ name: 'Thrusters', reps: 10, load: { light: { value: 30, unit: 'kg' }, heavy: { value: 50, unit: 'kg' } } }), { id: 'pairs', revision: 1 });
+    expect(() => compileWorkout(workout)).not.toThrow();
+  });
+
+  it('keeps the record a movement was linked to', () => {
+    const workout = builderToWorkout(ygig({ name: 'Thrusters', reps: 10, movement: 'thruster' }), { id: 'pairs', revision: 1 });
+    const body = workout.sections[0].body as Extract<WorkoutNode, { type: 'task' }>;
+    expect(body.assignments.A.movement).toBe('thruster');
+    expect(builderToWorkout(workoutToBuilder(workout)!, { id: 'pairs', revision: 1 })).toEqual(workout);
+  });
+});
+
 describe('BLD-15: every workout the compiler accepts opens in the editor', () => {
   it('opens every bundled workout and saves it unchanged with the same timing, rounds and assignments', () => {
     for (const workout of bundledWorkouts) reopens(workout);

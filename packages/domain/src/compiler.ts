@@ -176,6 +176,19 @@ export function compileWorkout(input: unknown): ExecutionPlan {
     if (section.format === 'timedCircuit' || section.format === 'forTime' || section.format === 'strength') {
       expand(section.body, [], false);
       if (section.format !== 'timedCircuit' && !sectionKnown) kind = capMs ? 'capped' : 'open';
+      if (section.format !== 'timedCircuit' && sectionKnown && capMs) {
+        // Timed work that runs past its cap: the cap ends the block, so the block lasts the cap (and its rest after),
+        // and what follows starts then.
+        const ending = section.body.type === 'sequence' && !section.body.trailingRestMs ? section.body.children.at(-1) : undefined;
+        const last = occurrences.at(-1);
+        const restAfter = ending?.type === 'rest' && last && occurrences.length - 1 > startIndex && last.anchor === ending.id ? last : undefined;
+        const over = sectionElapsed - (restAfter?.durationMs ?? 0) - capMs;
+        if (over > 0) {
+          elapsed -= over;
+          sectionElapsed -= over;
+          if (restAfter?.startMs !== undefined) restAfter.startMs -= over;
+        }
+      }
     } else if (section.format === 'emom') {
       type Task = Extract<WorkoutNode, { type: 'task' }>;
       const slots: Task[] = section.body.type === 'task' ? [section.body] : section.body.type === 'sequence' ? section.body.children.filter((child): child is Task => child.type === 'task') : [];

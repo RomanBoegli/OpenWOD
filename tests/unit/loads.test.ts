@@ -33,6 +33,8 @@ describe('loads with a women’s amount and a display unit', () => {
     expect(levelsText(randy)).toBe('L 15 (12) · M 25 (19) · H 34 (25) kg');
     expect(levelsText(randy, { unit: 'lb', sex: 'women' })).toBe('L 25 · M 40 · H 55 lb');
     expect(levelsText({ light: { value: 65, unit: 'percent' }, heavy: { value: 85, unit: 'percent' } })).toBe('L 65 · H 85 % 1RM');
+    // Levels written in different units each name their own.
+    expect(levelsText({ light: { value: 60, unit: 'percent' }, heavy: { value: 100, unit: 'kg' } })).toBe('L 60 % 1RM · H 100 kg');
     expect(prescriptionText({ name: 'Power Snatches', reps: 75, load: randy })).toBe('75 reps · L 15 (12) · M 25 (19) · H 34 (25) kg');
     expect(prescriptionText({ name: 'Run', notes: 'Easy' })).toBe('Easy');
   });

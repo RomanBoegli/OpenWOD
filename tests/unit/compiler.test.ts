@@ -137,3 +137,17 @@ describe('canonical workout compiler', () => {
     }
   });
 });
+
+describe('a for time capped before its timed work is done', () => {
+  it('lasts its cap, and the next block starts when the cap ends it', async () => {
+    const { builderToWorkout, emptyDraft, emptySection, emptySlot } = await import('../../packages/domain/src/builder');
+    const timed = (name: string) => ({ ...emptySlot(1), A: { name }, durationMs: 60_000, timed: true });
+    const draft = { ...emptyDraft(1), title: 'Short cap', prepMs: 0, sections: [
+      { ...emptySection(1, 'forTime'), title: 'Run', capMs: 60_000, transitionAfter: 'automatic' as const, slots: [timed('Row'), timed('Run')] },
+      { ...emptySection(1, 'forTime'), title: 'Then', capMs: 300_000, slots: [{ ...emptySlot(1), A: { name: 'Burpees', reps: 10 } }] },
+    ] };
+    const plan = compileWorkout(builderToWorkout(draft, { id: 'short-cap', revision: 1 }));
+    expect(plan.sections[0].durationMs).toBe(60_000);
+    expect(plan.sections[1].startMs).toBe(60_000);
+  });
+});

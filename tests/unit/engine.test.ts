@@ -223,6 +223,18 @@ describe('deterministic workout engine', () => {
 });
 
 describe('checkpoint recovery (ENG-11/12)', () => {
+  it('pulls an overrun prep back to its end without taking anything from the section or active time', () => {
+    let now = 0;
+    const plan = compileWorkout(bundledWorkout('cindy'));
+    const engine = new WorkoutEngine(plan, () => now, 'prep');
+    engine.command({ type: 'play', id: 'p', occurrenceId: engine.occurrenceId });
+    now = 2_000; engine.tick();
+    expect(engine.project().status).toBe('preparing');
+    // The page died 4 seconds past the end of prep, before the next checkpoint.
+    const restored = WorkoutEngine.fromSnapshot(plan, { ...structuredClone(engine.toJSON()), phaseMs: plan.workout.prepMs + 4_000 }, () => now);
+    expect(restored.offsets()).toEqual({ phaseMs: plan.workout.prepMs, activeMs: 0, sectionMs: 0 });
+  });
+
   it('restores a checkpoint with its progress offsets and completes an overdue boundary on the first tick after resume', () => {
     let now = 0; let id = 0;
     const plan = compileWorkout(bundledWorkout('partner-circuit'));

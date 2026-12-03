@@ -68,6 +68,14 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
   const listeners = useRef(new Set<(clocks: ClockValues) => void>());
   const scheduleRef = useRef<() => void>(() => {});
   const lastNavigation = useRef(-Infinity);
+  /**
+   * A pause the host sends on its own (the page hidden, the player left, the session handed over). A boundary that is
+   * already due is crossed first, so the pause names the occurrence that is current now and is never refused as stale.
+   */
+  const systemCommand = useCallback((type: 'pause', reason?: 'hidden') => {
+    engine.tick();
+    return engine.command({ id: newId(), occurrenceId: engine.occurrenceId, type, ...(reason ? { reason } : {}) });
+  }, [engine]);
   // The player owns sound errors while mounted and hands the handler back to the app afterwards.
   useEffect(() => { const previous = audio.onError; audio.onError = setSoundError; return () => { audio.onError = previous; }; }, [audio]);
 
@@ -103,6 +111,9 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
   const refresh = useCallback(() => {
     // A horn's blast holds the clock at each boundary; other tones keep the plan's exact timing.
     engine.boundaryHoldMs = audio.boundaryHoldMs;
+    // Out of view, a moving session pauses whenever it is looked at, not only when the page is hidden: a session
+    // started or resumed while the page was already hidden would otherwise run on unseen.
+    if (document.hidden && detached.current !== engine.sessionId && ['running', 'preparing'].includes(engine.project().status)) { systemCommand('pause', 'hidden'); audio.cancel(); }
     engine.tick();
     const next = engine.project();
     if (revision.current !== engine.revision) {
@@ -119,7 +130,7 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
     const clocks = engine.readClocks();
     if (!__OPENWOD_TEST__) audio.update(next, clocks, nameless);
     for (const listener of listeners.current) listener(clocks);
-  }, [engine, audio, queues, uplink, save, now, nameless]);
+  }, [engine, audio, queues, uplink, save, now, nameless, systemCommand]);
 
   useEffect(() => {
     let frame = 0;
@@ -147,7 +158,7 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
     schedule();
     const hidden = () => {
       if (document.hidden) {
-        engine.command({ id: newId(), occurrenceId: engine.occurrenceId, type: 'pause', reason: 'hidden' });
+        systemCommand('pause', 'hidden');
         audio.cancel();
       }
       schedule();
@@ -167,13 +178,13 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
       checkpointRevision: () => checkpointRevision.current,
     };
     return () => { disposed = true; if (deadline) clearTimeout(deadline); cancelAnimationFrame(frame); document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', leaving); window.removeEventListener('online', online); if (__OPENWOD_TEST__) delete window.__openwodTest; };
-  }, [engine, refresh, offer, audio, queues, uplink, now]);
+  }, [engine, refresh, offer, audio, queues, uplink, now, systemCommand]);
 
   // Leaving the player mid-session (Back, a link in the header) is a pause: the checkpoint says so at once, on this
   // device and on the server, and the library offers the session again (ENG-12). Only the unmount does this, whatever
   // the engine is by then, hence the ref.
   const leave = useRef(() => {});
-  leave.current = () => { if (detached.current !== engine.sessionId && engine.command({ id: newId(), occurrenceId: engine.occurrenceId, type: 'pause' })) save('paused'); };
+  leave.current = () => { if (detached.current !== engine.sessionId && systemCommand('pause')) save('paused'); };
   useEffect(() => () => leave.current(), []);
 
   useEffect(() => {
@@ -221,13 +232,13 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
    */
   const detach = useCallback(async () => {
     if (detached.current !== engine.sessionId) {
-      engine.command({ id: newId(), occurrenceId: engine.occurrenceId, type: 'pause' });
+      systemCommand('pause');
       audio.cancel();
       scheduleRef.current();
       detached.current = engine.sessionId;
     }
     await queues.checkpoint.flush(); await queues.progress.flush();
-  }, [engine, audio, queues]);
+  }, [engine, audio, queues, systemCommand]);
 
   return {
     engine, plan: engine.plan, projection, send, subscribeClock, soundError, wakeStatus, restart, checkpointStatus, startedAt, detach,

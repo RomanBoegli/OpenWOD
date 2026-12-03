@@ -135,3 +135,66 @@ describe('the rest after a section (BLD-14)', () => {
     expect(engine.project()).toMatchObject({ status: 'running', current: { sectionIndex: 1 } });
   });
 });
+
+describe('navigating from the rest after a section (ENG-05)', () => {
+  it('keeps the score of a capped AMRAP and of a capped you-go-I-go: Previous restarts the rest, and no time is counted twice', () => {
+    for (const format of ['amrap', 'youGoIGo'] as SectionFormat[]) {
+      const { engine, at, command } = run({ ...draftOf(section(format, { capMs: 60_000, transitionAfter: 'automatic', blockRestMs: 30_000 }), section(format, { capMs: 60_000 })), participants: format === 'youGoIGo' ? 2 : 1 });
+      command('play');
+      at(10_000); command(format === 'amrap' ? 'count' : 'switch');
+      at(20_000); command(format === 'amrap' ? 'count' : 'switch');
+      at(60_000);
+      const scored = engine.project().results[0];
+      expect(scored, format).toMatchObject({ outcome: 'capped', sectionMs: 60_000 });
+      at(80_000);
+      expect(command('previous'), format).toBe(true);
+      at(80_000);
+      expect(engine.project().current.phase, format).toBe('blockRest');
+      expect(engine.project().results[0], format).toEqual(scored);
+      at(90_000);
+      expect(engine.readClocks().activeMs, format).toBe(90_000);
+      expect(engine.readClocks().slotMs, format).toBe(10_000);
+    }
+  });
+
+  it('keeps the score of a for time that was capped or finished early', () => {
+    for (const end of ['cap', 'finish'] as const) {
+      const { engine, at, command } = run(draftOf(section('forTime', { capMs: 60_000, transitionAfter: 'automatic', blockRestMs: 60_000 }), section('amrap')));
+      command('play');
+      if (end === 'finish') { at(20_000); command('finish'); } else at(60_000);
+      const scored = engine.project().results[0];
+      at(70_000); command('previous');
+      at(75_000);
+      expect(engine.project().current.phase, end).toBe('blockRest');
+      expect(engine.project().results[0], end).toEqual(scored);
+      expect(engine.readClocks().activeMs, end).toBe(75_000);
+    }
+  });
+
+  it('goes back to the last task when its Done ended the section, with the section clock where the score left it', () => {
+    const { engine, at, command } = run(draftOf(section('forTime', { transitionAfter: 'automatic', blockRestMs: 60_000 }), section('amrap')));
+    command('play');
+    at(10_000); command('done');
+    at(25_000); command('done');
+    expect(engine.project().results[0]).toMatchObject({ outcome: 'completed', sectionMs: 25_000 });
+    at(40_000); command('previous');
+    expect(engine.project().results).toEqual([]);
+    expect(engine.project().current.phase).not.toBe('blockRest');
+    at(50_000); command('done');
+    expect(engine.project().results[0]).toMatchObject({ outcome: 'completed', sectionMs: 35_000 });
+  });
+
+  it('plays a section again after Previous section from its rest, scoring it anew', () => {
+    const { engine, at, command } = run(draftOf(section('amrap', { capMs: 30_000, transitionAfter: 'automatic' }), section('forTime', { transitionAfter: 'automatic', blockRestMs: 60_000 })));
+    command('play');
+    at(30_000);
+    at(40_000); command('finish');
+    expect(engine.project().results.map(result => [result.sectionId, result.outcome])).toEqual([['s1', 'capped'], ['s2', 'finished']]);
+    at(50_000); expect(command('previousSection')).toBe(true);
+    expect(engine.project().results).toEqual([]);
+    at(80_000);
+    at(90_000); command('done');
+    at(100_000); command('done');
+    expect(engine.project().results.map(result => [result.sectionId, result.outcome, result.sectionMs])).toEqual([['s1', 'capped', 30_000], ['s2', 'completed', 20_000]]);
+  });
+});

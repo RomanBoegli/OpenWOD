@@ -1,4 +1,5 @@
 import { Type } from '@sinclair/typebox';
+import { MAX_OCCURRENCES } from '../../domain/src/compiler';
 import { SECTION_FORMATS, WorkoutSchema, type Workout } from '../../domain/src/schema';
 import type { EngineEvent, SectionResult, Status } from './index';
 
@@ -33,11 +34,14 @@ export interface SessionRecord {
   corrections?: SessionCorrection[];
 }
 
-const EVENT_LIMIT = 20_000;
+/** Every occurrence starts and ends with an event, and taps add more: the largest plan the compiler takes still fits. */
+const EVENT_LIMIT = 2 * MAX_OCCURRENCES + 10_000;
 /** Score corrections one session keeps; the household refuses a further one, so every stored session stays restorable. */
 export const CORRECTION_LIMIT = 100;
 const iso = Type.String({ minLength: 10, maxLength: 40 });
-const id = Type.String({ minLength: 1, maxLength: 200 });
+// Occurrence ids join the section, node and anchor ids with the repeat path, visit and turn: about 400 characters from
+// ids of 120, so the record allows well beyond that.
+const id = Type.String({ minLength: 1, maxLength: 1000 });
 export const SectionResultSchema = Type.Object({
   sectionId: id,
   format: Type.Union(SECTION_FORMATS.map(format => Type.Literal(format))),

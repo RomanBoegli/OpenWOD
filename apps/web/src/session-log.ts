@@ -27,6 +27,12 @@ export function countsAsDone(outcome: SessionOutcome, activeMs: number, plannedM
   return activeMs / plannedMs >= DONE_THRESHOLD;
 }
 
+/** The share of an ended workout that was played: 0 when its length is unknown, so it never reads as done (and never NaN). */
+export function abortedCompletion(activeMs: number, plannedMs: number, open: boolean): number {
+  if (open || !(plannedMs > 0)) return 0;
+  return Math.max(0, Math.min(1, activeMs / plannedMs));
+}
+
 export type SessionSummary = Pick<SessionRecord, 'id' | 'workoutId' | 'finishedAt' | 'outcome' | 'completion'>;
 /** A session counts as done on the cards when it finished or covered enough of the plan; an abandoned one is history, not a tick. */
 const isDone = (session: Pick<SessionRecord, 'outcome' | 'completion'>) => session.outcome !== 'aborted' || session.completion >= DONE_THRESHOLD;

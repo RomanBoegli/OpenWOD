@@ -307,7 +307,9 @@ export class WorkoutEngine {
     for (;;) {
       const due = this.nextDue;
       if (!due || due.at > at) break;
-      this.freeze(due.at);
+      // A boundary already overdue when it became due (a cap passed while the section was not running) is crossed now:
+      // the anchor never moves back, so no stretch of time is counted twice.
+      this.freeze(Math.max(due.at, this.anchor));
       if (due.kind === 'prep') {
         this.status = 'running';
         this.phaseMs = 0;
@@ -388,15 +390,24 @@ export class WorkoutEngine {
       return true;
     }
     if ((command.type === 'next' || command.type === 'previous') && this.canNavigate) {
-      const nextIndex = this.index + (command.type === 'next' ? 1 : -1);
-      const inSection = nextIndex >= 0 && nextIndex < this.plan.occurrences.length && this.plan.occurrences[nextIndex].sectionIndex === this.occurrence.sectionIndex;
+      let nextIndex = this.index + (command.type === 'next' ? 1 : -1);
+      let inSection = nextIndex >= 0 && nextIndex < this.plan.occurrences.length && this.plan.occurrences[nextIndex].sectionIndex === this.occurrence.sectionIndex;
       if (command.type === 'next' && !inSection) return false;
       if (this.moving) this.freeze(at);
       // Previous at a section's first occurrence restarts that occurrence (ENG-05); navigation never leaves the section.
       const restIndex = this.restAfterIndex;
       const section = this.section;
       if (restIndex !== undefined && inSection && nextIndex === restIndex && this.index < restIndex) this.results[section.id] ??= this.resultFor(section, 'completed');
-      if (restIndex !== undefined && inSection && nextIndex < restIndex && this.index >= restIndex) delete this.results[section.id];
+      if (restIndex !== undefined && inSection && nextIndex < restIndex && this.index >= restIndex) {
+        // From the rest after a section, Previous goes back to its last task only when that task's Done ended the section:
+        // the section clock goes back to its score, so the rest is not counted in it. A section that was capped or
+        // finished early, or a block (AMRAP, you-go-I-go) whose count would start again, keeps its score and the rest restarts.
+        const scored = this.results[section.id];
+        if (scored?.outcome === 'completed' && !this.plan.occurrences[nextIndex].tasks) {
+          this.sectionMs = scored.sectionMs;
+          delete this.results[section.id];
+        } else { nextIndex = this.index; inSection = true; }
+      }
       this.index = inSection ? nextIndex : this.index;
       this.phaseMs = 0;
       this.anchor = at;
@@ -421,9 +432,11 @@ export class WorkoutEngine {
         }
         target = this.plan.sections[this.occurrence.sectionIndex + 1];
       } else {
-        // Back to the start of the previous section (or of the first one); its earlier score is dropped so it can be played again.
-        target = this.plan.sections[Math.max(0, this.occurrence.sectionIndex - 1)];
-        delete this.results[target.id];
+        // Back to the start of the previous section (or of the first one); its earlier score is dropped so it can be played
+        // again, and so is the score of the section left, which was set when its rest after began.
+        const targetIndex = Math.max(0, this.occurrence.sectionIndex - 1);
+        target = this.plan.sections[targetIndex];
+        for (let index = targetIndex; index <= this.occurrence.sectionIndex; index++) delete this.results[this.plan.sections[index].id];
       }
       this.index = target.startIndex;
       this.phaseMs = 0;
@@ -653,8 +666,8 @@ export class WorkoutEngine {
     const over = Math.max(0, ...remaining.map(value => -value));
     if (over <= 0) return;
     this.phaseMs -= over;
-    this.sectionMs -= over;
-    if (wasRunning) this.activeMs -= over;
+    // Prep counts toward neither the section nor active time, so only a running session gives those back.
+    if (wasRunning) { this.sectionMs -= over; this.activeMs -= over; }
   }
 }
 

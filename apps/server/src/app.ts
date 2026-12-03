@@ -43,7 +43,7 @@ const SCOPE_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export async function createServer({ logger = false, webRoot = resolve('dist/web'), trustProxy = false, https, store, scopes = false, version = appVersion() }: ServerOptions = {}) {
   // One instance type for both protocols: Fastify's overloads would otherwise split the return type by server class, and nothing here depends on it.
   // Ids may have 120 characters (and a percent-encoded one more), so the router must not refuse them at its default of 100.
-  const app = Fastify({ logger, bodyLimit: 1_048_576, maxParamLength: 512, trustProxy, ...(https ? { https } : {}) } as FastifyServerOptions);
+  const app = Fastify({ logger, bodyLimit: 1_048_576, routerOptions: { maxParamLength: 512 }, trustProxy, ...(https ? { https } : {}) } as FastifyServerOptions);
   app.setErrorHandler(errorHandler);
   const scoped = new Map<string, Store>();
   const storeOf = (request: FastifyRequest): Store | undefined => (request as FastifyRequest & { scopedStore?: Store }).scopedStore ?? store;

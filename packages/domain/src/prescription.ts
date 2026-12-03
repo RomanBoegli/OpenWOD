@@ -52,8 +52,10 @@ export function levelsText(load: Prescription['load'], options: LoadOptions = {}
   if ('value' in load) return loadText(load, options);
   const levels = LOAD_LEVELS.filter(level => load[level]);
   if (!levels.length) return '';
-  const unit = loadDisplayUnit(load[levels[0]]!, options.unit);
-  return `${levels.map(level => `${LEVEL_LETTERS[level]} ${loadAmount(load[level]!, options)}`).join(' · ')} ${loadUnitLabel(unit)}`;
+  const units = levels.map(level => loadUnitLabel(loadDisplayUnit(load[level]!, options.unit)));
+  // A file may give its levels in different units (60 % of 1RM light, 100 kg heavy): then each level names its own.
+  if (units.some(unit => unit !== units[0])) return levels.map((level, index) => `${LEVEL_LETTERS[level]} ${loadAmount(load[level]!, options)} ${units[index]}`).join(' · ');
+  return `${levels.map(level => `${LEVEL_LETTERS[level]} ${loadAmount(load[level]!, options)}`).join(' · ')} ${units[0]}`;
 }
 
 function distanceText(distance: Prescription['distance']): string {

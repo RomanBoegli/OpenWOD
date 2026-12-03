@@ -95,16 +95,19 @@ function repeatLevels(section: BuilderSection): number {
 
 const tidy = (value: Prescription): Prescription => {
   const result: Prescription = { name: value.name.trim() };
+  // The record the editor linked (catalogue-link.ts); retyping the name drops it, so it always names this movement.
+  if (value.movement) result.movement = value.movement;
   if (value.shortName?.trim()) result.shortName = value.shortName.trim();
   if (value.spokenName?.trim()) result.spokenName = value.spokenName.trim();
   if (value.reps) result.reps = value.reps;
   if (value.calories) result.calories = value.calories;
   if (value.distance && value.distance.value > 0) result.distance = { ...value.distance };
   if (value.timeMs) result.timeMs = value.timeMs;
+  // Copied whole: a you-go-I-go B mirrors A, and the two must never share an object (validation refuses shared references).
   if (value.load) {
-    if ('value' in value.load) result.load = { ...value.load };
+    if ('value' in value.load) result.load = structuredClone(value.load);
     else {
-      const levels = Object.fromEntries(Object.entries(value.load).filter(([, load]) => load)) as Exclude<Prescription['load'], undefined | { value: number }>;
+      const levels = Object.fromEntries(Object.entries(value.load).filter(([, load]) => load).map(([level, load]) => [level, structuredClone(load)])) as Exclude<Prescription['load'], undefined | { value: number }>;
       if (Object.keys(levels).length) result.load = levels;
     }
   }
@@ -234,6 +237,12 @@ export function builderToWorkout(draft: BuilderDraft, identity: { id: string; re
   return workout;
 }
 
+/** Equal as data, whatever the order of the keys. */
+function sameJson(a: unknown, b: unknown): boolean {
+  const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0).map(([key, child]) => [key, sorted(child)])) : value;
+  return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+}
+
 const slotOf = (node: Extract<WorkoutNode, { type: 'timed' | 'task' }>, durationMs: number): BuilderSlot => ({ A: structuredClone(node.assignments.A), ...(node.assignments.B ? { B: structuredClone(node.assignments.B) } : {}), durationMs, ...(node.type === 'task' && node.completion ? { completion: node.completion } : {}) });
 
 function sectionToBuilder(section: WorkoutSection): BuilderSection | null {
@@ -245,7 +254,9 @@ function sectionToBuilder(section: WorkoutSection): BuilderSection | null {
     const items = blockRestMs ? children.slice(0, -1) : children;
     // Rests between or after the tasks of a list have no effect on these formats, so they are not carried.
     if (!items.length || !items.every(item => item.type === 'task')) return null;
-    return { ...base, blockRestMs, slots: items.map(item => slotOf(item as Extract<WorkoutNode, { type: 'task' }>, 0)) };
+    const slots = items.map(item => slotOf(item as Extract<WorkoutNode, { type: 'task' }>, 0));
+    // You-go-I-go saves B as a mirror of A; reopened, that mirror is no lane of its own, or editing A would leave B behind.
+    return { ...base, blockRestMs, slots: section.format === 'youGoIGo' ? slots.map(slot => slot.B && sameJson(slot.A, slot.B) ? { ...slot, B: { name: '' } } : slot) : slots };
   }
   let node = section.body;
   let blockRestMs = 0;

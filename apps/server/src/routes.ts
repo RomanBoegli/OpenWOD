@@ -13,7 +13,8 @@ import { MAX_RESTORE_BYTES } from '../../../packages/household/src/export';
 import { ApiError, NotFoundError } from './errors';
 import type { LiveSessionClaim, LiveSessionPut, PackDecision, Store } from './store';
 
-const LARGE_BODY = 4 * 1_048_576;
+/** Session uploads, checkpoints and imports: a record of the largest plan the compiler takes, with its events, fits. */
+const LARGE_BODY = 16 * 1_048_576;
 const STAMP = Type.String({ minLength: 10, maxLength: 40 });
 const SESSION_ID_MAX = 120;
 
