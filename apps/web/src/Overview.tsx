@@ -9,7 +9,7 @@ import { LoadLevels } from './LevelChip';
 import { AthletesChip, Chip } from './Chip';
 import type { LoadUnit, Sex } from '../../../packages/domain/src/prescription';
 import type { Collection } from './master-data';
-import { agoText, sessionScore } from './session-log';
+import { agoText, isDone, sessionScore } from './session-log';
 import { elapsedText } from './data/checkpoints';
 import { sessionHeadline } from './data/live-sessions';
 import { DATA_MODE } from './data/mode';
@@ -66,12 +66,14 @@ export function Overview({ entry, names, collections, sessions, loadsFor, loadUn
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'en'));
   }, [plan]);
 
+  // An abandoned session is history, not a tick (as on the cards): only finished ones, or ones that covered enough, count.
+  const done = sessions.filter(isDone);
   return <div className={styles.overview}>
     {/* The workout's chips on one row, the title across the page, then the description beside a compact action box. */}
     <div className={styles.head}>
       <div className={shared.eyebrow}><a href="#/">YOUR LIBRARY</a> <span>/</span> {pair ? 'PARTNER SESSION' : 'SOLO SESSION'}{source === 'saved' && <><span>/</span>{DATA_MODE === 'server' ? 'SAVED FOR THE HOUSEHOLD' : 'SAVED ON THIS DEVICE'}</>}</div>
       {/* What holds for the whole workout; each block card names its own format. */}
-      <div className={`${shared.metadata} ${styles.chips}`}><AthletesChip participants={workout.participants} />{collections.map(collection => <Chip key={collection.id} kind="collection">{collection.title}</Chip>)}<DifficultyChip difficulty={summary.difficulty} detailed />{sessions.length > 0 && <Chip kind="done" icon="check">{sessions.length === 1 ? 'Done once' : `Done ${sessions.length}×`} · {agoText(sessions[0].finishedAt)}</Chip>}</div>
+      <div className={`${shared.metadata} ${styles.chips}`}><AthletesChip participants={workout.participants} />{collections.map(collection => <Chip key={collection.id} kind="collection">{collection.title}</Chip>)}<DifficultyChip difficulty={summary.difficulty} detailed />{done.length > 0 && <Chip kind="done" icon="check">{done.length === 1 ? 'Done once' : `Done ${done.length}×`} · {agoText(done[0].finishedAt)}</Chip>}</div>
       <h1>{workout.title}</h1>
       {live.sessions.filter(session => session.workoutId === workout.id).map(session => <section key={session.id} className={styles.live} role="status" aria-label="Session on another device">
         <strong>{sessionHeadline(session)} · updated {elapsedText(live.ageMs(session))}</strong>

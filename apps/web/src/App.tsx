@@ -161,41 +161,47 @@ export default function App() {
     updateDrafts(current => [{ id, mode: 'create', draft: linkDraft(builder, catalogue), updatedAt: new Date().toISOString(), importedFrom: fileName }, ...current]);
     window.location.hash = draftHref(id);
   }, [drafts, catalogue, updateDrafts]);
-  const autosaveDraft = useCallback((id: string, mode: StoredDraft['mode'], draft: BuilderDraft) => {
-    updateDrafts(current => { const previous = current.find(item => item.id === id); return [{ id, mode, draft, updatedAt: new Date().toISOString(), ...(previous?.importedFrom ? { importedFrom: previous.importedFrom } : {}) }, ...current.filter(item => item.id !== id)]; });
+  const autosaveDraft = useCallback((id: string, mode: StoredDraft['mode'], draft: BuilderDraft, baseRevision?: number) => {
+    updateDrafts(current => { const previous = current.find(item => item.id === id); return [{ id, mode, draft, updatedAt: new Date().toISOString(), ...(previous?.importedFrom ? { importedFrom: previous.importedFrom } : {}), ...(baseRevision !== undefined ? { baseRevision } : {}) }, ...current.filter(item => item.id !== id)]; });
   }, [updateDrafts]);
   /**
-   * Saving a draft: replace the saved workout at the next revision (or at the revision the user chose to overwrite
-   * after a conflict), or create a new saved workout with a free ID. A derivative of an imported workout gets its own
-   * sharing identity and records where it came from (SHR-05).
+   * Saving a draft: replace the saved workout at the revision the edit started from (or the one the user chose to
+   * overwrite after a conflict), so a change saved elsewhere meanwhile answers with a conflict instead of being
+   * overwritten; or create a new saved workout with a free ID. A derivative of an imported or bundled workout gets its
+   * own sharing identity and records where it came from (SHR-05).
    */
-  const saveDraft = useCallback(async (id: string, mode: StoredDraft['mode'], draft: BuilderDraft, overwriteRevision?: number): Promise<SaveResult> => {
-    const existing = mode === 'replace' ? saved.find(item => item.id === id) : undefined;
-    const original = mode === 'replace' && !existing ? bundledWorkouts.find(workout => workout.id === id) : undefined;
-    if (original) {
-      // The first edit of a bundled workout saves it under the same id, as a derivative with its own sharing identity.
-      if (saved.length >= SAVED_LIMIT) { setStorageError(`The library keeps up to ${SAVED_LIMIT} saved workouts. Remove one before saving another.`); return 'failed'; }
-      const sharing = original.sharing ? { id: newId(), sourceRevision: 1, derivedFrom: { id: original.sharing.id, sourceRevision: original.sharing.sourceRevision } } : undefined;
-      const workout = { ...builderToWorkout(linkDraft(draft, catalogue), { id, revision: original.revision + 1 }), ...(sharing ? { sharing } : {}) };
-      const result = await data.saveWorkout(workout, 0);
-      if (result === 'saved' || result === 'queued') { updateDrafts(current => current.filter(item => item.id !== id)); window.location.hash = workoutHref(id); }
-      return result;
+  const saveDraft = useCallback(async (id: string, mode: StoredDraft['mode'], draft: BuilderDraft, baseRevision?: number): Promise<SaveResult> => {
+    const done = (result: SaveResult, target: string) => { if (result === 'saved' || result === 'queued') { updateDrafts(current => current.filter(item => item.id !== id)); window.location.hash = workoutHref(target); } return result; };
+    const limitReached = () => { setStorageError(`The library keeps up to ${SAVED_LIMIT} saved workouts. Remove one before saving another.`); return 'failed' as const; };
+    const derived = (sharing: Workout['sharing']) => sharing ? { id: newId(), sourceRevision: 1, derivedFrom: { id: sharing.id, sourceRevision: sharing.sourceRevision } } : undefined;
+    if (mode === 'replace') {
+      const existing = saved.find(item => item.id === id);
+      const original = bundledWorkouts.find(workout => workout.id === id);
+      // A draft from before 1.9 has no base: it saves at the revision known now, as it did then.
+      const from = baseRevision ?? existing?.revision ?? 0;
+      if (from === 0 && original) {
+        // The first edit of a bundled workout saves it under the same id, as a derivative with its own sharing identity.
+        if (!existing && saved.length >= SAVED_LIMIT) return limitReached();
+        const sharing = derived(original.sharing);
+        return done(await data.saveWorkout({ ...builderToWorkout(linkDraft(draft, catalogue), { id, revision: original.revision + 1 }), ...(sharing ? { sharing } : {}) }, 0), id);
+      }
+      if (from > 0) {
+        const sharing = existing ? (existing.origin === 'imported' ? derived(existing.document.sharing) : existing.document.sharing) : derived(original?.sharing);
+        return done(await data.saveWorkout({ ...builderToWorkout(linkDraft(draft, catalogue), { id, revision: from + 1 }), ...(sharing ? { sharing } : {}) }, from), id);
+      }
     }
-    if (existing) {
-      const base = overwriteRevision ?? existing.revision;
-      const sharing = existing.origin === 'imported' && existing.document.sharing ? { id: newId(), sourceRevision: 1, derivedFrom: { id: existing.document.sharing.id, sourceRevision: existing.document.sharing.sourceRevision } } : existing.document.sharing;
-      const workout = { ...builderToWorkout(linkDraft(draft, catalogue), { id, revision: base + 1 }), ...(sharing ? { sharing } : {}) };
-      const result = await data.saveWorkout(workout, base);
-      if (result === 'saved' || result === 'queued') { updateDrafts(current => current.filter(item => item.id !== id)); window.location.hash = workoutHref(id); }
-      return result;
+    if (saved.length >= SAVED_LIMIT) return limitReached();
+    // A new workout avoids every id the household may hold: the listed ones, every bundled one (a removed one is only
+    // hidden), and one the server answers is taken (a removed workout of this household stays stored, archived).
+    const taken = new Set([...BUNDLED_IDS, ...saved.map(item => item.id), ...entries.map(entry => entry.workout.id)]);
+    const source = derived(entries.find(entry => entry.workout.id === copySource(id))?.workout.sharing);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const freshId = freeWorkoutId(slugify(draft.title).slice(0, 100).replace(/-+$/, '') || 'workout', taken);
+      const result = await data.saveWorkout({ ...builderToWorkout(linkDraft(draft, catalogue), { id: freshId, revision: 1 }), ...(source ? { sharing: source } : {}) }, 0);
+      if (typeof result !== 'object') return done(result, freshId);
+      taken.add(freshId);
     }
-    if (saved.length >= SAVED_LIMIT) { setStorageError(`The library keeps up to ${SAVED_LIMIT} saved workouts. Remove one before saving another.`); return 'failed'; }
-    const freshId = freeWorkoutId(slugify(draft.title), new Set(entries.map(entry => entry.workout.id)));
-    const source = entries.find(entry => entry.workout.id === copySource(id))?.workout.sharing;
-    const workout = { ...builderToWorkout(linkDraft(draft, catalogue), { id: freshId, revision: 1 }), ...(source ? { sharing: { id: newId(), sourceRevision: 1, derivedFrom: { id: source.id, sourceRevision: source.sourceRevision } } } : {}) };
-    const result = await data.saveWorkout(workout, 0);
-    if (result === 'saved' || result === 'queued') { updateDrafts(current => current.filter(item => item.id !== id)); window.location.hash = workoutHref(freshId); }
-    return result;
+    return 'failed';
   }, [saved, entries, catalogue, data, updateDrafts]);
 
   // A session interrupted on this device: the player restores it instead of starting fresh (ENG-12); it survives an edit or removal of the workout.
@@ -260,8 +266,11 @@ export default function App() {
   const editing = route.name === 'new' ? { id: NEW_DRAFT_ID, mode: 'create' as const, initial: drafts.find(draft => draft.id === NEW_DRAFT_ID)?.draft ?? emptyDraft(2) }
     : importedDraft ? { id: importedDraft.id, mode: 'create' as const, initial: importedDraft.draft, importedFrom: importedDraft.importedFrom }
     : route.name === 'edit' && current ? (() => {
-      const initial = drafts.find(draft => draft.id === current.workout.id && draft.mode === 'replace')?.draft ?? workoutToBuilder(current.workout);
-      return initial ? { id: current.workout.id, mode: 'replace' as const, initial } : undefined;
+      const stored = drafts.find(draft => draft.id === current.workout.id && draft.mode === 'replace');
+      const initial = stored?.draft ?? workoutToBuilder(current.workout);
+      // The edit starts from the revision of what it opens: the stored draft's own, or the workout as listed now.
+      const baseRevision = stored ? stored.baseRevision : saved.find(item => item.id === current.workout.id)?.revision ?? 0;
+      return initial ? { id: current.workout.id, mode: 'replace' as const, initial, baseRevision } : undefined;
     })()
     : route.name === 'copy' && current ? (() => {
       // Earlier builds kept the copy of a bundled workout under that workout's own id.
@@ -271,6 +280,9 @@ export default function App() {
       return initial ? { id: stored?.id ?? copyDraftId(current.workout.id), mode: 'create' as const, initial } : undefined;
     })() : undefined;
   const editingDraft = editing && drafts.find(draft => draft.id === editing.id);
+  // A bundled id is the stock workout until the library says whether this household saved its own edit of it. The
+  // editor and the player take their workout once, when they open, so they wait for that.
+  const waitForLibrary = !data.settled && (route.name === 'edit' || route.name === 'copy' || (route.name === 'play' && !recovery)) && BUNDLED_IDS.has(route.id);
   const notice = [data.notice, storageError, importReport, live.notice].filter(Boolean).join(' ');
   const pendingCount = data.pendingIds.size;
   // The running server's version when known (that is what is deployed), else the version this bundle was built from.
@@ -294,13 +306,14 @@ export default function App() {
     <main className={styles.main}>
       {audioNotice && route.name !== 'play' && <div className={styles.notice} role="status" style={{ marginBottom: 18 }}>{audioNotice} <button type="button" className={styles.quietButton} onClick={() => setAudioNotice('')}>Dismiss</button></div>}
       {live.notice && route.name !== 'library' && <div className={styles.notice} role="alert" style={{ marginBottom: 18 }}>{live.notice} <button type="button" className={styles.quietButton} onClick={live.clearNotice}>Dismiss</button></div>}
-      {route.name === 'play' && (played?.id !== route.id || lockKnown === 'checking') ? <p className={styles.headerNote}>Checking for an interrupted session…</p>
+      {waitForLibrary ? <p className={styles.headerNote}>Loading the library…</p>
+        : route.name === 'play' && (played?.id !== route.id || lockKnown === 'checking') ? <p className={styles.headerNote}>Checking for an interrupted session…</p>
         : route.name === 'play' && recovery && lockKnown === 'held' ? <section className={styles.recovery} role="region" aria-label="Session in another tab"><div><strong>“{recovery.checkpoint.workout.title}” is running in another tab.</strong><p>Only one tab controls a session. Take it over here and the other tab pauses and hands over, or go back and use that tab.</p></div><div className={styles.dialogActions}><a className={styles.quietButton} href={workoutHref(recovery.checkpoint.workoutId)}>Back to overview</a><button className={styles.primaryButton} onClick={() => void takeOver()}><Icon name="play" />Take over here</button></div></section>
         : route.name === 'play' && (recovery || current || quick) ? <Player key={`${route.id}:${played?.turn ?? 0}`} workout={recovery ? recovery.checkpoint.workout : (current?.workout ?? quick)!} recovery={recovery} live={elsewhere} audio={audio} preferences={preferences} catalogue={catalogue} onPreferencesChange={setPreferences} onPerformingChange={setPerforming} onSessionEnd={recordSession} onSessionClear={clearSession} onShortcuts={showShortcuts} />
         : route.name === 'historyPlay' ? <SnapshotPlayer sessionId={route.id} fetchSession={data.fetchSession} live={elsewhere} audio={audio} preferences={preferences} catalogue={catalogue} onPreferencesChange={setPreferences} onPerformingChange={setPerforming} onSessionEnd={recordSession} onSessionClear={clearSession} onShortcuts={showShortcuts} />
         : route.name === 'timer' ? <QuickTimerPage />
         : route.name === 'settings' ? <Settings section={route.section} preferences={preferences} onPreferencesChange={setPreferences} masterData={masterData} onMasterDataChange={updateMasterData} catalogue={catalogue} entries={entries} clipsReady={clipsReady} packs={packs} audio={audio} household={{ mode: data.mode, stats: data.stats, onRestore: data.restore, onExportAll: data.exportAll, connection: data.connection, schemaVersion: data.schemaVersion, serverVersion: data.serverVersion, pendingCount, legacy: data.legacy, migrating: data.migrating, onMigrate: data.migrateDevice, onRefresh: data.refresh, exportPack: requestPackExport }} logbook={{ sessions, onCorrect: data.correctSession, onDelete: data.deleteSession, onLoadMore: data.loadMoreSessions, fetchSession: data.fetchSession }} />
-        : editing ? <Editor key={`${editing.id}:${editing.mode}`} mode={editing.mode} workoutId={editing.mode === 'replace' ? editing.id : undefined} initial={editing.initial} importedFrom={'importedFrom' in editing ? editing.importedFrom : undefined} catalogue={catalogue} difficulty={preferences.difficulty} onAddMovement={addMovement} authors={authors} authorSpelling={authorSpelling(masterData)} savedAt={editingDraft?.updatedAt} onAutosave={draft => autosaveDraft(editing.id, editing.mode, draft)} onSave={(draft, overwrite) => saveDraft(editing.id, editing.mode, draft, overwrite)} onDiscard={() => { discardDraft(editing.id); window.location.hash = editing.mode === 'replace' ? workoutHref(editing.id) : route.name === 'copy' ? workoutHref(route.id) : '#/'; }} />
+        : editing ? <Editor key={`${editing.id}:${editing.mode}`} mode={editing.mode} workoutId={editing.mode === 'replace' ? editing.id : undefined} initial={editing.initial} importedFrom={'importedFrom' in editing ? editing.importedFrom : undefined} catalogue={catalogue} difficulty={preferences.difficulty} onAddMovement={addMovement} authors={authors} authorSpelling={authorSpelling(masterData)} savedAt={editingDraft?.updatedAt} baseRevision={'baseRevision' in editing ? editing.baseRevision : undefined} onAutosave={(draft, base) => autosaveDraft(editing.id, editing.mode, draft, base)} onSave={(draft, base) => saveDraft(editing.id, editing.mode, draft, base)} onDiscard={() => { discardDraft(editing.id); window.location.hash = editing.mode === 'replace' ? workoutHref(editing.id) : route.name === 'copy' ? workoutHref(route.id) : '#/'; }} />
         : route.name === 'draft' ? <div className={styles.notice} role="status">That imported draft is no longer on this device. <a href="#/">Back to the library</a>.</div>
         : (route.name === 'edit' || route.name === 'copy') && current ? <div className={styles.notice} role="status">“{current.summary.title}” uses a structure the editor cannot change yet. You can still export it or read through it. <a href={workoutHref(current.workout.id)}>Back to the overview</a>.</div>
         : current ? <Overview key={current.workout.id} entry={current} names={preferences.names} collections={collections.filter(collection => collection.workoutIds.includes(current.workout.id))} sessions={sessions.filter(session => session.workoutId === current.workout.id)} live={elsewhere} loadsFor={preferences.loadsFor} loadUnit={preferences.loadUnit} onRemove={removeWorkout} onExport={workout => { void exportOne(workout); }} />
@@ -308,7 +321,7 @@ export default function App() {
         : route.name !== 'library' && !data.loaded ? <p className={styles.headerNote}>Loading the library…</p>
         : route.name !== 'library' ? <NotFound missingId={'id' in route ? route.id : undefined} />
         : <Library mode={data.mode} entries={entries} collections={collections} sessions={sessions} onImportPack={importPack} onImportDraft={importDraft} onExportLibrary={exportLibrary} notice={notice} onClearNotice={() => { data.clearNotice(); setStorageError(''); setImportReport(''); live.clearNotice(); }} drafts={drafts} onDiscardDraft={discardDraft} preferences={preferences} onPreferencesChange={setPreferences} catalogue={catalogue} connection={data.connection} legacy={data.legacy} migrating={data.migrating} onMigrate={data.migrateDevice} conflicts={data.conflicts} rejected={data.rejected} onResolveConflict={data.resolveConflict} onDismissRejected={data.dismissRejected} recoveries={data.recoveries} onDiscardRecovery={data.clearRecovery} live={elsewhere} onDiscardLive={live.discard} />}
-      <ConfirmDialog open={Boolean(exportRequest)} title={`Export “${exportRequest?.title ?? ''}” as a pack?`} confirmLabel={`Export ${exportRequest?.workouts.length ?? 0} ${exportRequest?.workouts.length === 1 ? 'workout' : 'workouts'}`} cancelLabel="Cancel" onClose={() => setExportRequest(undefined)} onConfirm={() => void confirmPackExport()}>
+      <ConfirmDialog open={Boolean(exportRequest)} title={`Export “${exportRequest?.title ?? ''}” as a pack?`} confirmLabel={`Export ${exportRequest?.workouts.length ?? 0} ${exportRequest?.workouts.length === 1 ? 'workout' : 'workouts'}`} cancelLabel="Cancel" onClose={() => setExportRequest(undefined)} onConfirm={confirmPackExport}>
         <p>The file carries the workouts below with their attribution. Household names, results and settings stay here.</p>
         <ul className={styles.exportList}>{exportRequest?.workouts.map(workout => <li key={workout.id}><strong>{workout.title}</strong>{workout.attribution && <small>{[workout.attribution.author ? `by ${workout.attribution.author}` : '', workout.attribution.sourceUrl ?? '', workout.attribution.notes ?? ''].filter(Boolean).join(' · ')}</small>}</li>)}</ul>
       </ConfirmDialog>

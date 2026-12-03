@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { freeWorkoutId, slugify } from '../../packages/domain/src/library';
+import { bundledWorkouts as bundledWorkoutsForDurations } from '../../packages/domain/src/bundled';
 import { durationBucket, equipmentName, equipmentOptions, inferEquipment, matchesFilter, sortSummaries, summariseWorkout } from '../../packages/domain/src/library';
 import { bundledWorkout } from '../../packages/domain/src/bundled';
 const fullBodyPartner = bundledWorkout('full-body-partner');
@@ -91,5 +92,24 @@ describe('workout ids for copies', () => {
     expect(freeWorkoutId('fran', new Set(['fran']))).toBe('fran-2');
     expect(freeWorkoutId('fran', new Set(['fran', 'fran-2']))).toBe('fran-3');
     expect(freeWorkoutId('x'.repeat(120), new Set(['x'.repeat(120)])).length).toBeLessThanOrEqual(120);
+  });
+});
+
+describe('duration filters and sorts follow the time on the card', () => {
+  const all = bundledWorkoutsForDurations.map(workout => summariseWorkout(workout));
+  it('files a 20-minute workout under Up to 20 min and one of unknown length under no bucket', () => {
+    const cindy = all.find(item => item.id === 'cindy')!;
+    expect(cindy.activeMs).toBe(20 * 60_000);
+    expect(matchesFilter(cindy, { duration: ['short'] })).toBe(true);
+    const open = all.filter(item => item.durationKind === 'open');
+    expect(open.length).toBeGreaterThan(0);
+    for (const item of open) expect(matchesFilter(item, { duration: ['short', 'medium', 'long'] }), item.id).toBe(false);
+  });
+  it('sorts workouts of unknown length last, shortest first or longest first', () => {
+    for (const sort of ['shortest', 'longest'] as const) {
+      const sorted = sortSummaries(all, sort);
+      const firstOpen = sorted.findIndex(item => item.durationKind === 'open');
+      expect(sorted.slice(firstOpen).every(item => item.durationKind === 'open'), sort).toBe(true);
+    }
   });
 });

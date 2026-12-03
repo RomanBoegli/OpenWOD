@@ -98,3 +98,22 @@ describe('checkpoints: adopting a session from another device (ENG-15)', () => {
     expect(await listRecoveries()).toEqual([own]);
   });
 });
+
+describe('checkpoints: a saved session this build cannot restore', () => {
+  beforeEach(async () => { await closeIdb(); globalThis.indexedDB = new IDBFactory(); });
+  afterEach(() => closeIdb());
+
+  it('is never offered, so the player is never mounted with it', async () => {
+    const good = held('good', 0, '2026-11-16T10:05:00.000Z');
+    const damaged = held('damaged', 0, '2026-11-16T10:06:00.000Z');
+    const { unacknowledged: _gone, ...snapshot } = damaged.checkpoint.snapshot;
+    const refused = held('refused', 0, '2026-11-16T10:07:00.000Z');
+    await writeCheckpoint(good.checkpoint);
+    await writeCheckpoint({ ...damaged.checkpoint, snapshot: snapshot as typeof damaged.checkpoint.snapshot });
+    await writeCheckpoint({ ...refused.checkpoint, workout: { ...refused.checkpoint.workout, sections: [] } });
+    await writeCheckpoint({ ...held('beyond', 0, '2026-11-16T10:08:00.000Z').checkpoint, snapshot: { ...good.checkpoint.snapshot, sessionId: 'beyond', index: 9_999 } });
+    expect((await listRecoveries()).map(item => item.checkpoint.sessionId)).toEqual(['good']);
+    // Left where it was: a later build may read it.
+    expect(await idbGet('checkpoints', 'damaged')).toBeDefined();
+  });
+});

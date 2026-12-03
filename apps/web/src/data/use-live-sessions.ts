@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { adoptSession, type Checkpoint, type Recovery } from './checkpoints';
 import { ApiError } from './client';
-import { StorageUnavailableError } from './idb';
+import { idbPut, StorageUnavailableError } from './idb';
 import { controlledElsewhere, handoverNote, HANDOVER, liveSessions, type LiveSessionItem } from './live-sessions';
 
 /**
@@ -85,6 +85,8 @@ export function useLiveSessions(): LiveSessions {
     try {
       // The claim answers with the new controller, so the device the session comes from is read before it.
       const from = latest.current.find(item => item.id === id) ?? await liveSessions.get(id).catch(() => undefined);
+      // The claim takes the session from the other device for good, so this device first shows it can store it.
+      await idbPut('meta', { key: 'storage-check', at: new Date().toISOString() });
       const claimed = await liveSessions.claim(id);
       const progress = claimed.progress?.checkpointRevision === claimed.checkpoint.revision ? claimed.progress : undefined;
       const handover = handoverNote(from, offset.current);

@@ -615,6 +615,14 @@ export class WorkoutEngine {
 
   /** Restores a snapshot paused (ENG-12): a moving snapshot comes back as paused with reason `recovered`, never auto-resumed. */
   static fromSnapshot(plan: ExecutionPlan, snapshot: EngineSnapshot, now: () => number): WorkoutEngine {
+    // A damaged snapshot, or one this plan cannot hold, is refused here rather than failing later in a render.
+    const offsets = [snapshot?.phaseMs, snapshot?.activeMs, snapshot?.sectionMs];
+    if (!snapshot || typeof snapshot !== 'object' || !Number.isInteger(snapshot.index) || snapshot.index < 0 || snapshot.index >= plan.occurrences.length
+      || !offsets.every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0)
+      || !['ready', 'preparing', 'running', 'paused', 'awaitingReady', 'completed', 'aborted'].includes(snapshot.status)
+      || !Array.isArray(snapshot.events) || !Array.isArray(snapshot.unacknowledged) || !Array.isArray(snapshot.commandIds)) {
+      throw new Error('This saved session cannot be restored by this version of OpenWOD.');
+    }
     const engine = new WorkoutEngine(plan, now, snapshot.sessionId);
     engine.index = snapshot.index;
     engine.visit = snapshot.visit;

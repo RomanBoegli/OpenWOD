@@ -13,7 +13,11 @@ class RootBoundary extends Component<{ children: ReactNode }, { error?: Error }>
       <main role="alert" style={{ padding: '24px 16px', color: 'var(--ink)', fontFamily: 'system-ui, sans-serif' }}>
         <h1 style={{ fontSize: '1.25rem' }}>OpenWOD hit an error</h1>
         <p style={{ color: 'var(--error-text)', wordBreak: 'break-word' }}>{String(this.state.error)}</p>
-        <button type="button" onClick={() => window.location.reload()} style={{ padding: '10px 16px', borderRadius: 8, border: '1px solid var(--line-2)', background: 'var(--accent-fill)', color: 'var(--accent-ink)' }}>Reload</button>
+        <p style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <button type="button" onClick={() => window.location.reload()} style={{ padding: '10px 16px', borderRadius: 8, border: '1px solid var(--line-2)', background: 'var(--accent-fill)', color: 'var(--accent-ink)' }}>Reload</button>
+          {/* A home-screen app has no address bar: an error tied to the page it is on needs a way out other than reloading that page. */}
+          <button type="button" onClick={() => { window.location.hash = '#/'; window.location.reload(); }} style={{ padding: '10px 16px', borderRadius: 8, border: '1px solid var(--line-2)', background: 'transparent', color: 'var(--ink)' }}>Back to the library</button>
+        </p>
       </main>
     );
   }

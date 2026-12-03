@@ -3,7 +3,7 @@ import type { Workout } from '../../../../packages/domain/src/schema';
 import type { SessionRecord } from '../../../../packages/engine/src/records';
 import { ApiError, NetworkError } from './client';
 import { backend } from './backend';
-import { idbDelete, idbGetAll, idbPut, StorageUnavailableError, transaction } from './idb';
+import { idbDelete, idbGetAll, idbPut, settle, StorageUnavailableError, transaction } from './idb';
 
 /**
  * Writes that have not reached the server yet (DAT-02/03). Every item is idempotent on the server side: sessions by
@@ -51,7 +51,18 @@ export const deleteSessionItemId = (sessionId: string) => `delete-session:${sess
 export const clearOutbox = () => transaction(['outbox'], 'readwrite', get => { get('outbox').clear(); }).then(notify);
 
 export async function enqueue(item: Omit<OutboxItem, 'createdAt' | 'attempts' | 'nextAttemptAt' | 'state'>): Promise<void> {
-  await idbPut('outbox', { ...item, createdAt: new Date().toISOString(), attempts: 0, nextAttemptAt: 0, state: 'pending' } satisfies OutboxItem);
+  await transaction(['outbox'], 'readwrite', async get => {
+    const store = get('outbox');
+    let next: OutboxItem = { ...item, createdAt: new Date().toISOString(), attempts: 0, nextAttemptAt: 0, state: 'pending' };
+    // A second edit of a workout whose first edit is still queued replaces it, but the server has seen neither: the
+    // write keeps the first one's expected revision, or the server would answer it with a conflict with itself.
+    const queued = item.kind === 'workout' ? await settle(store.get(item.id) as IDBRequest<OutboxItem | undefined>) : undefined;
+    if (queued?.kind === 'workout' && queued.state === 'pending') {
+      const expectedRevision = queued.expectedRevision ?? 0;
+      next = { ...next, createdAt: queued.createdAt, expectedRevision, body: { ...(item.body as Workout), revision: expectedRevision + 1 } };
+    }
+    store.put(next);
+  });
   notify();
 }
 
@@ -89,17 +100,33 @@ async function run(now: number): Promise<FlushResult> {
         : { ...item, attempts, state: failure, error: message, ...(error instanceof ApiError && error.payload?.current ? { current: error.payload.current as OutboxItem['current'] } : {}) };
       await idbPut('outbox', next);
       result.failed.push(next);
-      if (failure === 'retry') { result.skipped += items.length - items.indexOf(item) - 1; break; } // The server is away: stop hammering it this round.
+      // The server is away: stop hammering it this round. A server error on one item leaves the others to go ahead.
+      if (failure === 'retry' && !(error instanceof ApiError)) { result.skipped += items.length - items.indexOf(item) - 1; break; }
     }
   }
   if (result.uploaded.length || result.failed.length) notify();
   return result;
 }
 
+/** A document as data, whatever the order of its keys. */
+function canonical(value: unknown): string {
+  const sorted = (node: unknown): unknown => Array.isArray(node) ? node.map(sorted) : node && typeof node === 'object' ? Object.fromEntries(Object.entries(node).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, child]) => [key, sorted(child)])) : node;
+  return JSON.stringify(sorted(value));
+}
+
 async function upload(item: OutboxItem): Promise<void> {
   switch (item.kind) {
     case 'session': await backend.putSession(item.body as SessionRecord); return;
-    case 'workout': await backend.putWorkout(item.body as Workout, item.expectedRevision ?? 0); return;
+    case 'workout': {
+      const workout = item.body as Workout;
+      try { await backend.putWorkout(workout, item.expectedRevision ?? 0); } catch (error) {
+        // An earlier try that reached the server but whose answer was lost: the server holds exactly this revision already.
+        const current = error instanceof ApiError && error.status === 409 ? error.payload?.current as OutboxItem['current'] : undefined;
+        if (current?.revision === workout.revision && current.document && canonical(current.document) === canonical(workout)) return;
+        throw error;
+      }
+      return;
+    }
     case 'archive': await backend.archiveWorkout((item.body as { id: string }).id, item.expectedRevision); return;
     case 'deleteSession': await backend.deleteSession((item.body as { id: string }).id); return;
     case 'master': {

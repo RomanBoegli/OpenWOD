@@ -23,7 +23,16 @@ export { freeWorkoutId, slugify } from '../../../packages/domain/src/library';
 // ---- Editor drafts -------------------------------------------------------------------------------------------
 import type { BuilderDraft } from '../../../packages/domain/src/builder';
 
-export interface StoredDraft { id: string; draft: BuilderDraft; updatedAt: string; mode: 'create' | 'replace'; /** File name when the draft came from an import. */ importedFrom?: string }
+export interface StoredDraft {
+  id: string; draft: BuilderDraft; updatedAt: string; mode: 'create' | 'replace';
+  /** File name when the draft came from an import. */
+  importedFrom?: string;
+  /**
+   * The revision the edit started from (0 for a bundled workout not saved yet). Saving sends it as the expected
+   * revision, so a change saved elsewhere meanwhile is a conflict, never overwritten. Drafts from before 1.9 have none.
+   */
+  baseRevision?: number;
+}
 /** Version 2 drafts may hold rests and groups, which an older build cannot open, so they live under their own key. */
 const DRAFTS_KEY = 'openwod.drafts.v2';
 const DRAFTS_V1_KEY = 'openwod.drafts.v1';
@@ -45,7 +54,7 @@ export function loadDrafts(): StoredDraft[] {
     }
     const stored: unknown = JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? '[]');
     if (!Array.isArray(stored)) return [];
-    return stored.filter((item): item is StoredDraft => Boolean(item && typeof item === 'object' && typeof item.id === 'string' && item.draft && Array.isArray(item.draft.sections) && typeof item.updatedAt === 'string' && ['create', 'replace'].includes(item.mode))).slice(0, 20).map(item => ({ ...item, ...(typeof item.importedFrom === 'string' ? { importedFrom: item.importedFrom.slice(0, 200) } : { importedFrom: undefined }) }));
+    return stored.filter((item): item is StoredDraft => Boolean(item && typeof item === 'object' && typeof item.id === 'string' && item.draft && Array.isArray(item.draft.sections) && typeof item.updatedAt === 'string' && ['create', 'replace'].includes(item.mode))).slice(0, 20).map(item => ({ ...item, ...(typeof item.importedFrom === 'string' ? { importedFrom: item.importedFrom.slice(0, 200) } : { importedFrom: undefined }), ...(Number.isInteger(item.baseRevision) && (item.baseRevision as number) >= 0 ? {} : { baseRevision: undefined }) }));
   } catch { return []; }
 }
 

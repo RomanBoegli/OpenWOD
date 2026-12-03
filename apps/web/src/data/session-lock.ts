@@ -44,30 +44,46 @@ export interface HeldLock { release: () => void }
  * flushes its checkpoint and then calls `release`, which also announces the release on the channel.
  */
 export function holdSessionLock(sessionId: string, { onClaim }: { onClaim: () => void }): HeldLock {
-  const bc = channel(sessionId);
+  let bc: BroadcastChannel | undefined;
   let releaseLock: (() => void) | undefined;
+  /** Released for good by the caller. */
   let released = false;
-  if (bc) bc.onmessage = (event: MessageEvent<Message>) => {
-    if (released) return;
-    if (event.data?.type === 'ping') bc.postMessage({ type: 'alive' } satisfies Message);
-    if (event.data?.type === 'claim') onClaim();
+  /** Let go when the page was hidden away; taken again if it comes back from the back-forward cache. */
+  let away = false;
+  const acquire = () => {
+    const current = channel(sessionId);
+    bc = current;
+    if (current) current.onmessage = (event: MessageEvent<Message>) => {
+      if (released || away) return;
+      if (event.data?.type === 'ping') current.postMessage({ type: 'alive' } satisfies Message);
+      if (event.data?.type === 'claim') onClaim();
+    };
+    if (hasLocks()) {
+      void navigator.locks.request(lockName(sessionId), { ifAvailable: true }, lock => {
+        if (!lock || released || away) return Promise.resolve();
+        return new Promise<void>(resolve => { releaseLock = resolve; });
+      }).catch(() => undefined);
+    }
   };
-  if (hasLocks()) {
-    void navigator.locks.request(lockName(sessionId), { ifAvailable: true }, lock => {
-      if (!lock || released) return Promise.resolve();
-      return new Promise<void>(resolve => { releaseLock = resolve; });
-    }).catch(() => undefined);
-  }
-  // A reload or navigation lets go before the next document probes, so a tab never blocks itself.
-  const onHide = () => release();
-  window.addEventListener('pagehide', onHide, { once: true });
+  const letGo = () => {
+    releaseLock?.();
+    releaseLock = undefined;
+    // Silence and close at once: a document on its way out must not answer the next document's ping.
+    if (bc) { bc.onmessage = null; try { bc.postMessage({ type: 'released' } satisfies Message); } catch { /* channel closed */ } bc.close(); bc = undefined; }
+  };
+  // A reload or navigation lets go before the next document probes, so a tab never blocks itself. A page kept in the
+  // back-forward cache and shown again still controls its session, so it takes the lock and the channel again.
+  const onHide = () => { if (released || away) return; away = true; letGo(); };
+  const onShow = (event: PageTransitionEvent) => { if (released || !away || !event.persisted) return; away = false; acquire(); };
+  window.addEventListener('pagehide', onHide);
+  window.addEventListener('pageshow', onShow);
+  acquire();
   const release = () => {
-      if (released) return;
-      released = true;
-      window.removeEventListener('pagehide', onHide);
-      releaseLock?.();
-      // Silence and close at once: a document on its way out must not answer the next document's ping.
-      if (bc) { bc.onmessage = null; try { bc.postMessage({ type: 'released' } satisfies Message); } catch { /* channel closed */ } bc.close(); }
+    if (released) return;
+    released = true;
+    window.removeEventListener('pagehide', onHide);
+    window.removeEventListener('pageshow', onShow);
+    letGo();
   };
   return { release };
 }

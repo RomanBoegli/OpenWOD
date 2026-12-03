@@ -11,7 +11,7 @@ import { parseExportDocument } from '../../../../packages/household/src/export';
 import type { MasterRow, SessionListItem, StoredSession, StoredWorkout } from '../../../../packages/household/src/types';
 import type { Backend, BackendCounts, DeviceImportPayload, PackImportPayload } from './backend';
 import { ApiError } from './client';
-import { IDB_VERSION, openIdb, settle, StorageUnavailableError, type HouseholdStoreName } from './idb';
+import { beginTransaction, IDB_VERSION, openIdb, settle, StorageUnavailableError, type HouseholdStoreName } from './idb';
 
 /**
  * The household in this browser (static shape): the same semantics as the server (packages/household/src/core.ts)
@@ -234,10 +234,8 @@ export function createLocalBackend({ sessionLimit = STATIC_SESSION_LIMIT, now = 
    * but this transaction's own requests is awaited in between, so it never commits early and an error aborts it.
    */
   async function run<T>(mode: IDBTransactionMode, preload: Preload, fn: (household: Household, tables: IdbTables) => T): Promise<T> {
-    const db = await database();
+    const tx = await beginTransaction(STORES, mode, database);
     return new Promise<T>((resolve, reject) => {
-      let tx: IDBTransaction;
-      try { tx = db.transaction(STORES, mode); } catch (error) { reject(new StorageUnavailableError(String(error))); return; }
       let result: T;
       let failure: unknown;
       tx.oncomplete = () => resolve(result);

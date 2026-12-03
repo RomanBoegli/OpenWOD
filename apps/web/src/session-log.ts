@@ -35,7 +35,7 @@ export function abortedCompletion(activeMs: number, plannedMs: number, open: boo
 
 export type SessionSummary = Pick<SessionRecord, 'id' | 'workoutId' | 'finishedAt' | 'outcome' | 'completion'>;
 /** A session counts as done on the cards when it finished or covered enough of the plan; an abandoned one is history, not a tick. */
-const isDone = (session: Pick<SessionRecord, 'outcome' | 'completion'>) => session.outcome !== 'aborted' || session.completion >= DONE_THRESHOLD;
+export const isDone = (session: Pick<SessionRecord, 'outcome' | 'completion'>) => session.outcome !== 'aborted' || session.completion >= DONE_THRESHOLD;
 
 export function lastDone<T extends SessionSummary>(sessions: T[], workoutId: string): T | undefined {
   return sessions.filter(item => item.workoutId === workoutId && isDone(item)).sort((a, b) => b.finishedAt.localeCompare(a.finishedAt))[0];
@@ -47,7 +47,9 @@ export function timesDone(sessions: SessionSummary[], workoutId: string): number
 
 /** "today", "3 days ago", "2 months ago". */
 export function agoText(iso: string, now = Date.now()): string {
-  const days = Math.floor((now - new Date(iso).getTime()) / 86_400_000);
+  // Calendar days in the device's time zone: a session at 23:00 is yesterday at 08:00, not today.
+  const midnight = (stamp: number) => { const date = new Date(stamp); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
+  const days = Math.round((midnight(now) - midnight(new Date(iso).getTime())) / 86_400_000);
   if (days <= 0) return 'today';
   if (days === 1) return 'yesterday';
   if (days < 30) return `${days} days ago`;

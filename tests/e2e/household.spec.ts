@@ -81,6 +81,38 @@ test.describe('household server', () => {
     expect(stored.document.title).toBe('Race edited here');
   });
 
+  test('an edit started before another device saved is a conflict even after this device has read the newer revision', async ({ page, api }) => {
+    expect((await api.put('/api/v1/workouts/race', { document: own('race', 'Race') })).status).toBe(201);
+    await page.goto('/#/wod/race/edit');
+    await page.getByLabel('Title', { exact: true }).fill('Race edited here');
+    expect((await api.put('/api/v1/workouts/race', { document: own('race', 'Race edited elsewhere', 2) }, 1)).status).toBe(200);
+    // Coming back to the app reads the library again (at most once in five seconds), and with it revision 2.
+    await expect(async () => {
+      const read = page.waitForResponse(response => /\/api\/v1\/workouts$/.test(response.url()) && response.request().method() === 'GET', { timeout: 1000 });
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      const body = await (await read).json() as { workouts: { id: string; revision: number }[] };
+      expect(body.workouts.find(item => item.id === 'race')?.revision).toBe(2);
+    }).toPass({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByRole('dialog', { name: 'Saved elsewhere since you opened it' })).toContainText('Revision 2');
+    expect((await api.get<{ revision: number; document: Workout }>('/api/v1/workouts/race')).document.title).toBe('Race edited elsewhere');
+  });
+
+  test('an editor nobody typed in leaves no draft behind when the library is read again', async ({ page, api }) => {
+    expect((await api.put('/api/v1/workouts/calm', { document: own('calm', 'Calm') })).status).toBe(201);
+    await page.goto('/#/wod/calm/edit');
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Calm');
+    await expect(async () => {
+      const read = page.waitForResponse(response => /\/api\/v1\/master-data$/.test(response.url()) && response.request().method() === 'GET', { timeout: 1000 });
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await read;
+    }).toPass({ timeout: 20_000 });
+    // The autosave waits half a second after a change: a refreshed catalogue must not count as one.
+    await page.waitForTimeout(800);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('openwod.drafts.v2') ?? '[]').length)).toBe(0);
+    await expect(page.getByText('Unsaved changes…')).toHaveCount(0);
+  });
+
   test('history lists sessions newest first, repeats one, and corrects a score keeping the earlier value', async ({ page, api }) => {
     await page.goto('/#/wod/cindy/play'); await ready(page);
     await page.getByRole('button', { name: 'Start workout', exact: true }).click();

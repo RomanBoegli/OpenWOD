@@ -30,12 +30,15 @@ export async function request<T>(method: 'GET' | 'PUT' | 'POST' | 'PATCH' | 'DEL
   if (ifMatch !== undefined) headers['if-match'] = `"${ifMatch}"`;
   if (__OPENWOD_TEST__ && window.__openwodScope) headers['x-openwod-scope'] = window.__openwodScope;
   let response: Response;
+  let text: string;
+  // The timeout covers the body too: a server that sends its headers and then stalls must not hold the caller (the
+  // outbox runs one flush at a time) for ever.
   try {
     response = await fetch(`/api/v1${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: controller.signal, cache: 'no-store', ...(keepalive ? { keepalive } : {}) });
+    text = await response.text();
   } catch (error) {
     throw new NetworkError(error instanceof DOMException && error.name === 'AbortError' ? 'The household server did not answer in time.' : undefined);
   } finally { clearTimeout(timer); }
-  const text = await response.text();
   let parsed: unknown = undefined;
   if (text) { try { parsed = JSON.parse(text); } catch { parsed = undefined; } }
   if (!response.ok) {

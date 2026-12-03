@@ -5,8 +5,13 @@ export const SETTINGS_SECTIONS = ['general', 'player', 'equipment', 'movements',
 export type SettingsSection = typeof SETTINGS_SECTIONS[number];
 export type Route = { name: 'library' } | { name: 'new' } | { name: 'timer' } | { name: 'settings'; section: SettingsSection } | { name: 'draft'; id: string } | { name: 'workout'; id: string } | { name: 'play'; id: string } | { name: 'edit'; id: string } | { name: 'copy'; id: string } | { name: 'historyPlay'; id: string } | { name: 'notFound' };
 
-/** Hash routes keep the back button and reloads working on a static host without server rewrites. */
+/** Hash routes keep the back button and reloads working on a static host without server rewrites. A link that cannot be read is not found. */
 export function parseRoute(hash: string): Route {
+  try { return readRoute(hash); } catch { return { name: 'notFound' }; }
+}
+
+/** `decodeURIComponent` throws on a malformed escape (`#/wod/100%`), which parseRoute turns into Not found. */
+function readRoute(hash: string): Route {
   if (/^#\/new\/?$/.test(hash)) return { name: 'new' };
   // The quick timer (LIB-09) has a page for its numbers and plays as a session of its reserved id.
   if (/^#\/timer\/?$/.test(hash)) return { name: 'timer' };

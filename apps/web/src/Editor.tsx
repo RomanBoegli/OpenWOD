@@ -51,10 +51,13 @@ interface EditorProps {
   authors: string[];
   authorSpelling: (name: string) => string;
   savedAt?: string;
-  onAutosave: (draft: BuilderDraft) => void;
+  /** The revision the edit starts from when replacing; the editor keeps the one it opened with, whatever loads later. */
+  baseRevision?: number;
+  onAutosave: (draft: BuilderDraft, baseRevision?: number) => void;
   /** The saved workout's id when replacing, for the conflict dialog's link to the newer version. */
   workoutId?: string;
-  onSave: (draft: BuilderDraft, overwriteRevision?: number) => Promise<SaveResult>;
+  /** Saves at `baseRevision`: the one the edit started from, or the newer one the user chose to overwrite after a conflict. */
+  onSave: (draft: BuilderDraft, baseRevision?: number) => Promise<SaveResult>;
   onDiscard: () => void;
 }
 
@@ -66,24 +69,28 @@ const editList = (items: BuilderItem[], path: number[], change: (list: BuilderIt
   : change(items);
 const derivedEquipment = (lanes: Prescription[], catalogue: Catalogue) => [...lanes.flatMap(lane => catalogue.equipmentOf(lane)), ...inferEquipment(lanes.filter(lane => !catalogue.resolve(lane)).map(lane => lane.name))];
 
-export function Editor({ mode, workoutId, initial, importedFrom, catalogue, difficulty: calibration, onAddMovement, authors, authorSpelling, savedAt, onAutosave, onSave, onDiscard }: EditorProps) {
+export function Editor({ mode, workoutId, initial, importedFrom, catalogue, difficulty: calibration, onAddMovement, authors, authorSpelling, savedAt, baseRevision: openedAt, onAutosave, onSave, onDiscard }: EditorProps) {
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState<{ revision: number; document?: Workout }>();
   const [failed, setFailed] = useState(false);
+  // The revision this edit started from. A newer revision read from the server while editing does not move it: saving
+  // at it then answers with a conflict, so the other device's change is never overwritten unasked.
+  const [baseRevision] = useState(openedAt);
   /** Set once the draft is saved or discarded: the parent has removed it by then, and an autosave after that would bring it back. */
   const closed = useRef(false);
-  const save = async (overwrite?: number) => { setSaving(true); setFailed(false); try { const result = await onSave(effective, overwrite); if (result === 'saved' || result === 'queued') closed.current = true; setFailed(result === 'failed'); setConflict(typeof result === 'object' ? result.conflict : undefined); } finally { setSaving(false); } };
+  const save = async (overwrite?: number) => { if (saving) return; setSaving(true); setFailed(false); try { const result = await onSave(effective, overwrite ?? baseRevision); if (result === 'saved' || result === 'queued') closed.current = true; setFailed(result === 'failed'); setConflict(typeof result === 'object' ? result.conflict : undefined); } finally { setSaving(false); } };
   const discard = () => { closed.current = true; onDiscard(); };
   // A merged author opens in its kept spelling, so saving the workout stores that one.
   const [draft, setDraft] = useState(() => initial.attribution?.author ? { ...initial, attribution: { ...initial.attribution, author: authorSpelling(initial.attribution.author) } } : initial);
   const [dirty, setDirty] = useState(false);
   const [discarding, setDiscarding] = useState(false);
-  const first = useRef(true);
+  /** The draft as it opened: until it changes, nothing was edited and nothing is autosaved. */
+  const opened = useRef(draft);
   const autosave = useRef(onAutosave);
   autosave.current = onAutosave; // The latest callback without re-arming the debounce on every parent render.
   /** The draft the debounce has not handed over yet. */
   const pending = useRef<BuilderDraft | undefined>(undefined);
-  const flush = () => { if (pending.current && !closed.current) autosave.current(pending.current); pending.current = undefined; };
+  const flush = () => { if (pending.current && !closed.current) autosave.current(pending.current, baseRevision); pending.current = undefined; };
   /** The block whose "Rest at the end of the workout" field is shown: once shown it stays, so emptying it to retype does not take it away under the cursor. */
   const endRest = useRef<number | undefined>(undefined);
   /** The women's amount of a load level whose field was emptied to retype it; see setLevel. */
@@ -111,12 +118,14 @@ export function Editor({ mode, workoutId, initial, importedFrom, catalogue, diff
   const unmatched = useMemo(() => unmatchedMovements(draft, catalogue), [draft, catalogue]);
 
   useEffect(() => {
-    if (first.current) { first.current = false; return; }
+    // Only an edit autosaves. The derived equipment also changes when the catalogue is read again (on coming back to
+    // the app), which is no edit and must not leave a draft that would then shadow the workout.
+    if (draft === opened.current) return;
     setDirty(true);
     pending.current = effective;
     const timer = setTimeout(() => { flush(); setDirty(false); }, 500);
     return () => clearTimeout(timer);
-  }, [effective]);
+  }, [effective, draft]);
   // Leaving the editor within the debounce would drop the last edit, so it is handed over on the way out: on leaving the page (a reload, a closed tab) as on leaving the route.
   useEffect(() => { window.addEventListener('pagehide', flush); return () => { window.removeEventListener('pagehide', flush); flush(); }; }, []);
 
@@ -401,7 +410,7 @@ export function Editor({ mode, workoutId, initial, importedFrom, catalogue, diff
     </div>
 
     <ConfirmDialog open={Boolean(conflict)} title="Saved elsewhere since you opened it" confirmLabel="Overwrite with mine" cancelLabel="Keep editing" onClose={() => setConflict(undefined)} onConfirm={() => { const revision = conflict?.revision ?? 0; setConflict(undefined); void save(revision); }}>
-      <p>Revision {conflict?.revision}{conflict?.document ? ` (“${conflict.document.title}”)` : ''} of this workout was saved elsewhere while you were editing. Overwrite it with your version, or {workoutId ? <a href={workoutHref(workoutId)} onClick={discard}>open the newer version</a> : 'keep editing'} and copy your changes across.</p>
+      <p>Revision {conflict?.revision}{conflict?.document ? ` (“${conflict.document.title}”)` : ''} of this workout was saved elsewhere while you were editing. Overwrite it with your version, or {workoutId ? <a href={workoutHref(workoutId)}>open the newer version</a> : 'keep editing'} and copy your changes across.</p>
     </ConfirmDialog>
     <ConfirmDialog open={discarding} title="Discard this draft?" confirmLabel="Discard" cancelLabel="Keep editing" onClose={() => setDiscarding(false)} onConfirm={() => { setDiscarding(false); discard(); }}>
       <p>{mode === 'replace' ? 'The saved workout stays as it was. Your unsaved edits are removed from this device.' : 'The draft is removed from this device.'}</p>

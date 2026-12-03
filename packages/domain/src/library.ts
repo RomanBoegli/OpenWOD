@@ -184,7 +184,8 @@ export function matchesFilter(summary: WorkoutSummary, filter: LibraryFilter): b
     const owned = filter.onlyEquipment.map(equipmentKey);
     if (!summary.equipmentNeeded.every(item => owned.includes(equipmentKey(item)))) return false;
   }
-  if (filter.duration?.length && !filter.duration.includes(durationBucket(summary.totalMs))) return false;
+  // The time the card shows decides, and a workout of unknown length is in no bucket (LIB-04 tells it apart).
+  if (filter.duration?.length && (summary.durationKind === 'open' || !filter.duration.includes(durationBucket(summary.activeMs)))) return false;
   if (filter.difficulty?.length && !filter.difficulty.includes(summary.difficulty.level)) return false;
   if (filter.format?.length && !filter.format.some(format => summary.formats.includes(format))) return false;
   if (filter.collections?.length && !filter.collections.some(id => summary.collections.includes(id))) return false;
@@ -195,8 +196,9 @@ export function matchesFilter(summary: WorkoutSummary, filter: LibraryFilter): b
 export function sortSummaries<T extends WorkoutSummary>(summaries: T[], sort: LibrarySort): T[] {
   const compare: Record<LibrarySort, (a: T, b: T) => number> = {
     title: (a, b) => a.title.localeCompare(b.title, 'en', { sensitivity: 'base' }),
-    shortest: (a, b) => a.totalMs - b.totalMs || a.title.localeCompare(b.title, 'en'),
-    longest: (a, b) => b.totalMs - a.totalMs || a.title.localeCompare(b.title, 'en'),
+    // By the time the card shows; a workout of unknown length comes last either way.
+    shortest: (a, b) => Number(a.durationKind === 'open') - Number(b.durationKind === 'open') || a.activeMs - b.activeMs || a.title.localeCompare(b.title, 'en'),
+    longest: (a, b) => Number(a.durationKind === 'open') - Number(b.durationKind === 'open') || b.activeMs - a.activeMs || a.title.localeCompare(b.title, 'en'),
     easiest: (a, b) => a.difficulty.score - b.difficulty.score || a.title.localeCompare(b.title, 'en'),
     hardest: (a, b) => b.difficulty.score - a.difficulty.score || a.title.localeCompare(b.title, 'en'),
   };

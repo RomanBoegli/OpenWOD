@@ -43,10 +43,16 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
     return { engine: restored, restoredRevision: restored.revision };
   }, [workout, session, recovery, now]);
   const startedAt = useRef<string | undefined>(recovery?.checkpoint.startedAt);
-  // Checkpoints and progress records are written off the timing path; the first failure is reported once (AT-16).
+  // Checkpoints and progress records are written off the timing path (AT-16). Each queue keeps its own state, and the
+  // player says it is not saving while either one's last write failed: a small progress record that still fits never
+  // hides a checkpoint that does not.
   const queues = useMemo(() => {
-    const report = (status: CheckpointStatus) => setCheckpointStatus(current => current === 'failed' && status === 'ok' ? 'ok' : status);
-    return { checkpoint: new WriteQueue<Checkpoint>(writeCheckpoint, report), progress: new WriteQueue<Progress>(writeProgress, report) };
+    const states: Record<'checkpoint' | 'progress', CheckpointStatus> = { checkpoint: 'unknown', progress: 'unknown' };
+    const report = (queue: keyof typeof states) => (status: CheckpointStatus) => {
+      states[queue] = status;
+      setCheckpointStatus(states.checkpoint === 'failed' || states.progress === 'failed' ? 'failed' : states.checkpoint === 'ok' || states.progress === 'ok' ? 'ok' : 'unknown');
+    };
+    return { checkpoint: new WriteQueue<Checkpoint>(writeCheckpoint, report('checkpoint')), progress: new WriteQueue<Progress>(writeProgress, report('progress')) };
   }, []);
   // The household server gets every checkpoint too and, every few seconds, the progress record, so another device can
   // continue the session (ENG-15). One uplink per session; the clock never waits for it, and a failed send is not this

@@ -41,19 +41,27 @@ export function openDatabase(factory: IDBFactory | undefined = typeof indexedDB 
     if (!factory) { reject(new StorageUnavailableError()); return; }
     let request: IDBOpenDBRequest;
     try { request = factory.open(name, IDB_VERSION); } catch (error) { reject(new StorageUnavailableError(String(error))); return; }
+    let refused = false;
     request.onupgradeneeded = () => upgrade(request.result, request.transaction);
-    request.onsuccess = () => resolve(request.result);
+    // An open refused as blocked may still succeed once the other tab lets go: that connection is nobody's, so it closes.
+    request.onsuccess = () => { if (refused) request.result.close(); else resolve(request.result); };
     request.onerror = () => reject(new StorageUnavailableError(request.error?.message));
-    request.onblocked = () => reject(new StorageUnavailableError('Another tab holds an older version of the database.'));
+    request.onblocked = () => { refused = true; reject(new StorageUnavailableError('Another tab holds an older version of the database.')); };
   });
 }
 
 export function openIdb(): Promise<IDBDatabase> {
-  opening ??= openDatabase().then(db => {
-    db.onversionchange = () => { db.close(); opening = undefined; };
-    return db;
-  });
-  opening.catch(() => { opening = undefined; });
+  if (!opening) {
+    const current: Promise<IDBDatabase> = openDatabase().then(db => {
+      const forget = () => { if (opening === current) opening = undefined; };
+      db.onversionchange = () => { db.close(); forget(); };
+      // WebKit closes connections on its own (after a sleep, or a long time in the background): the next call opens anew.
+      db.onclose = forget;
+      return db;
+    });
+    opening = current;
+    current.catch(() => { if (opening === current) opening = undefined; });
+  }
   return opening;
 }
 
@@ -70,12 +78,26 @@ const settle = <T,>(request: IDBRequest<T>): Promise<T> => new Promise((resolve,
   request.onerror = () => reject(new StorageUnavailableError(request.error?.message));
 });
 
+/**
+ * Starts a transaction on the shared connection. A connection the browser closed without telling (WebKit after a
+ * sleep or a long time in the background) refuses every transaction until the page reloads: it is opened anew, once.
+ */
+export async function beginTransaction(stores: StoreName[], mode: IDBTransactionMode, open: () => Promise<IDBDatabase> = openIdb): Promise<IDBTransaction> {
+  const db = await open();
+  try { return db.transaction(stores, mode); } catch {
+    try { db.close(); } catch { /* already closed */ }
+    if (open === openIdb) opening = undefined;
+    try { return (await open()).transaction(stores, mode); } catch (error) {
+      if (open === openIdb) opening = undefined;
+      throw new StorageUnavailableError(String(error));
+    }
+  }
+}
+
 /** Runs `fn` inside one transaction over the given stores; the returned promise settles when the transaction commits. */
 export async function transaction<T>(stores: StoreName[], mode: IDBTransactionMode, fn: (get: (name: StoreName) => IDBObjectStore) => Promise<T> | T): Promise<T> {
-  const db = await openIdb();
+  const tx = await beginTransaction(stores, mode);
   return new Promise<T>((resolve, reject) => {
-    let tx: IDBTransaction;
-    try { tx = db.transaction(stores, mode); } catch (error) { reject(new StorageUnavailableError(String(error))); return; }
     let result: T;
     tx.oncomplete = () => resolve(result);
     tx.onerror = () => reject(new StorageUnavailableError(tx.error?.message));

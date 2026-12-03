@@ -27,7 +27,7 @@ export interface LogbookProps {
   mode: DataMode;
   sessions: SessionView[];
   entries: LibraryEntry[];
-  onCorrect: (id: string, results: SectionResult[], note?: string) => Promise<boolean>;
+  onCorrect: (id: string, results: SectionResult[], note: string | undefined, revision: number) => Promise<string | undefined>;
   onDelete: (id: string) => Promise<boolean>;
   /** Reads the next page; false when it was the last. */
   onLoadMore: () => Promise<boolean>;
@@ -85,24 +85,25 @@ export function Logbook({ mode, sessions, entries, onCorrect, onDelete, onLoadMo
       })}
     </ul>}
     {paged && !exhausted && <div><button type="button" className={shared.quietButton} disabled={loadingMore} onClick={() => { setLoadingMore(true); void onLoadMore().then(more => { if (!more) setExhausted(true); }).finally(() => setLoadingMore(false)); }}>Load earlier sessions</button></div>}
-    {correcting && <CorrectionDialog session={correcting} fetchSession={fetchSession} onClose={() => setCorrecting(undefined)} onSave={async (results, note) => { const ok = await onCorrect(correcting.id, results, note); if (ok) setCorrecting(undefined); }} />}
+    {correcting && <CorrectionDialog session={correcting} sectionTitle={sectionId => entryOf(correcting.workoutId)?.workout.sections.find(section => section.id === sectionId)?.title ?? sectionId} fetchSession={fetchSession} onClose={() => setCorrecting(undefined)} onSave={async (results, note) => { const failure = await onCorrect(correcting.id, results, note, correcting.revision ?? 1); if (!failure) setCorrecting(undefined); return failure; }} />}
     <ConfirmDialog open={Boolean(deleting)} title="Delete this session?" confirmLabel="Delete" cancelLabel="Keep it" onClose={() => setDeleting(undefined)} onConfirm={() => { if (deleting) void onDelete(deleting.id); setDeleting(undefined); }}>
       <p>{deleting ? `${deleting.title}, ${when(deleting.finishedAt)}.` : ''} The session and its score corrections are deleted for good{mode === 'static' ? ' from this browser' : ' on every device'}. This cannot be undone, and restoring an older backup does not bring it back.</p>
     </ConfirmDialog>
   </section>;
 }
 
-function CorrectionDialog({ session, fetchSession, onClose, onSave }: { session: SessionView; fetchSession: LogbookProps['fetchSession']; onClose: () => void; onSave: (results: SectionResult[], note?: string) => Promise<void> }) {
+function CorrectionDialog({ session, sectionTitle, fetchSession, onClose, onSave }: { session: SessionView; sectionTitle: (sectionId: string) => string; fetchSession: LogbookProps['fetchSession']; onClose: () => void; onSave: (results: SectionResult[], note?: string) => Promise<string | undefined> }) {
+  const [failure, setFailure] = useState<string>();
   const [results, setResults] = useState<SectionResult[]>(() => structuredClone(session.results));
   const [times, setTimes] = useState<number[]>(() => session.results.map(result => result.sectionMs));
   const [note, setNote] = useState('');
   const [history, setHistory] = useState<SessionRecord['corrections']>();
   useEffect(() => { if ((session.revision ?? 1) > 1) void fetchSession(session.id).then(full => setHistory(full?.corrections)); }, [session, fetchSession]);
   const update = (index: number, patch: Partial<SectionResult>) => setResults(current => current.map((result, at) => at === index ? { ...result, ...patch } : result));
-  return <ConfirmDialog open title={`Correct the score of “${session.title}”`} confirmLabel="Save correction" cancelLabel="Keep as is" onClose={onClose} onConfirm={() => { const fixed = results.map((result, index) => result.format === 'forTime' || result.format === 'strength' ? { ...result, sectionMs: times[index] } : result); void onSave(fixed, note.trim() || undefined); }}>
+  return <ConfirmDialog open title={`Correct the score of “${session.title}”`} confirmLabel="Save correction" cancelLabel="Keep as is" onClose={onClose} onConfirm={async () => { const fixed = results.map((result, index) => result.format === 'forTime' || result.format === 'strength' ? { ...result, sectionMs: times[index] } : result); setFailure(await onSave(fixed, note.trim() || undefined)); }}>
     <div className={styles.form}>
       {results.map((result, index) => <fieldset key={result.sectionId} className={styles.section}>
-        <legend>{result.sectionId}</legend>
+        <legend>{sectionTitle(result.sectionId)}</legend>
         {result.counter && <div className={styles.pair}>
           <label>Rounds<NumberInput value={result.counter.rounds} onChange={rounds => { if (rounds !== '') update(index, { counter: { rounds, reps: result.counter!.reps } }); }} /></label>
           <label>Reps<NumberInput value={result.counter.reps} onChange={reps => { if (reps !== '') update(index, { counter: { rounds: result.counter!.rounds, reps } }); }} /></label>
@@ -115,6 +116,7 @@ function CorrectionDialog({ session, fetchSession, onClose, onSave }: { session:
       </fieldset>)}
       <label>Note<input value={note} maxLength={500} onChange={event => setNote(event.target.value)} /></label>
       <p className={styles.prior}>Current: {sessionScore({ activeMs: -1, results: session.results }) || 'no score'}</p>
+      {failure && <p className={styles.prior} role="alert">{failure}</p>}
       {history?.map((item, index) => <p key={index} className={styles.prior}>Before {when(item.correctedAt)}: {sessionScore({ activeMs: -1, results: item.previousResults }) || 'no score'}{item.note ? ` (${item.note})` : ''}</p>)}
     </div>
   </ConfirmDialog>;

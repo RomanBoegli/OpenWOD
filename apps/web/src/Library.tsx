@@ -174,7 +174,8 @@ export function Library({ mode, entries, collections, sessions, onImportPack, on
   const [sort, setSort] = useState<Sort>(stored.sort);
   const [randomSeed, setRandomSeed] = useState(stored.randomSeed);
   useEffect(() => { try { sessionStorage.setItem(FILTER_KEY, JSON.stringify({ open: filtersOpen, query, participants, equipment, duration, difficulty, format, collectionIds, authors, sort, randomSeed } satisfies StoredFilters)); } catch { /* Session storage is a convenience only. */ } }, [filtersOpen, query, participants, equipment, duration, difficulty, format, collectionIds, authors, sort, randomSeed]);
-  const [preview, setPreview] = useState<{ file: SharedFile; name: string }>();
+  const [preview, setPreview] = useState<{ file: SharedFile; name: string; opened: number }>();
+  const previews = useRef(0);
   const [importError, setImportError] = useState('');
   /** The import came from an assistant's answer pasted into the authoring guide, not from a file. */
   const [pasted, setPasted] = useState(false);
@@ -188,7 +189,12 @@ export function Library({ mode, entries, collections, sessions, onImportPack, on
 
   const equipmentList = useMemo(() => equipmentOptions(entries.map(entry => entry.summary)), [entries]);
   const authorList = useMemo(() => authorOptions(entries.map(entry => entry.summary)), [entries]);
-  const filter: LibraryFilter = { query, participants: participants || undefined, equipment, duration, difficulty, format, collections: collectionIds, authors, onlyEquipment: onlyMine ? preferences.myEquipment : undefined };
+  // A selection whose chip is gone (a collection removed, equipment merged under another name, an author renamed) would
+  // filter out everything with no chip left to untick it: only what is still offered filters.
+  const liveEquipment = useMemo(() => equipment.filter(item => equipmentList.includes(item)), [equipment, equipmentList]);
+  const liveCollections = useMemo(() => collectionIds.filter(id => collections.some(collection => collection.id === id)), [collectionIds, collections]);
+  const liveAuthors = useMemo(() => authors.filter(item => authorList.includes(item)), [authors, authorList]);
+  const filter: LibraryFilter = { query, participants: participants || undefined, equipment: liveEquipment, duration, difficulty, format, collections: liveCollections, authors: liveAuthors, onlyEquipment: onlyMine ? preferences.myEquipment : undefined };
   const visible = useMemo(() => {
     const matching = entries.filter(entry => matchesFilter(entry.summary, filter)).map(entry => ({ ...entry.summary, entry }));
     // Never done first (alphabetically), then the longest-ago session first.
@@ -199,10 +205,10 @@ export function Library({ mode, entries, collections, sessions, onImportPack, on
     // With a query the best match comes first; the chosen sort breaks ties.
     const ranked = rankBySearch(sorted, query, item => searchFields(item)).map(item => item.entry);
     return sort === 'random' ? shuffled(ranked, randomSeed) : ranked;
-  }, [entries, query, participants, equipment, duration, difficulty, format, collectionIds, authors, onlyMine, preferences.myEquipment, sort, sessions, randomSeed]);
+  }, [entries, query, participants, liveEquipment, duration, difficulty, format, liveCollections, liveAuthors, onlyMine, preferences.myEquipment, sort, sessions, randomSeed]);
   const randomise = () => { setRandomSeed(Math.floor(Math.random() * 0x1_0000_0000)); setSort('random'); };
-  const activeFilters = (participants ? 1 : 0) + equipment.length + duration.length + difficulty.length + format.length + collectionIds.length + authors.length + (onlyMine ? 1 : 0);
-  const filtering = Boolean(query || participants || equipment.length || duration.length || difficulty.length || format.length || collectionIds.length || authors.length || onlyMine);
+  const activeFilters = (participants ? 1 : 0) + liveEquipment.length + duration.length + difficulty.length + format.length + liveCollections.length + liveAuthors.length + (onlyMine ? 1 : 0);
+  const filtering = Boolean(query || participants || liveEquipment.length || duration.length || difficulty.length || format.length || liveCollections.length || liveAuthors.length || onlyMine);
   const clearFilters = () => { setQuery(''); setParticipants(''); setEquipment([]); setDuration([]); setDifficulty([]); setFormat([]); setCollectionIds([]); setAuthors([]); setOnlyMine(false); };
 
   /** Opens the import dialog with a preview of the text `read` returns, or with what is wrong with it; `read` may throw. */
@@ -211,7 +217,7 @@ export function Library({ mode, entries, collections, sessions, onImportPack, on
       const parsed = parseSharedFile(await read());
       // Compiles every workout: unsupported or unbounded content is rejected before anything is saved.
       for (const workout of parsed.kind === 'pack' ? parsed.pack.workouts : [parsed.workout]) summariseWorkout(workout);
-      setPreview({ file: parsed, name }); setImportError('');
+      setPreview({ file: parsed, name, opened: ++previews.current }); setImportError('');
     } catch (error) { setPreview(undefined); setImportError(error instanceof Error ? error.message : 'This file could not be read.'); }
     importDialog.current?.showModal();
   }
@@ -312,11 +318,11 @@ export function Library({ mode, entries, collections, sessions, onImportPack, on
       })}
     </ul>}
 
-    <dialog ref={importDialog} className={`${shared.dialog} ${shared.dialogWide}`} aria-labelledby="import-title"><div className={shared.dialogHeading}><h2 id="import-title">Preview your WOD</h2><button className={shared.iconButton} aria-label="Close import preview" onClick={() => importDialog.current?.close()}><Icon name="close" /></button></div>
+    <dialog ref={importDialog} className={`${shared.dialog} ${shared.dialogWide}`} aria-labelledby="import-title" onClose={() => setPreview(undefined)}><div className={shared.dialogHeading}><h2 id="import-title">Preview your WOD</h2><button className={shared.iconButton} aria-label="Close import preview" onClick={() => importDialog.current?.close()}><Icon name="close" /></button></div>
       {importError ? <>
         <p role="alert" className={shared.importError}>{importError}</p>
         {pasted && <><p>Copy this message back to your assistant: it names the place in the file that breaks a rule, so the assistant can fix it.</p><div className={shared.dialogActions}><button className={shared.quietButton} onClick={() => { importDialog.current?.close(); setGuideOpen(true); }}>Back to the answer</button></div></>}
-      </> : preview && <ImportPreview key={preview.name + preview.file.kind} file={preview.file} fileName={preview.name} entries={entries} difficulty={preferences.difficulty}
+      </> : preview && <ImportPreview key={preview.opened} file={preview.file} fileName={preview.name} entries={entries} difficulty={preferences.difficulty}
         onOpenInEditor={preview.file.kind === 'workout' && workoutToBuilder(preview.file.workout) ? workout => { closeImport(); onImportDraft(workout, preview.name); } : undefined}
         onConfirm={async (workouts, packCollections, decisions) => { await onImportPack(workouts, packCollections, decisions, preview.file.kind === 'workout'); closeImport(); }} onClose={closeImport} />}
     </dialog>

@@ -33,6 +33,8 @@ export interface LibraryData {
   saved: StoredWorkout[];
   /** True once the first load has answered (or failed), so a missing workout can be told from one still loading. */
   loaded: boolean;
+  /** True once the household is known at all: from this device's cache or the first read (a bundled id may be the household's own edit). */
+  settled: boolean;
   masterData: MasterData;
   sessions: SessionView[];
   connection: Connection;
@@ -55,7 +57,8 @@ export interface LibraryData {
   recoveries: Recovery[];
   clearRecovery: (sessionId: string) => Promise<void>;
   refreshRecoveries: () => Promise<void>;
-  correctSession: (id: string, results: SectionResult[], note?: string) => Promise<boolean>;
+  /** Resolves with nothing when the correction is stored, or with what went wrong, to be shown where it was asked. */
+  correctSession: (id: string, results: SectionResult[], note: string | undefined, revision: number) => Promise<string | undefined>;
   /** Deletes a session for good (DAT-14): gone from the list at once, from this device's outbox, and from the household. */
   deleteSession: (id: string) => Promise<boolean>;
   /** Reads the next page of sessions; false when it was the last. */
@@ -94,6 +97,8 @@ export function useLibraryData(): LibraryData {
   const [connection, setConnection] = useState<Connection>('starting');
   /** True once the first load has answered, so a workout link is only called missing after the library is known. */
   const [loaded, setLoaded] = useState(false);
+  /** The household as this device last saw it is on screen: from the cache, or from the first read of the server. */
+  const [cacheApplied, setCacheApplied] = useState(false);
   const [ready, setReady] = useState<{ schemaVersion?: number; version?: string }>({});
   const [outbox, setOutbox] = useState<OutboxItem[]>([]);
   const [notice, setNotice] = useState('');
@@ -136,7 +141,7 @@ export function useLibraryData(): LibraryData {
         const status = await backend.ready();
         setReady({ schemaVersion: status.schemaVersion, version: status.version });
         await fetchAll();
-        void flush();
+        void flush().then(result => { if (result.uploaded.length) void fetchAll().catch(() => undefined); });
       } catch (error) { setNotice(error instanceof StorageUnavailableError ? NO_STORAGE : error instanceof Error ? error.message : String(error)); }
       setLoaded(true);
       return;
@@ -146,7 +151,8 @@ export function useLibraryData(): LibraryData {
       setReady({ schemaVersion: status.schemaVersion, version: status.version });
       await fetchAll();
       setConnection('online');
-      void flush();
+      // What the flush uploads leaves the outbox and its overlay: read again so it stays listed.
+      void flush().then(result => { if (result.uploaded.length) void fetchAll().catch(() => undefined); });
     } catch (error) {
       setConnection(error instanceof NetworkError || (error instanceof ApiError && error.status === 503) ? (navigator.onLine === false ? 'offline' : 'unreachable') : 'unreachable');
     }
@@ -168,7 +174,7 @@ export function useLibraryData(): LibraryData {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      if (!STATIC) { try { const cache = await idbGet<Cache & { key: string }>('cache', 'household'); if (cache && !cancelled) applyCache(cache); } catch { /* no cache */ } }
+      if (!STATIC) { try { const cache = await idbGet<Cache & { key: string }>('cache', 'household'); if (cache && !cancelled) { applyCache(cache); setCacheApplied(true); } } catch { /* no cache */ } }
       await readOutbox();
       await refreshRecoveries();
       if (cancelled) return;
@@ -280,15 +286,18 @@ export function useLibraryData(): LibraryData {
     if (result.uploaded.length) void fetchAll().catch(() => undefined);
   }, [fetchAll, refreshRecoveries]);
 
-  const correctSession = useCallback(async (id: string, results: SectionResult[], note?: string) => {
-    const session = serverSessions.find(item => item.id === id);
-    if (!session) return false;
+  // The revision is the one the correction was made on: the row may have left the list meanwhile (a refresh shows the first page only).
+  const correctSession = useCallback(async (id: string, results: SectionResult[], note: string | undefined, revision: number) => {
     try {
-      const result = await backend.correctSession(id, results, note, session.revision ?? 1);
+      const result = await backend.correctSession(id, results, note, revision);
       setServerSessions(current => current.map(item => item.id === id ? { ...item, results, revision: result.revision } : item));
-      return true;
-    } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); return false; }
-  }, [serverSessions]);
+      return undefined;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409 && error.code === 'REVISION_CONFLICT') { void fetchAll().catch(() => undefined); return 'The score was corrected on another device meanwhile. Close this and open it again to see that correction.'; }
+      if (error instanceof NetworkError) return 'The household server cannot be reached. Try again when it is back.';
+      return error instanceof Error ? error.message : String(error);
+    }
+  }, [fetchAll]);
 
   const deleteSession = useCallback(async (id: string) => {
     const leave = () => setServerSessions(current => current.filter(item => item.id !== id));
@@ -365,15 +374,17 @@ export function useLibraryData(): LibraryData {
     return [...pending.filter(item => !known.has(item.id)), ...serverSessions].filter(item => !deleted.has(item.id)).sort((a, b) => b.finishedAt.localeCompare(a.finishedAt));
   }, [outbox, serverSessions]);
   const pendingIds = useMemo(() => STATIC ? new Set<string>() : new Set(outbox.filter(item => item.state === 'pending').map(item => item.kind === 'session' ? (item.body as SessionRecord).id : item.kind === 'workout' ? (item.body as Workout).id : item.kind === 'archive' || item.kind === 'deleteSession' ? (item.body as { id: string }).id : MASTER_ITEM_ID)), [outbox]);
+  // Queued edits are what this device holds now, also over a stored copy that predates them (read from the cache after a reload).
   const savedWithQueued = useMemo(() => {
-    const queued = outbox.filter(item => item.kind === 'workout' && item.state === 'pending').map(item => item.body as Workout).filter(workout => !saved.some(item => item.id === workout.id));
+    const queued = new Map(outbox.filter(item => item.kind === 'workout' && item.state === 'pending').map(item => [(item.body as Workout).id, item.body as Workout]));
     const archived = new Set(outbox.filter(item => item.kind === 'archive' && item.state === 'pending').map(item => (item.body as { id: string }).id));
-    return [...saved.filter(item => !archived.has(item.id)), ...queued.map((document): StoredWorkout => ({ id: document.id, revision: document.revision, origin: 'local', createdAt: '', updatedAt: '', document }))];
+    const stored = saved.filter(item => !archived.has(item.id)).map(item => { const document = queued.get(item.id); return document && document.revision > item.revision ? { ...item, revision: document.revision, document } : item; });
+    return [...stored, ...[...queued.values()].filter(document => !saved.some(item => item.id === document.id)).map((document): StoredWorkout => ({ id: document.id, revision: document.revision, origin: 'local', createdAt: '', updatedAt: '', document }))];
   }, [saved, outbox]);
 
   return {
     mode: DATA_MODE, stats, exportAll, restore,
-    saved: savedWithQueued, loaded, masterData, sessions, connection, schemaVersion: ready.schemaVersion, serverVersion: ready.version, pendingIds,
+    saved: savedWithQueued, loaded, settled: loaded || cacheApplied, masterData, sessions, connection, schemaVersion: ready.schemaVersion, serverVersion: ready.version, pendingIds,
     conflicts: outbox.filter(item => item.state === 'conflict'), rejected: outbox.filter(item => item.state === 'rejected'), notice, legacy, migrating,
     saveWorkout, archiveWorkout, updateMasterData, recordSession, recoveries, clearRecovery, refreshRecoveries, correctSession, deleteSession, loadMoreSessions, fetchSession, importPack, migrateDevice, resolveConflict, dismissRejected, refresh, clearNotice: () => setNotice(''),
   };

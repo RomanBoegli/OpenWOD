@@ -1,5 +1,6 @@
 import type { Workout } from '../../../../packages/domain/src/schema';
-import type { EngineSnapshot, Status } from '../../../../packages/engine/src';
+import { compileWorkout } from '../../../../packages/domain/src/compiler';
+import { WorkoutEngine, type EngineSnapshot, type Status } from '../../../../packages/engine/src';
 import type { SessionRecord } from '../../../../packages/engine/src/records';
 import { idbGetAll, idbPut, transaction } from './idb';
 import { outboxEvents, sessionItemId, type OutboxItem } from './outbox';
@@ -54,13 +55,23 @@ export class WriteQueue<T> {
 export const writeCheckpoint = (checkpoint: Checkpoint) => idbPut('checkpoints', checkpoint);
 export const writeProgress = (progress: Progress) => idbPut('progress', progress);
 
+/**
+ * Whether this build can restore a saved session: its workout compiles and its engine state loads. One that cannot
+ * (damaged, or written by a build whose workouts this one refuses) is left where it is and never offered, so the
+ * player is never mounted with it and the app never fails on it again at every start.
+ */
+function restorable({ checkpoint, progress }: Recovery): boolean {
+  try { WorkoutEngine.fromSnapshot(compileWorkout(checkpoint.workout), applyProgress(structuredClone(checkpoint.snapshot), progress), () => 0); return true; } catch { return false; }
+}
+
 /** Sessions that were moving when the page went away, newest first. */
 export async function listRecoveries(): Promise<Recovery[]> {
   const [checkpoints, progress] = await Promise.all([idbGetAll<Checkpoint>('checkpoints'), idbGetAll<Progress>('progress')]);
   return checkpoints
     .filter(checkpoint => checkpoint.status !== 'completed' && checkpoint.status !== 'aborted' && checkpoint.status !== 'ready')
-    .sort((a, b) => b.savedAt.localeCompare(a.savedAt))
-    .map(checkpoint => { const record = progress.find(item => item.sessionId === checkpoint.sessionId); return { checkpoint, ...(record && record.checkpointRevision === checkpoint.revision ? { progress: record } : {}) }; });
+    .sort((a, b) => (b.savedAt ?? '').localeCompare(a.savedAt ?? ''))
+    .map((checkpoint): Recovery => { const record = progress.find(item => item.sessionId === checkpoint.sessionId); return { checkpoint, ...(record && record.checkpointRevision === checkpoint.revision ? { progress: record } : {}) }; })
+    .filter(restorable);
 }
 
 /** When a recoverable session was last saved: its checkpoint, or the progress record on top of it. */
