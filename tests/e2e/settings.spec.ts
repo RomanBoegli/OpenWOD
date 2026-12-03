@@ -240,7 +240,6 @@ test.describe('workout view settings', () => {
     const preview = page.locator('[data-view]');
     await expect(preview).toHaveAttribute('data-view', 'focus');
     // The miniature makes room for the 20 px ring as the player does: its top row and its lanes stay inside the ring's inner edge.
-    if (process.env.SHOT) await preview.screenshot({ path: process.env.SHOT });
     const frame = (await preview.boundingBox())!;
     for (const part of ['[class*="_top_"]', '[class*="_lanes_"]']) {
       const inner = (await preview.locator(part).first().boundingBox())!;
