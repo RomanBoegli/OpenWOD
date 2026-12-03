@@ -1,7 +1,9 @@
 .wrap { display: grid; gap: 8px; }
 .wrap button { width: 100%; }
 /* The miniature is painted by the shared .wash overlay of App.module.css with the player's own phase tokens; --ring, --wash-gain, --wash-min and --drained come from the settings and the preview run. */
-.panel { --color: var(--phase-color); display: grid; align-content: start; gap: 2px; height: 132px; padding: 10px 12px; border-radius: 16px; background: linear-gradient(150deg, var(--surface-2), var(--surface-1) 80%); color: var(--ink); }
+/* Like the player, the panel makes room for a ring thicker than 6 px: the padding and the height grow by the extra, and
+   content that needs more room than that (a narrow column) makes it taller still rather than slip under the ring. */
+.panel { --color: var(--phase-color); --ring-extra: max(0px, calc(var(--ring) - 6px)); display: grid; align-content: start; gap: 2px; min-height: calc(132px + 2 * var(--ring-extra)); padding: calc(10px + var(--ring-extra)) calc(12px + var(--ring-extra)); border-radius: 16px; background: linear-gradient(150deg, var(--surface-2), var(--surface-1) 80%); color: var(--ink); }
 .panel > .ring { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; fill: none; pointer-events: none; }
 .track { stroke: var(--accent-track); stroke-width: var(--ring); vector-effect: non-scaling-stroke; }
 .mark { stroke-width: var(--ring); vector-effect: non-scaling-stroke; opacity: .85; }
@@ -13,7 +15,7 @@
 .dot { display: inline-block; width: 5px; height: 5px; margin-right: 4px; border-radius: 50%; background: var(--color); vertical-align: middle; }
 .phase { font-size: 7px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; color: var(--color); text-align: center; filter: brightness(.85); }
 .overall { display: grid; gap: 2px; margin: 2px 0; }
-.overallTrack { display: block; height: max(2px, calc(var(--ring) / 2)); border-radius: 999px; background: var(--accent-track); overflow: hidden; }
+.overallTrack { display: block; height: max(2px, calc(min(var(--ring), 12px) / 2)); border-radius: 999px; background: var(--accent-track); overflow: hidden; }
 .overallFill { display: block; height: 100%; border-radius: inherit; background: var(--color); transition: width 200ms linear; }
 .overallText { font-size: 5.5px; letter-spacing: .8px; text-transform: uppercase; color: var(--ink-3); text-align: right; }
 .time { font-size: 34px; font-weight: 700; letter-spacing: -2px; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -30,7 +32,7 @@
 .donutDots { position: absolute; top: calc(100% + 2px); left: 50%; translate: -50% 0; display: flex; gap: 1.5px; }
 .donutDots i { width: 3px; height: 3px; border-radius: 50%; border: .75px solid color-mix(in srgb, var(--ink-3) 40%, transparent); }
 .donutDots i[data-state=current] { border-color: var(--color); }
-.percent { grid-column: 3; justify-self: start; margin-left: 4px; font-size: 12px; font-weight: 600; letter-spacing: 0; opacity: .45; font-variant-numeric: tabular-nums; }
+.percent { grid-column: 3; justify-self: start; margin-left: 4px; white-space: nowrap; font-size: 12px; font-weight: 600; letter-spacing: 0; opacity: .45; font-variant-numeric: tabular-nums; }
 .panel[data-view=context] .donut { width: 19px; margin-right: 4px; }
 .panel[data-view=context] .time { font-size: 22px; letter-spacing: -1px; }
 .lanes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }

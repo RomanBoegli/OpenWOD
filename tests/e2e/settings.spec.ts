@@ -239,6 +239,16 @@ test.describe('workout view settings', () => {
     await page.getByRole('radio', { name: 'Pounds' }).check();
     const preview = page.locator('[data-view]');
     await expect(preview).toHaveAttribute('data-view', 'focus');
+    // The miniature makes room for the 20 px ring as the player does: its top row and its lanes stay inside the ring's inner edge.
+    if (process.env.SHOT) await preview.screenshot({ path: process.env.SHOT });
+    const frame = (await preview.boundingBox())!;
+    for (const part of ['[class*="_top_"]', '[class*="_lanes_"]']) {
+      const inner = (await preview.locator(part).first().boundingBox())!;
+      expect(inner.y, part).toBeGreaterThanOrEqual(frame.y + 20);
+      expect(inner.y + inner.height, part).toBeLessThanOrEqual(frame.y + frame.height - 20);
+      expect(inner.x, part).toBeGreaterThanOrEqual(frame.x + 20);
+      expect(inner.x + inner.width, part).toBeLessThanOrEqual(frame.x + frame.width - 20);
+    }
     const view = page.getByRole('radiogroup', { name: 'Default view' });
     await expect(view.getByRole('radio', { name: 'Focus' })).toBeChecked();
     await view.getByRole('radio', { name: 'Context' }).check();

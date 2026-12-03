@@ -36,27 +36,14 @@ import { loadStageZoom, saveStageZoom, STAGE_ZOOMS, stepStageZoom } from './stag
 import { takeStart } from './start';
 import { useResolvedTheme } from './theme';
 import styles from './App.module.css';
+import { perimeterPath, useBoxSize } from './perimeter';
 import own from './Player.module.css';
 
 function Perimeter({ progress, width }: { progress: RefObject<SVGPathElement | null>; width: number }) {
   const svg = useRef<SVGSVGElement>(null);
-  const [size, setSize] = useState({ width: 1000, height: 700 });
-  useLayoutEffect(() => {
-    const node = svg.current;
-    if (!node) return;
-    // Measured here, before the first paint, so the ring is never drawn for a frame of a made-up size; the observer follows every resize and turn.
-    const measure = (width: number, height: number) => setSize(last => last.width === width && last.height === height ? last : { width, height });
-    const box = node.getBoundingClientRect();
-    measure(box.width, box.height);
-    const observer = new ResizeObserver(([entry]) => measure(entry.contentRect.width, entry.contentRect.height));
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-  const { width: w, height: h } = size;
-  // The stroke is centred on the path, so the inset grows with the width and the corner radius shrinks to keep the outer edge on the panel's rounding.
-  const i = width / 2 + 2;
-  const c = Math.max(4, 25 - i);
-  const d = `M${w / 2} ${i}H${w - c - i}Q${w - i} ${i} ${w - i} ${c + i}V${h - c - i}Q${w - i} ${h - i} ${w - c - i} ${h - i}H${c + i}Q${i} ${h - i} ${i} ${h - c - i}V${c + i}Q${i} ${i} ${c + i} ${i}H${w / 2}`;
+  // Measured before the first paint, so the ring is never drawn for a frame of a made-up size.
+  const { width: w, height: h } = useBoxSize(svg, { width: 1000, height: 700 });
+  const d = perimeterPath(w, h, width);
   return <svg className={styles.perimeter} ref={svg} aria-hidden="true" data-perimeter=""><path className={styles.borderTrack} d={d} /><path ref={progress} className={styles.borderProgress} pathLength="1" strokeDasharray="1 1" d={d} /></svg>;
 }
 

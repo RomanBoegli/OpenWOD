@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { perimeterPath, useBoxSize } from '../perimeter';
 import { displayTime, warningLevel, washDrain, washMorph } from '../../../../packages/engine/src';
 import { Icon } from '../Icon';
 import type { Preferences } from '../preferences';
@@ -8,8 +9,6 @@ import styles from './TimerPreview.module.css';
 interface TimerPreviewProps { view: 'focus' | 'context'; ringWidth: number; washGain: number; amberMs: number; redMs: number; colors: { first: string; second: string }; progress: Preferences['progress'] }
 type Phase = 'idle' | 'work' | 'complete';
 
-/** The player's ring path at miniature size: starts top centre and drains clockwise, like Player.tsx. */
-const RING = 'M100 3H184Q197 3 197 16V116Q197 129 184 129H16Q3 129 3 116V16Q3 3 16 3H100';
 /** The round donut's outline, as in RoundDonut.tsx. */
 const DONUT = 'M30 4 H44 A12 12 0 0 1 56 16 V26 A12 12 0 0 1 44 38 H16 A12 12 0 0 1 4 26 V16 A12 12 0 0 1 16 4 Z';
 /** The preview hurries to the amber mark in this long, then plays the marks at close to real time (capped). */
@@ -23,6 +22,11 @@ const MARKS_MAX_MS = 8000;
  */
 export function TimerPreview({ view, ringWidth, washGain, amberMs, redMs, colors, progress: shown }: TimerPreviewProps) {
   const [phase, setPhase] = useState<Phase>('idle');
+  // The player's own ring, in pixels at the miniature's size and its rounding: at any width it stays inside the panel,
+  // and the panel grows with it (TimerPreview.module.css) so the ring never covers what it frames.
+  const svg = useRef<SVGSVGElement>(null);
+  const box = useBoxSize(svg, { width: 200, height: 132 });
+  const RING = perimeterPath(box.width, box.height, ringWidth, 16);
   const [remainingMs, setRemainingMs] = useState(0);
   const frame = useRef(0);
   // Long enough that the quarter and tenth caps of UI-13 never hide the chosen marks.
@@ -61,7 +65,7 @@ export function TimerPreview({ view, ringWidth, washGain, amberMs, redMs, colors
   const percent = Math.round((phase === 'complete' ? 1 : 0.2 + (phase === 'work' ? 0.1 * (1 - fraction) : 0)) * 100);
   return <div className={styles.wrap}>
     <div className={`${shared.wash} ${styles.panel}`} data-view={view} data-phase={phase} data-warning={warning} style={style} aria-hidden="true">
-      <svg className={styles.ring} viewBox="0 0 200 132" preserveAspectRatio="none">
+      <svg className={styles.ring} ref={svg}>
         <path className={styles.track} d={RING} />
         <path className={styles.progress} d={RING} pathLength={1} strokeDasharray="1 1" strokeDashoffset={-(1 - fraction)} />
         {/* Where the colour turns: the last amberMs of the slot in amber, the last redMs in red, as marks on the ring. */}
