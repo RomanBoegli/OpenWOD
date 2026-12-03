@@ -332,9 +332,12 @@ it('loads the clips and the chosen horn while the output is still asked for, so 
   context.state = 'suspended';
   context.resume = () => new Promise<void>(() => {});
   void audio.unlock();
-  for (let turn = 0; turn < 100 && !(audio.clipsReady && audio.boundaryHoldMs); turn++) await Promise.resolve();
+  await settle();
   expect(audio.clipsReady).toBe(true);
   expect(fetchedHorns).toEqual(['ship']);
+  // The horn is there, but with no output running nothing blows, so the clock does not wait for it at the boundaries.
+  expect(audio.boundaryHoldMs).toBe(0);
+  context.state = 'running';
   expect(audio.boundaryHoldMs).toBe(1400);
   // Nothing sounds, the unlock click included: there is no output to play it.
   expect(sources).toEqual([]);
@@ -357,10 +360,11 @@ it('a Start waits until the session can sound as chosen: the output, the clips, 
   await settle();
   // Every recording is there, and the Start still waits for the output.
   expect(audio.clipsReady).toBe(true);
-  expect(audio.boundaryHoldMs).toBe(1400);
+  expect(audio.boundaryHoldMs).toBe(0);
   expect(ready).toBe(false);
   resumed(); await settle();
   expect(ready).toBe(true);
+  expect(audio.boundaryHoldMs).toBe(1400);
   // The session that starts now announces with the clips and the horn from its first frame.
   const engine = new WorkoutEngine(compileWorkout(bundledWorkout('fran') as Workout), () => 0, 'card-start');
   engine.command({ id: 'play', type: 'play', occurrenceId: 'ready' }); engine.tick();
@@ -502,4 +506,53 @@ it('plays the party horn on a tap at the beep volume, apart from the cues: a pau
   expect(off.fetchedHorns).not.toContain('party');
   await off.audio.playPartyHorn();
   expect(off.fetchedHorns).toContain('party');
+});
+
+it('says Paused once when the user pauses: not again for a step while paused, and not for the pause of a hidden page', async () => {
+  const { audio, sources, engine, command } = setup({ clips: true });
+  await audio.unlock(); await audio.preload();
+  audio.update(engine.project(), engine.readClocks());
+  command('pause'); sources.length = 0;
+  audio.update(engine.project(), engine.readClocks());
+  expect(command('next')).toBe(true);
+  audio.update(engine.project(), engine.readClocks());
+  expect(sources.filter(source => source.clip === 'paused')).toHaveLength(1);
+  command('resume'); sources.length = 0;
+  audio.update(engine.project(), engine.readClocks());
+  expect(sources.filter(source => source.clip === 'resume')).toHaveLength(1);
+  command('pause', { reason: 'hidden' }); sources.length = 0;
+  audio.update(engine.project(), engine.readClocks());
+  expect(sources.filter(source => source.clip === 'paused')).toHaveLength(0);
+});
+
+it('asks for the voice list again when it could not be read, instead of keeping the device voice until a reload', async () => {
+  const { audio } = setup({ clips: true });
+  const working = globalThis.fetch;
+  let down = true;
+  vi.stubGlobal('fetch', async (url: string) => down ? Promise.reject(new TypeError('offline')) : working(url));
+  expect(await audio.listPacks()).toEqual([]);
+  down = false;
+  expect((await audio.listPacks()).map(pack => pack.id)).toEqual(['british', 'american']);
+});
+
+it('keeps the voice chosen last when the one chosen before it finishes loading later', async () => {
+  const { audio } = setup({ clips: true });
+  await audio.listPacks();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  vi.stubGlobal('fetch', async (url: string) => {
+    const name = url.replace(/^.*\/(.*)\.mp3$/, '$1');
+    if (url.includes('/british/')) { await gate; return { ok: true, arrayBuffer: async () => new TextEncoder().encode(`british-${name}`).buffer }; }
+    return { ok: true, arrayBuffer: async () => new TextEncoder().encode(`american-${name}`).buffer };
+  });
+  audio.cuePack = 'british';
+  const slow = audio.preload();
+  // The first load is under way, waiting for its recordings, when the other voice is chosen.
+  await settle();
+  audio.cuePack = 'american';
+  await audio.preload();
+  release(); await slow;
+  const clips = [...(audio as unknown as { clips: Map<string, { name: string }> }).clips.values()].map(clip => clip.name);
+  expect(clips).toHaveLength(CUE_NAMES.length);
+  expect(clips.every(name => name.startsWith('american-'))).toBe(true);
 });

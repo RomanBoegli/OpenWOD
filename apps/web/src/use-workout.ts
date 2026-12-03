@@ -20,6 +20,12 @@ export interface WorkoutOptions {
 }
 
 const PROGRESS_INTERVAL_MS = 1000;
+/**
+ * A double tap's second tap lands on whatever the first one brought up: the next task's Done, or Finish block where
+ * Set done was. Done and Finish within this long of the start of the step on screen are taken as such a tap and
+ * dropped. Measured on the session's own clock, so a browser test that advances it taps on as before.
+ */
+const TAP_GUARD_MS = 400;
 /** While running, the progress record also goes to the household server this often (ENG-15), counted on the engine's clock. */
 const UPLINK_INTERVAL_MS = 3000;
 
@@ -218,7 +224,10 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
       if (performance.now() - lastNavigation.current < 350) return;
       lastNavigation.current = performance.now();
     }
-    if (['play', 'resume', 'ready'].includes(type) && !__OPENWOD_TEST__) void audio.unlock();
+    if ((type === 'done' || type === 'finish') && occurrenceId === engine.occurrenceId && engine.offsets().phaseMs < TAP_GUARD_MS) return;
+    if (['play', 'resume', 'ready'].includes(type)) { setSoundError(''); if (!__OPENWOD_TEST__) void audio.unlock(); }
+    // Any other tap of the session may be the gesture that brings back sound an iOS interruption suspended.
+    else if (!__OPENWOD_TEST__) audio.revive();
     engine.command({ id: newId(), occurrenceId, type, ...extra });
     scheduleRef.current();
   }, [engine, audio]);

@@ -730,6 +730,33 @@ test.describe('formats', () => {
   });
 });
 
+test.describe('double taps', () => {
+  test('a double tap on Done ticks off one task, and one on Set done never lands on Finish block', async ({ page }) => {
+    await page.goto('/#/wod/fran/play'); await ready(page);
+    await page.getByRole('button', { name: 'Start workout', exact: true }).click();
+    await advance(page, 15_000);
+    await expect(page.getByTestId('movement-A')).toHaveText('Thrusters');
+    await page.getByTestId('done').dblclick();
+    await expect(page.getByTestId('movement-A')).toHaveText('Pull-Ups');
+    // The second tap came while Pull-Ups had only just come up (the session's clock had not moved): it was dropped.
+    await advance(page, 1_000);
+    await expect(page.getByTestId('movement-A')).toHaveText('Pull-Ups');
+    expect((await page.evaluate(() => window.__openwodTest!.snapshot().events)).filter(event => event.type === 'occurrenceEnded')).toHaveLength(1);
+
+    await page.goto('/#/wod/back-squat-5x5/play'); await ready(page);
+    await page.getByRole('button', { name: 'Start workout', exact: true }).click();
+    await advance(page, 20_000);
+    const setDone = page.getByTestId('done');
+    await expect(setDone).toHaveText(/Set done/);
+    // Set done starts the rest between sets, where Finish block stands in its place.
+    await setDone.dblclick();
+    await advance(page, 1_000);
+    const projection = await page.evaluate(() => window.__openwodTest!.snapshot().projection);
+    expect(projection.status).toBe('running');
+    expect(projection.results).toEqual([]);
+  });
+});
+
 test.describe('player without a secure context', () => {
   // Plain HTTP on a LAN address (a phone opening http://YOUR_SERVER_ADDRESS:8080) has no crypto.randomUUID; starting a workout used to throw and leave a black page.
   test.beforeEach(async ({ page }) => {

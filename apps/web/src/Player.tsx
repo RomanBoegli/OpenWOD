@@ -512,8 +512,15 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
     // A player that handed its session over is inert: no key reaches an engine that holds no lock (AT-21).
     if (takenOver) return;
     const onKey = (event: KeyboardEvent) => {
+      // Cmd/Ctrl/Alt combinations are the browser's and the system's (page zoom, the address bar), never a session's.
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
-      if (target && ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'A'].includes(target.tagName)) return;
+      // A button focused by a mouse click (Chrome does that) would take Space or Enter as another click of itself, a skip
+      // or a nudge: those keys keep their meaning here. A button reached with Tab, whose focus is shown, still takes them.
+      const clickedButton = target?.tagName === 'BUTTON' && (event.key === ' ' || event.key === 'Enter') && !target.matches(':focus-visible');
+      if (target && !clickedButton && ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'A'].includes(target.tagName)) return;
+      // Holding Space or Enter repeats the key: only the first press counts.
+      if (event.repeat && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); return; }
       if (document.querySelector('dialog[open]')) return;
       const id = engine.occurrenceId;
       const controlsNow = engine.project().controls;
@@ -616,8 +623,11 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
     return (both ? acks[role] : acks.team) ? reportedIn(timing, both) : undefined;
   };
   // The station in view, as the stage draws it: what the session shows now, where the ruler's copies show what the plan can.
+  // Resting before a block (an AMRAP, a you-go-I-go), the stage shows that block's list, as it shows the next movement
+  // before one; neither the rest nor the block's single occurrence has assignments to show.
+  const upcoming = isRest && !nextWork?.assignments && nextWork?.tasks ? nextWork : undefined;
   const station: Station = {
-    key: 'live', format, timing, assignments: showing, tasks, controls, counter,
+    key: 'live', format: upcoming ? plan.sections[upcoming.sectionIndex].format : format, timing, assignments: showing, tasks: upcoming ? upcoming.tasks : tasks, controls, counter,
     seconds: timing === 'manual' ? undefined : Math.round((isRest ? nextWork?.durationMs ?? 0 : current.durationMs) / 1000),
     state: { A: laneState('A'), B: laneState('B') },
     resting: format === 'youGoIGo' && turn && !isRest ? turn.athlete === 'A' ? 'B' : 'A' : undefined,

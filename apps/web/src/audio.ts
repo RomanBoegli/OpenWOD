@@ -65,6 +65,8 @@ export function pickDefaultVoice(voices: SpeechSynthesisVoice[], lang = 'en'): S
 
 /** Disposable audio adapter. Scheduled sound never advances the workout. */
 export class WorkoutAudio {
+  /** The session the last update saw paused, if it was (see update). */
+  private pausedIn = '';
   private context?: AudioContext;
   private sources: AudioScheduledSourceNode[] = [];
   /** The boundary beep and the word after it, so a boundary already sounding can ring out when the next slot starts. */
@@ -128,15 +130,19 @@ export class WorkoutAudio {
   /** Reads packs.json once; needs no audio context, so the settings page can list the packs before any sound was unlocked. */
   listPacks(): Promise<CuePack[]> {
     this.listing ??= (async () => {
+      let read = false;
       if (typeof fetch === 'function') {
         try {
           const response = await fetch(`${this.clipBase}packs.json`);
           if (response.ok) {
             const listed: unknown = await response.json();
-            if (Array.isArray(listed)) this.packs = listed.filter((item): item is CuePack => Boolean(item && typeof item === 'object' && typeof item.id === 'string' && typeof item.label === 'string'));
+            if (Array.isArray(listed)) { this.packs = listed.filter((item): item is CuePack => Boolean(item && typeof item === 'object' && typeof item.id === 'string' && typeof item.label === 'string')); read = true; }
           }
         } catch { /* No pack list: fall back to device speech. */ }
       }
+      // A list that could not be read (the server restarting, a network gap) is asked for again next time: a home-screen
+      // app lives for days, and would otherwise use the device voice until a reload.
+      if (!read) this.listing = undefined;
       this.onPacks?.(this.packs);
       return this.packs;
     })();
@@ -146,29 +152,40 @@ export class WorkoutAudio {
   /** Fetches and decodes every clip once so a session never needs the network after Play (ENG-11). Failure is silent: beeps and device speech remain. */
   preload(): Promise<void> {
     const wanted = this.cuePack || this.packs[0]?.id || '';
-    if (this.preloading && (this.loadedPack === wanted || this.preloadingFor === wanted) && (this.packs.length || !this.clips.size)) return this.preloading;
+    // The load under way, or the one done, serves while it is of the pack wanted; one that left clips missing (a fetch
+    // failed) is tried again, so a short network gap does not leave the device voice in charge until a reload.
+    if (this.preloading && this.preloadingFor === wanted && (this.loading || this.clipsReady || (!this.packs.length && !this.clips.size))) return this.preloading;
     this.preloadingFor = wanted;
+    const run = ++this.loads;
+    this.loading = true;
     this.preloading = (async () => {
-      if (typeof fetch !== 'function') return;
-      let context: AudioContext;
-      try { context = this.ensureContext(); } catch { return; }
-      await this.listPacks();
-      const pack = this.packs.find(item => item.id === this.cuePack) ?? this.packs[0];
-      this.loadedPack = pack?.id ?? '';
-      if (this.namesPack !== this.loadedPack) { this.names.clear(); this.namesPack = this.loadedPack; }
-      this.clips.clear();
-      if (!pack) { this.onClips?.(false); return; }
-      await Promise.all(CUE_NAMES.map(async name => {
-        try {
-          const response = await fetch(`${this.clipBase}${pack.id}/${name}.mp3`);
-          if (!response.ok) return;
-          this.clips.set(name, await context.decodeAudioData(await response.arrayBuffer()));
-        } catch { /* Missing or undecodable clip: this cue falls back to beeps and device speech. */ }
-      }));
-      this.onClips?.(this.clipsReady);
+      try {
+        if (typeof fetch !== 'function') return;
+        let context: AudioContext;
+        try { context = this.ensureContext(); } catch { return; }
+        await this.listPacks();
+        const pack = this.packs.find(item => item.id === this.cuePack) ?? this.packs[0];
+        // Clips are gathered apart and taken only if no newer load (another pack chosen meanwhile) has started since.
+        const clips = new Map<CueName, AudioBuffer>();
+        if (pack) await Promise.all(CUE_NAMES.map(async name => {
+          try {
+            const response = await fetch(`${this.clipBase}${pack.id}/${name}.mp3`);
+            if (!response.ok) return;
+            clips.set(name, await context.decodeAudioData(await response.arrayBuffer()));
+          } catch { /* Missing or undecodable clip: this cue falls back to beeps and device speech. */ }
+        }));
+        if (run !== this.loads) return;
+        this.loadedPack = pack?.id ?? '';
+        if (this.namesPack !== this.loadedPack) { this.names.clear(); this.namesPack = this.loadedPack; }
+        this.clips = clips;
+        this.onClips?.(pack ? this.clipsReady : false);
+      } finally { if (run === this.loads) this.loading = false; }
     })();
     return this.preloading;
   }
+  /** Counts the loads started, so the one that finishes last never overwrites a newer one's clips. */
+  private loads = 0;
+  private loading = false;
 
   /**
    * The recorded clip a lane is announced with (AUD-10): its movement record's clip when the written name is what that
@@ -197,7 +214,9 @@ export class WorkoutAudio {
     await Promise.all([...new Set(keys)].filter(key => !this.names.has(key)).map(async key => {
       try {
         const response = await fetch(`${this.clipBase}${pack.id}/names/${key}.mp3`);
-        if (response.ok) this.names.set(key, await context.decodeAudioData(await response.arrayBuffer()));
+        const buffer = response.ok ? await context.decodeAudioData(await response.arrayBuffer()) : undefined;
+        // A name of a pack chosen away from meanwhile stays out: the voice of a session is one voice.
+        if (buffer && this.namesPack === pack.id) this.names.set(key, buffer);
       } catch { /* No clip: the device voice reads this name. */ }
     }));
   }
@@ -209,6 +228,16 @@ export class WorkoutAudio {
   private unlockingSince = 0;
   /** The resume the last unlock asked for, settled either way. */
   private resuming: Promise<void> = Promise.resolve();
+
+  /**
+   * Brings back sound that stopped mid-session (iOS suspends or interrupts the output for a call, an alarm, another
+   * app's audio): any tap of the session is a gesture that may resume it. A running output is left alone, so the
+   * unlock tone sounds only when the output was really gone.
+   */
+  revive() {
+    if (this.mode === 'silent' || !this.context || this.context.state === 'running') return;
+    void this.unlock();
+  }
 
   async unlock() {
     if (this.mode === 'silent') return;
@@ -252,8 +281,9 @@ export class WorkoutAudio {
   }
 
   /** How long the clock should wait at a boundary so the next slot starts as a horn's blast ends; other tones need no wait. */
+  /** The clock waits at a boundary while the horn blows; with no output running (suspended, interrupted) nothing blows. */
   get boundaryHoldMs(): number {
-    return this.mode !== 'silent' && this.horn ? Math.round(hornSpan(.18, this.horn.duration) * 1000) : 0;
+    return this.mode !== 'silent' && this.horn && this.context?.state === 'running' ? Math.round(hornSpan(.18, this.horn.duration) * 1000) : 0;
   }
 
   /** Fetches and decodes the chosen tone's recording once, if it has one. Failure is silent: the tone keeps falling back to the classic beep. */
@@ -413,7 +443,8 @@ export class WorkoutAudio {
     const voice = pickDefaultVoice(window.speechSynthesis.getVoices(), lang) ?? pickDefaultVoice(window.speechSynthesis.getVoices());
     if (voice) utterance.voice = voice;
     utterance.volume = this.volume;
-    utterance.onerror = event => { if (!['interrupted', 'canceled'].includes(event.error)) this.onError?.('Voice unavailable. Local beeps are still enabled.'); };
+    // `not-allowed` is a browser refusing speech before any tap of the page: no fault of the voice, and the next tap allows it.
+    utterance.onerror = event => { if (!['interrupted', 'canceled', 'not-allowed'].includes(event.error)) this.onError?.('Voice unavailable. Local beeps are still enabled.'); };
     window.speechSynthesis.speak(utterance);
   }
 
@@ -530,7 +561,9 @@ export class WorkoutAudio {
       }
       return;
     }
-    const wasPaused = this.token.includes(':paused:');
+    // Kept apart from the token, which an interruption of the output blanks: Resume is still said after one.
+    const wasPaused = this.pausedIn === projection.sessionId;
+    this.pausedIn = projection.status === 'paused' ? projection.sessionId : '';
     const previous = this.lastEnded;
     this.lastEnded = { occurrenceId: projection.occurrenceId.replace(/\/turn:\d+$/, ''), manual: projection.timing === 'manual' && !projection.tasks, status: projection.status };
     this.cancel(['running', 'preparing'].includes(projection.status));
@@ -548,7 +581,9 @@ export class WorkoutAudio {
       } else this.cue('ended', 'Workout ended.');
       return;
     }
-    if (projection.status === 'paused') { this.cue('paused', 'Paused.'); return; }
+    // Said once, when the user pauses a moving session: not again for a nudge or a step while paused, not for the pause
+    // of a hidden page nobody hears, and not for a restored session, where no tap has allowed the device voice yet.
+    if (projection.status === 'paused') { if (!wasPaused && projection.pauseReason === 'user') this.cue('paused', 'Paused.'); return; }
     if (!['running', 'preparing'].includes(projection.status)) return;
     if (wasPaused) this.cue('resume', 'Resume.');
     // A handoff: the Switch cue names the incoming athlete.
