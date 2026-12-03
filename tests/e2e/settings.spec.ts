@@ -221,7 +221,7 @@ test.describe('workout view settings', () => {
 
   test('ring width, pulse intensity and colour marks reach the player', async ({ page }) => {
     await settingsAt(page, '/#/settings/player');
-    await page.getByRole('slider', { name: /Timer ring width/ }).fill('10');
+    await page.getByRole('slider', { name: /Timer ring width/ }).fill('20');
     await page.getByRole('slider', { name: /Skip buttons/ }).fill('15');
     await page.getByRole('checkbox', { name: 'Percentage beside the clock' }).check();
     await page.getByRole('slider', { name: /Pulse intensity/ }).fill('60');
@@ -249,8 +249,8 @@ test.describe('workout view settings', () => {
     await expect(preview).toHaveAttribute('data-phase', 'complete', { timeout: 10_000 });
     await view.getByRole('radio', { name: 'Focus' }).check();
     await page.goto('/#/wod/fran/play'); await ready(page);
-    await expect(page.locator('svg[data-perimeter] path').first()).toHaveCSS('stroke-width', '10px');
-    await expect(page.locator('[data-wash]').locator('.overallTrack, [class*=overallTrack]').first()).toHaveCSS('height', '10px'); // As thick as the ring.
+    await expect(page.locator('svg[data-perimeter] path').first()).toHaveCSS('stroke-width', '20px');
+    await expect(page.locator('[data-wash]').locator('.overallTrack, [class*=overallTrack]').first()).toHaveCSS('height', '12px'); // As thick as the ring, up to 12 px.
     await expect(page.getByRole('button', { name: 'Back 15 seconds' })).toBeVisible();
     await expect(page.getByLabel('Progress beside the clock')).toHaveText(/^\d+ %$/);
     const player = page.locator('[data-wash]');

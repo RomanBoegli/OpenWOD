@@ -110,3 +110,11 @@ describe('preferences', () => {
     expect(preferences.theme).toBe('dark');
   });
 });
+
+describe('the timer ring width', () => {
+  it('goes up to 24 px for a screen across the room, and a stored value beyond is brought into range', () => {
+    expect(normalisePreferences({ perimeterWidth: 24 }).perimeterWidth).toBe(24);
+    expect(normalisePreferences({ perimeterWidth: 40 }).perimeterWidth).toBe(24);
+    expect(normalisePreferences({ perimeterWidth: 1 }).perimeterWidth).toBe(3);
+  });
+});

@@ -107,7 +107,7 @@ export function normalisePreferences(value: unknown): Preferences {
       cuePack: text(stored.cuePack, '', 40),
       loadsFor: { A: oneOf(stored.loadsFor?.A, ['men', 'women'], 'men'), B: oneOf(stored.loadsFor?.B, ['men', 'women'], 'men') },
       loadUnit: oneOf(stored.loadUnit, ['kg', 'lb'], 'kg'),
-      perimeterWidth: Math.round(clamp(stored.perimeterWidth, 3, 12, defaultPreferences.perimeterWidth)),
+      perimeterWidth: Math.round(clamp(stored.perimeterWidth, 3, 24, defaultPreferences.perimeterWidth)),
       washGain: Math.round(clamp(stored.washGain, 10, 60, defaultPreferences.washGain)),
       amberMs: Math.round(clamp(stored.amberMs, 5000, 30_000, defaultPreferences.amberMs)),
       redMs: Math.min(Math.round(clamp(stored.redMs, 1000, 10_000, defaultPreferences.redMs)), Math.round(clamp(stored.amberMs, 5000, 30_000, defaultPreferences.amberMs))),

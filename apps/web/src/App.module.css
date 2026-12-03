@@ -68,7 +68,8 @@
 .overall { display: grid; gap: 6px; margin-top: 12px; }
 /* As thick as the timer ring, so the two progress lines read as one system. */
 /* One segment per block, as long as its share of the session, so the bar shows the blocks without a label. */
-.overallTrack { display: flex; gap: max(3px, calc(var(--perimeter-width, 6px) / 2)); height: var(--perimeter-width, 6px); }
+/* As thick as the ring up to 12 px: a thicker ring is for reading across the room, the bar stays a bar. */
+.overallTrack { display: flex; gap: max(3px, calc(min(var(--perimeter-width, 6px), 12px) / 2)); height: min(var(--perimeter-width, 6px), 12px); }
 .overallSegment { flex: 1 1 0; min-width: 3px; border-radius: 999px; background: var(--accent-track); overflow: hidden; }
 .overallFill { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--phase-color); transition: width 300ms linear, background-color var(--t-slow) var(--ease); }
 .overallText { font-size: 10px; letter-spacing: 1.6px; text-transform: uppercase; color: var(--ink-3); font-variant-numeric: tabular-nums; text-align: right; }
