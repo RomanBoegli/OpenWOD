@@ -3,9 +3,10 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+# Read-only by default: only the jobs that push to the registry (image, manifest) get write access to packages, so the
+# jobs that run npm, Playwright and pip-installed Piper hold a token that cannot overwrite an image or `latest`.
 permissions:
   contents: read
-  packages: write
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -43,6 +44,9 @@ jobs:
     # The skipped Check of an already-checked commit counts as passed; anything else stops the release.
     if: always() && needs.validate.result == 'success' && (needs.check.result == 'success' || needs.check.result == 'skipped')
     timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -86,8 +90,14 @@ jobs:
           load: true
           platforms: ${{ matrix.platform }}
           tags: ${{ env.IMAGE }}:candidate-${{ github.sha }}-${{ matrix.architecture }}
-          cache-from: type=gha,scope=${{ matrix.architecture }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.architecture }}
+          # The layer cache lives in the registry beside the image, one per architecture. The Actions cache is scoped to
+          # the ref, so a tag never saw the previous tag's layers and every release rendered all voices again on both
+          # runners; a registry cache is shared by every run, tags included. The Actions cache is still read, for the
+          # first run after this change.
+          cache-from: |
+            type=registry,ref=${{ env.IMAGE }}:buildcache-${{ matrix.architecture }}
+            type=gha,scope=${{ matrix.architecture }}
+          cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache-${{ matrix.architecture }},mode=max,image-manifest=true,oci-mediatypes=true
           build-args: |
             VERSION=${{ github.ref_name }}
             REVISION=${{ github.sha }}
@@ -109,6 +119,31 @@ jobs:
         env:
           OPENWOD_PRODUCTION_URL: http://127.0.0.1:8080
         run: npm run test:production
+      # Household stacks serve HTTPS from the container with the certificate in stack variables (the PEM text, newlines
+      # written as \n): the candidate must start that way, answer over HTTPS, and pass the image's own health check.
+      - name: Check HTTPS and the health check
+        env:
+          CANDIDATE: ${{ env.IMAGE }}:candidate-${{ github.sha }}-${{ matrix.architecture }}
+        run: |
+          trap 'docker rm --force openwod-https > /dev/null 2>&1 || true' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" -days 2 -subj /CN=localhost 2> /dev/null
+          key="$(awk 'NF { printf "%s\\n", $0 }' "$RUNNER_TEMP/key.pem")"
+          cert="$(awk 'NF { printf "%s\\n", $0 }' "$RUNNER_TEMP/cert.pem")"
+          docker run --detach --name openwod-https -p 127.0.0.1:8443:8080 -e HTTPS_KEY="$key" -e HTTPS_CERT="$cert" "$CANDIDATE"
+          for ((attempt = 1; attempt <= 30; attempt++)); do
+            if curl --fail --silent --insecure --max-time 2 https://127.0.0.1:8443/api/v1/health/ready > /dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --show-error --insecure --max-time 5 https://127.0.0.1:8443/api/v1/health/ready
+          # Docker runs the HEALTHCHECK every 30 seconds: wait for its verdict.
+          status=starting
+          for ((attempt = 1; attempt <= 45; attempt++)); do
+            status="$(docker inspect --format '{{.State.Health.Status}}' openwod-https)"
+            if [ "$status" != starting ]; then break; fi
+            sleep 2
+          done
+          if [ "$status" != healthy ]; then echo "The image's health check reports: $status"; docker logs openwod-https; exit 1; fi
+          echo "HTTPS and the health check pass."
       - name: Push tested candidate image
         env:
           CANDIDATE: ${{ env.IMAGE }}:candidate-${{ github.sha }}-${{ matrix.architecture }}
@@ -130,6 +165,9 @@ jobs:
         run: docker rm --force openwod-smoke
   manifest:
     needs: [image, static]
+    permissions:
+      contents: read
+      packages: write
     # The skipped Check upstream would skip this job too without always(). The static site must have passed as well: the
     # manifest moves `latest`, and refuses an existing tag on a re-run, so it publishes only what the release will carry.
     if: always() && needs.image.result == 'success' && needs.static.result == 'success'

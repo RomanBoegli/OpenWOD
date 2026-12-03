@@ -112,7 +112,9 @@ def main() -> None:
     out_dir = Path(spec['outDir'])
     Path(spec['voicesDir']).mkdir(parents=True, exist_ok=True)
     cores = os.cpu_count() or 1
-    workers = max(1, min(len(spec['packs']), cores))
+    # Every pack at once, each on its share of the cores: with five packs on four cores, four workers left the fifth pack
+    # to run alone afterwards, on one core, for minutes after the others had finished.
+    workers = max(1, len(spec['packs']))
     # Spawned, not forked: every process loads the speech runtime afresh, the same on macOS and Linux.
     with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context('spawn')) as pool:
         rendered = sum(pool.map(render_pack, repeat(spec), spec['packs'], repeat(max(1, cores // workers))))

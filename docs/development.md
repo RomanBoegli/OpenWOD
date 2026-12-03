@@ -58,12 +58,13 @@ A change there is a change in behaviour and must be deliberate.
 An alias of other words ("Plank rows" for Renegade rows) is recorded as written under `names/text/<slug>.mp3`, and so is a name a bundled workout writes differently from its record.
 `npm run workouts:bundle` lists them in `packages/domain/src/generated/cue-phrases.json`, and the app plays a record's clip only for the record's own name (AUD-10).
 An abbreviation ("DB RDLs", "C2B", "Row (cal)") gets no clip of its own: the app says it in full, with its record's clip.
-The list of packs and cue texts lives in `scripts/generate-cues.ts`. `scripts/render-cues.py` does the synthesis with the Piper Python API so a voice model loads once per pack, and renders the packs side by side, one process each.
+The list of packs and cue texts lives in `scripts/generate-cues.ts`. `scripts/render-cues.py` does the synthesis with the Piper Python API so a voice model loads once per pack, and renders all packs side by side, one process each with its share of the cores.
 Every clip is trimmed and brought to the same level (-18 dBFS RMS, peaks under -1 dBFS) in two ffmpeg passes, because single-pass loudness normalisation cannot measure clips this short.
 Piper samples noise on every synthesis, so a clip can once in a while come out silent and is then synthesised again, up to three times, before the render fails naming that clip.
 A pack rendered by an older version of the scripts is rendered again, not resumed.
 The Docker build renders the same set (`CUES=1`, the default) in a stage that starts from the bare Node image with only the two cue scripts, the movement catalogue, the phrase list and a pinned `tsx`, so the layer stays cached across app edits, version bumps and dependency updates.
 A cached rebuild shows `CACHED` beside the render step.
+The release workflow keeps that build cache in the registry, as `buildcache-amd64` and `buildcache-arm64` beside the image, because the Actions cache is scoped to the ref and a tag never saw the previous tag's layers.
 The rendered files are not committed.
 Without them the app uses beeps and the device's best English voice.
 For the static site CI renders the same packs with the same two scripts on the runner (`PIPER_PYTHON=python3`, Piper from pip) and caches them under a key built from the two cue scripts, `packages/domain/src/movements.ts` and the phrase list.
