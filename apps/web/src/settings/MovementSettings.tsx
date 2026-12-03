@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { CATEGORY_LABELS, MOVEMENT_CATEGORIES, movementSlug, type Movement, type MovementCategory } from '../../../../packages/domain/src/catalogue';
+import { CATEGORY_LABELS, MOVEMENT_CATEGORIES, movementKey, movementSlug, type Movement, type MovementCategory } from '../../../../packages/domain/src/catalogue';
 import { collectPrescriptions, equipmentName } from '../../../../packages/domain/src/library';
-import { commitMerge, freeMovementId, mergeMovements, removeMovement, removeMovementAlias, restoreBundledMovements, seedIds, upsertMovement } from '../master-data';
+import { commitMerge, freeMovementId, mergeMovements, removeMovement, removeMovementAlias, restoreBundledMovements, seedIds, storedMovement, upsertMovement } from '../master-data';
 import { recordForName } from '../catalogue-link';
 import { movementRows } from './movement-rows';
 import { Badge, MasterList } from './MasterList';
@@ -19,12 +19,15 @@ type MovementForm = { id?: string; name: string; shortName: string; spokenName: 
 const emptyForm = (): MovementForm => ({ name: '', shortName: '', spokenName: '', aliases: '', family: '', category: '', equipment: [], notes: '' });
 const toForm = (record: Movement): MovementForm => ({ id: record.id, name: record.name, shortName: record.shortName ?? '', spokenName: record.spokenName ?? '', aliases: (record.aliases ?? []).join(', '), family: record.family ?? '', category: record.category ?? '', equipment: [...(record.equipment ?? [])], notes: record.notes ?? '' });
 const list = (text: string) => text.split(',').map(item => item.trim()).filter(Boolean);
+/** What the household's master data takes per record (MasterDataSchema): beyond it the whole document would be refused. */
+const ALIAS_LIMIT = 20, ALIAS_LENGTH = 160, EQUIPMENT_LIMIT = 10;
 
 export function MovementSettings({ masterData, onMasterDataChange, catalogue, entries }: SettingsProps) {
   const [query, setQuery] = useState('');
   const [selection, setSelection] = useState<string[]>([]);
   const [mergeTarget, setMergeTarget] = useState('');
   const [form, setForm] = useState<MovementForm>();
+  const [formError, setFormError] = useState('');
   const [removing, setRemoving] = useState<Movement>();
   const [restoring, setRestoring] = useState(false);
   const equipmentChoices = useMemo(() => equipmentRepertoire(catalogue, entries.map(entry => entry.summary)), [catalogue, entries]);
@@ -44,13 +47,19 @@ export function MovementSettings({ masterData, onMasterDataChange, catalogue, en
   const selectedRecords = selection.map(id => catalogue.get(id)).filter((record): record is Movement => Boolean(record));
   const customised = masterData.movements.length + masterData.hiddenMovements.length + Object.keys(masterData.movementAliases).length;
 
+  const aliases = form ? list(form.aliases) : [];
   const save = () => {
     if (!form || !form.name.trim()) return;
+    // A name another record already has would take over every workout that names it: that record is edited instead.
+    const taken = catalogue.byName(form.name);
+    if (taken && taken.id !== form.id) { setFormError(`“${taken.name}” already has that name${movementKey(taken.name) === movementKey(form.name) ? '' : ' as one of its spellings'}: edit it instead, or give this one another name.`); return; }
+    if (aliases.length > ALIAS_LIMIT || aliases.some(alias => alias.length > ALIAS_LENGTH)) { setFormError(`A movement keeps up to ${ALIAS_LIMIT} other names of up to ${ALIAS_LENGTH} characters each.`); return; }
+    if (form.equipment.length > EQUIPMENT_LIMIT) { setFormError(`A movement names up to ${EQUIPMENT_LIMIT} pieces of equipment.`); return; }
     const id = form.id ?? freeMovementId(movementSlug(form.name), catalogue);
     const record: Movement = { id, name: form.name.trim() };
     if (form.shortName.trim()) record.shortName = form.shortName.trim();
     if (form.spokenName.trim()) record.spokenName = form.spokenName.trim();
-    if (list(form.aliases).length) record.aliases = list(form.aliases);
+    if (aliases.length) record.aliases = aliases;
     if (form.family && form.family !== id) record.family = form.family;
     if (form.category) record.category = form.category;
     if (form.equipment.length) record.equipment = form.equipment;
@@ -58,8 +67,11 @@ export function MovementSettings({ masterData, onMasterDataChange, catalogue, en
     onMasterDataChange(data => upsertMovement(data, record));
     setForm(undefined);
   };
+  const edit = (next: MovementForm | undefined) => { setForm(next); setFormError(''); };
+  // The record kept is one of those ticked now: unticking the one chosen falls back to the first, as the list shows.
+  const keep = selection.includes(mergeTarget) ? mergeTarget : selection[0];
   const merge = () => {
-    const target = mergeTarget || selection[0];
+    const target = keep;
     if (!target || selection.length < 2) return;
     onMasterDataChange(data => mergeMovements(data, selection, target));
     setSelection([]); setMergeTarget('');
@@ -84,11 +96,11 @@ export function MovementSettings({ masterData, onMasterDataChange, catalogue, en
       <p className={styles.hint}>Variants sit under their family (Hang power cleans under Cleans). Tick two or more to merge them; every merged name keeps resolving to the one you keep.</p>
       <div className={styles.listTop}>
         <label className={`${styles.field} ${styles.search}`}>Find<input type="search" value={query} aria-label="Find movements" onChange={event => setQuery(event.target.value)} /></label>
-        <button type="button" className={shared.primaryButton} onClick={() => setForm(emptyForm())}><Icon name="plus" size={16} />New movement</button>
+        <button type="button" className={shared.primaryButton} onClick={() => edit(emptyForm())}><Icon name="plus" size={16} />New movement</button>
       </div>
       {selection.length >= 2 && <div className={styles.mergeBar} role="group" aria-label="Merge selected movements">
         <span>{selection.length} selected</span>
-        <label className={styles.field}>Keep<select value={mergeTarget || selection[0]} aria-label="Keep as" onChange={event => setMergeTarget(event.target.value)}>{selectedRecords.map(record => <option key={record.id} value={record.id}>{record.name}</option>)}</select></label>
+        <label className={styles.field}>Keep<select value={keep} aria-label="Keep as" onChange={event => setMergeTarget(event.target.value)}>{selectedRecords.map(record => <option key={record.id} value={record.id}>{record.name}</option>)}</select></label>
         <button type="button" className={shared.primaryButton} onClick={merge}><Icon name="check" />Merge {selection.length}</button>
         <button type="button" className={shared.quietButton} onClick={() => setSelection([])}>Clear</button>
       </div>}
@@ -103,7 +115,8 @@ export function MovementSettings({ masterData, onMasterDataChange, catalogue, en
           },
           select: { checked: selection.includes(record.id), label: `Select ${record.name}`, onChange: checked => setSelection(current => checked ? [...current, record.id] : current.filter(id => id !== record.id)) },
           actions: <>
-            <button type="button" className={shared.quietButton} onClick={() => setForm(toForm(record))} aria-label={`Edit ${record.name}`}><Icon name="edit" size={14} />Edit</button>
+            {/* The record as stored: the spellings merged into it are listed below with their Undo and are not its own. */}
+            <button type="button" className={shared.quietButton} onClick={() => edit(toForm(storedMovement(masterData, record.id) ?? record))} aria-label={`Edit ${record.name}`}><Icon name="edit" size={14} />Edit</button>
             <button type="button" className={shared.quietButton} onClick={() => setRemoving(record)} aria-label={`Remove ${record.name}`}><Icon name="trash" size={14} /></button>
           </>,
         }))} />
@@ -111,19 +124,21 @@ export function MovementSettings({ masterData, onMasterDataChange, catalogue, en
       {customised > 0 && <div><button type="button" className={shared.quietButton} onClick={() => setRestoring(true)}>Restore the bundled movements</button></div>}
     </section>
 
-    <FormDialog open={Boolean(form)} wide title={form?.id ? `Edit ${catalogue.get(form.id)?.name ?? 'movement'}` : 'New movement'} submitLabel={form?.id ? 'Save movement' : 'Add movement'} disabled={!form?.name.trim()} onSubmit={save} onClose={() => setForm(undefined)}>
+    <FormDialog open={Boolean(form)} wide title={form?.id ? `Edit ${catalogue.get(form.id)?.name ?? 'movement'}` : 'New movement'} submitLabel={form?.id ? 'Save movement' : 'Add movement'} disabled={!form?.name.trim()} onSubmit={save} onClose={() => edit(undefined)}>
       {form && <div className={styles.formGrid}>
-        <label className={styles.field}>Name<input value={form.name} maxLength={160} onChange={event => setForm({ ...form, name: event.target.value })} /></label>
-        <label className={styles.field}>Family<select value={form.family} onChange={event => setForm({ ...form, family: event.target.value })}><option value="">None (stands alone)</option>{heads.filter(head => head.id !== form.id).map(head => <option key={head.id} value={head.id}>{head.name}</option>)}</select></label>
+        <label className={styles.field}>Name<input value={form.name} maxLength={160} onChange={event => { setForm({ ...form, name: event.target.value }); setFormError(''); }} /></label>
+        {/* Families are one level deep: a record with variants of its own heads its family and joins no other. */}
+        <label className={styles.field}>Family<select value={form.family} disabled={Boolean(form.id && catalogue.variants(form.id).length)} title={form.id && catalogue.variants(form.id).length ? 'Its own variants sit under it, so it heads its family' : undefined} onChange={event => setForm({ ...form, family: event.target.value })}><option value="">None (stands alone)</option>{heads.filter(head => head.id !== form.id).map(head => <option key={head.id} value={head.id}>{head.name}</option>)}</select></label>
         <label className={styles.field}>Short name<input value={form.shortName} maxLength={60} onChange={event => setForm({ ...form, shortName: event.target.value })} /></label>
         <label className={styles.field}>Spoken name<input value={form.spokenName} maxLength={160} onChange={event => setForm({ ...form, spokenName: event.target.value })} /></label>
         <label className={styles.field}>Also known as<input value={form.aliases} maxLength={500} onChange={event => setForm({ ...form, aliases: event.target.value })} /></label>
         <label className={styles.field}>Category<select value={form.category} onChange={event => setForm({ ...form, category: event.target.value as MovementForm['category'] })}><option value="">Unset</option>{MOVEMENT_CATEGORIES.map(category => <option key={category} value={category}>{CATEGORY_LABELS[category]}</option>)}</select></label>
         <div className={styles.field}><span>Equipment</span><TagPicker label="Equipment" value={form.equipment} options={equipmentChoices} onChange={equipment => setForm({ ...form, equipment: equipment.map(equipmentName) })} /></div>
         <label className={`${styles.field} ${styles.wide}`}>Notes<input value={form.notes} maxLength={500} onChange={event => setForm({ ...form, notes: event.target.value })} /></label>
+        {formError && <p className={`${styles.hint} ${styles.wide}`} role="alert">{formError}</p>}
       </div>}
     </FormDialog>
-    <ConfirmDialog open={Boolean(removing)} title={`Remove ${removing?.name ?? ''}?`} confirmLabel="Remove" cancelLabel="Keep it" onConfirm={() => { if (removing) onMasterDataChange(data => removeMovement(data, removing.id)); setRemoving(undefined); }} onClose={() => setRemoving(undefined)}>
+    <ConfirmDialog open={Boolean(removing)} title={`Remove ${removing?.name ?? ''}?`} confirmLabel="Remove" cancelLabel="Keep it" onConfirm={() => { if (removing) { onMasterDataChange(data => removeMovement(data, removing.id)); setSelection(current => current.filter(id => id !== removing.id)); } setRemoving(undefined); }} onClose={() => setRemoving(undefined)}>
       <p>{removing && consequences(removing)}</p>
     </ConfirmDialog>
     <ConfirmDialog open={restoring} title="Restore the bundled movements?" confirmLabel="Restore" cancelLabel="Keep my changes" onConfirm={() => { onMasterDataChange(restoreBundledMovements); setRestoring(false); }} onClose={() => setRestoring(false)}>

@@ -47,6 +47,17 @@ export function TagPicker({ label, value, options, onChange }: TagPickerProps) {
     // A comma straight after the query takes the highlighted choice; anything else its own best choice.
     commit(names.length === 1 && key(names[0]) === key(query) ? [query.trim() || open ? choices[current] : undefined] : names.filter(name => name.trim()).map(name => choicesFor(name)[0]), rest);
   };
+  /**
+   * Leaving the field keeps what was typed, as written: a name standing in the field when the form is saved is meant
+   * (taps on the suggestions and chips keep the focus, so they never come through here).
+   */
+  const leave = () => {
+    setOpen(false);
+    const text = query.trim();
+    if (!text) return;
+    const known = options.find(option => key(option) === key(text));
+    commit([{ kind: known ? 'pick' : 'new', text: known ?? text }]);
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); setActive(index => Math.min(index + 1, choices.length - 1)); }
     else if (event.key === 'ArrowUp') { event.preventDefault(); setActive(index => Math.max(index - 1, 0)); }
@@ -59,7 +70,7 @@ export function TagPicker({ label, value, options, onChange }: TagPickerProps) {
     <div ref={field} className={styles.field} onClick={event => { if (event.target === event.currentTarget) event.currentTarget.querySelector('input')?.focus(); }}>
       {value.map(item => <span key={item} className={styles.tag}>{item}<button type="button" aria-label={`Remove ${item}`} {...keepFocus} onClick={() => onChange(value.filter(known => known !== item))}><Icon name="close" size={12} /></button></span>)}
       <input role="combobox" aria-label={label} aria-expanded={open && choices.length > 0} aria-controls={listId} aria-autocomplete="list" aria-activedescendant={open && choices.length ? `${listId}-${current}` : undefined} autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck={false} value={query} maxLength={80}
-        onChange={event => onText(event.target.value)} onBlur={() => setOpen(false)} onKeyDown={onKeyDown} />
+        onChange={event => onText(event.target.value)} onBlur={leave} onKeyDown={onKeyDown} />
     </div>
     {showing && anchor && <ul id={listId} role="listbox" className={styles.list} style={anchor} aria-label={`${label} suggestions`} {...keepFocus}>
       {choices.map((choice, index) => <li key={`${choice.kind}:${choice.text}`} id={`${listId}-${index}`} role="option" aria-selected={index === current} data-active={index === current} data-kind={choice.kind} onClick={() => commit([choice])} onPointerEnter={() => setActive(index)}>

@@ -45,7 +45,7 @@ export function GeneralSettings({ preferences, onPreferencesChange, entries, hou
       <h2 id="athletes-title">Athletes</h2>
       <p className={styles.hint}>A stays on the left, B on the right. In a pair workout each lane shows its athlete’s load; solo workouts show the men’s amount with the women’s in brackets.</p>
       {(['A', 'B'] as const).map(role => <div key={role} className={styles.athleteRow}>
-        <label className={styles.field}>Athlete {role}<input maxLength={30} value={preferences.names[role]} onChange={event => update({ names: { ...preferences.names, [role]: event.target.value } })} /></label>
+        <label className={styles.field}>Athlete {role}<input maxLength={30} value={preferences.names[role]} onChange={event => update({ names: { ...preferences.names, [role]: event.target.value } })} onBlur={event => { if (!event.target.value.trim()) update({ names: { ...preferences.names, [role]: `Athlete ${role}` } }); }} /></label>
         <div className={styles.field}><span id={`loads-${role}-label`}>Loads shown for</span><div className={shared.segmented} data-two role="radiogroup" aria-labelledby={`loads-${role}-label`}>{(['men', 'women'] as const).map(sex => <label key={sex} data-checked={preferences.loadsFor[role] === sex}><input type="radio" name={`loads-${role}`} value={sex} checked={preferences.loadsFor[role] === sex} onChange={() => update({ loadsFor: { ...preferences.loadsFor, [role]: sex } })} />{sex === 'men' ? 'Men' : 'Women'}</label>)}</div></div>
       </div>)}
       <p className={styles.hint}>Switching tabs pauses a running workout. Keep the window visible while training.</p>

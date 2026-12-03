@@ -56,6 +56,7 @@ export interface Preferences {
 export const defaultPreferences: Preferences = { theme: 'auto', names: { A: 'Athlete A', B: 'Athlete B' }, soundMode: 'voice', cueSource: 'clips', volume: .7, beepVolume: .7, beepTone: 'classic', view: 'focus', wash: true, cuePack: '', loadsFor: { A: 'men', B: 'men' }, loadUnit: 'kg', perimeterWidth: 6, washGain: 30, amberMs: 10_000, redMs: 3000, markColors: { first: { dark: '', light: '' }, second: { dark: '', light: '' } }, pauseColor: { dark: '', light: '' }, accent: { dark: '', light: '' }, restColor: { dark: '', light: '' }, background: DEFAULT_BACKGROUND, progress: { bar: true, barPercent: true, clockPercent: false, donut: true }, nudgeSeconds: 10, myEquipment: [], onlyMyEquipment: false, funButtons: true, difficulty: DEFAULT_CALIBRATION };
 
 const KEY = 'openwod.preferences.v1';
+export const PREFERENCES_KEY = KEY;
 /** The theme is also stored on its own so index.html can apply it before the first paint. */
 const THEME_KEY = 'openwod.theme';
 

@@ -126,16 +126,26 @@ export function effectiveCatalogue(data: MasterData): Catalogue {
   const hidden = new Set(data.hiddenMovements);
   const records: Movement[] = [];
   for (const seed of seedMovements) if (!hidden.has(seed.id)) records.push(overrides.get(seed.id) ?? seed);
-  for (const own of data.movements) if (!seedIds.has(own.id)) records.push(own);
+  // A record of yours merged into another is hidden, not deleted, so undoing the merge brings it back whole.
+  for (const own of data.movements) if (!seedIds.has(own.id) && !hidden.has(own.id)) records.push(own);
   const extra = new Map<string, string[]>();
   for (const [spelling, id] of Object.entries(data.movementAliases)) extra.set(id, [...(extra.get(id) ?? []), spelling]);
   return new Catalogue(records.map(record => extra.has(record.id) ? { ...record, aliases: [...(record.aliases ?? []), ...extra.get(record.id)!] } : record));
 }
 
+/**
+ * A record as stored: your override or own record, else the bundled one, without the spellings merges point at it
+ * (effectiveCatalogue adds those). Edits start from this, so a merge never becomes part of the record it was made into.
+ */
+export function storedMovement(data: MasterData, id: string): Movement | undefined {
+  return data.movements.find(record => record.id === id) ?? seedMovements.find(record => record.id === id);
+}
+
 export function freeMovementId(wanted: string, catalogue: Catalogue): string {
-  const base = wanted.replace(/[^a-z0-9-]/g, '').replace(/^-+|-+$/g, '') || 'movement';
+  const base = (wanted.replace(/[^a-z0-9-]/g, '').replace(/^-+|-+$/g, '') || 'movement').slice(0, 80).replace(/-+$/, '') || 'movement';
   if (!catalogue.get(base) && !seedIds.has(base)) return base;
-  for (let counter = 2; ; counter++) { const candidate = `${base}-${counter}`.slice(0, 80); if (!catalogue.get(candidate) && !seedIds.has(candidate)) return candidate; }
+  // The counter is kept whole: cut off at 80 characters, it would try the same id for ever.
+  for (let counter = 2; ; counter++) { const suffix = `-${counter}`; const candidate = `${base.slice(0, 80 - suffix.length)}${suffix}`; if (!catalogue.get(candidate) && !seedIds.has(candidate)) return candidate; }
 }
 
 /** Create or replace a record. Renaming keeps the old name as an alias so saved workouts still resolve. */
@@ -162,7 +172,7 @@ export function removeMovement(data: MasterData, id: string): MasterData {
     hiddenMovements: seedIds.has(id) ? [...new Set([...data.hiddenMovements, id])] : data.hiddenMovements,
     movementAliases: Object.fromEntries(Object.entries(data.movementAliases).filter(([, target]) => target !== id)),
   };
-  for (const variant of catalogue.variants(id)) { const { family: _parent, ...rest } = variant; next = upsertMovement(next, removed.family ? { ...rest, family: removed.family } : rest); }
+  for (const variant of catalogue.variants(id)) { const { family: _parent, ...rest } = storedMovement(data, variant.id) ?? variant; next = upsertMovement(next, removed.family ? { ...rest, family: removed.family } : rest); }
   return next;
 }
 
@@ -171,6 +181,8 @@ export function mergeMovements(data: MasterData, ids: string[], targetId: string
   const catalogue = effectiveCatalogue(data);
   const target = catalogue.get(targetId);
   if (!target) return data;
+  // Variants join the target's family: under the target, or beside it when the target is itself a variant (one level deep).
+  const head = target.family ?? targetId;
   let next = data;
   for (const id of ids) {
     if (id === targetId) continue;
@@ -180,8 +192,9 @@ export function mergeMovements(data: MasterData, ids: string[], targetId: string
     for (const spelling of [source.name, ...(source.aliases ?? [])]) if (movementKey(spelling) !== movementKey(target.name)) aliases[spelling] = targetId;
     for (const [spelling, pointed] of Object.entries(aliases)) if (pointed === id) aliases[spelling] = targetId;
     next = { ...next, movementAliases: aliases };
-    for (const variant of catalogue.variants(id)) next = upsertMovement(next, { ...variant, family: targetId });
-    next = { ...next, movements: next.movements.filter(item => item.id !== id), hiddenMovements: seedIds.has(id) ? [...new Set([...next.hiddenMovements, id])] : next.hiddenMovements };
+    for (const variant of catalogue.variants(id)) if (variant.id !== targetId) next = upsertMovement(next, { ...(storedMovement(next, variant.id) ?? variant), family: head });
+    // The merged record is hidden, bundled or yours: undoing the merge of its name brings it back as it was.
+    next = { ...next, hiddenMovements: [...new Set([...next.hiddenMovements, id])] };
   }
   return next;
 }
@@ -191,10 +204,22 @@ export function restoreBundledMovements(data: MasterData): MasterData {
   return { ...data, movements: data.movements.filter(record => !seedIds.has(record.id)), hiddenMovements: [], movementAliases: {}, committed: data.committed.filter(entry => !entry.startsWith('movement:')) };
 }
 
+/**
+ * Undoes one merged spelling. When it is the name of a record that was merged away, the record comes back, and the
+ * spellings it brought into the merge go with it: one Undo restores what one merge took.
+ */
 export function removeMovementAlias(data: MasterData, spelling: string): MasterData {
   const movementAliases = { ...data.movementAliases };
+  const target = movementAliases[spelling];
   delete movementAliases[spelling];
-  return { ...data, movementAliases, committed: data.committed.filter(entry => entry !== `movement:${spelling}`) };
+  let hiddenMovements = data.hiddenMovements;
+  const undone = [spelling];
+  const merged = hiddenMovements.map(id => storedMovement(data, id)).find(record => record && movementKey(record.name) === movementKey(spelling));
+  if (merged) {
+    hiddenMovements = hiddenMovements.filter(id => id !== merged.id);
+    for (const alias of merged.aliases ?? []) if (movementAliases[alias] === target) { delete movementAliases[alias]; undone.push(alias); }
+  }
+  return { ...data, movementAliases, hiddenMovements, committed: data.committed.filter(entry => !undone.some(item => entry === `movement:${item}`)) };
 }
 
 // ---- Collections ---------------------------------------------------------------------------------------------

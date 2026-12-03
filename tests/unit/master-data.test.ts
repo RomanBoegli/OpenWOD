@@ -49,3 +49,49 @@ describe('master data document', () => {
     expect(mergeMasterData(merged, incoming)).toEqual(merged);
   });
 });
+
+describe('merging movements and undoing it', async () => {
+  const { effectiveCatalogue, freeMovementId, mergeMovements, removeMovementAlias, storedMovement, upsertMovement } = await import('../../apps/web/src/master-data');
+  const { emptyMasterData: empty } = await import('../../packages/domain/src/master-data');
+
+  it('brings a merged bundled record back, with every spelling it brought, by undoing its name', () => {
+    const merged = mergeMovements(empty(), ['wall-ball', 'thruster'], 'thruster');
+    expect(effectiveCatalogue(merged).byName('Wall Balls')?.id).toBe('thruster');
+    const undone = removeMovementAlias(merged, 'Wall Balls');
+    expect(effectiveCatalogue(undone).byName('Wall Balls')?.id).toBe('wall-ball');
+    expect(effectiveCatalogue(undone).byName('WB')?.id).toBe('wall-ball');
+    expect(undone.movementAliases).toEqual({});
+    expect(undone.hiddenMovements).toEqual([]);
+  });
+
+  it('keeps a record of yours that was merged away, so undoing the merge brings it back whole', () => {
+    const own = upsertMovement(empty(), { id: 'sled-drag', name: 'Sled Drags', aliases: ['Heavy Drags'], equipment: ['Sled'], notes: 'Backwards' });
+    const merged = mergeMovements(own, ['sled-drag', 'thruster'], 'thruster');
+    expect(effectiveCatalogue(merged).get('sled-drag')).toBeUndefined();
+    const undone = removeMovementAlias(merged, 'Sled Drags');
+    expect(effectiveCatalogue(undone).get('sled-drag')).toMatchObject({ name: 'Sled Drags', equipment: ['Sled'], notes: 'Backwards' });
+    expect(effectiveCatalogue(undone).byName('Heavy Drags')?.id).toBe('sled-drag');
+  });
+
+  it('edits a merge target from its stored record, so the merged spellings never become its own', () => {
+    const merged = mergeMovements(empty(), ['wall-ball', 'thruster'], 'thruster');
+    expect(effectiveCatalogue(merged).get('thruster')?.aliases).toContain('Wall Balls');
+    expect(storedMovement(merged, 'thruster')?.aliases).toEqual(['Barbell Thrusters']);
+  });
+
+  it('keeps families one level deep when merging into a variant', () => {
+    // Snatches merged into Hang Power Cleans, a variant of Cleans: the snatch variants join Cleans, beside it.
+    const merged = mergeMovements(empty(), ['snatch', 'hang-power-clean'], 'hang-power-clean');
+    const catalogue = effectiveCatalogue(merged);
+    expect(catalogue.get('power-snatch')?.family).toBe('clean');
+    for (const variant of catalogue.records.filter(record => record.family)) expect(catalogue.get(variant.family!)?.family, variant.id).toBeUndefined();
+  });
+
+  it('finds a free id for a long name whose first 80 characters are taken, and stops', () => {
+    const long = 'alternating-single-arm-dumbbell-hang-power-clean-to-push-press-with-pause-at-the-rack-position';
+    const data = upsertMovement(empty(), { id: long.slice(0, 80), name: 'Long One' });
+    const id = freeMovementId(long, effectiveCatalogue(data));
+    expect(id).toHaveLength(80);
+    expect(id.endsWith('-2')).toBe(true);
+  });
+});

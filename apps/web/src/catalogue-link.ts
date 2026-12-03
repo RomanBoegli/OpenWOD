@@ -1,6 +1,6 @@
 import { mapSlots, slotsOf, type BuilderDraft } from '../../../packages/domain/src/builder';
 import type { Catalogue, Movement } from '../../../packages/domain/src/catalogue';
-import { inferEquipment } from '../../../packages/domain/src/library';
+import { equipmentName, inferEquipment } from '../../../packages/domain/src/library';
 import type { Prescription, Workout, WorkoutNode } from '../../../packages/domain/src/schema';
 import { freeMovementId } from './master-data';
 import { movementSlug } from '../../../packages/domain/src/catalogue';
@@ -42,7 +42,8 @@ export function unmatchedMovements(draft: BuilderDraft, catalogue: Catalogue): s
 
 /** A new record for a name the catalogue does not know, with equipment guessed from the name as a starting point. */
 export function recordForName(name: string, catalogue: Catalogue, declaredEquipment: string[] = []): Movement {
-  const clean = name.trim();
+  // Names of movements are shown in Title Case wherever they appear, whatever case they were typed in.
+  const clean = equipmentName(name.trim());
   const equipment = inferEquipment([clean], declaredEquipment);
   return { id: freeMovementId(movementSlug(clean), catalogue), name: clean, ...(equipment.length ? { equipment } : {}) };
 }

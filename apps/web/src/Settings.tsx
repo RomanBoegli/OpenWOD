@@ -28,7 +28,7 @@ export function Settings(props: SettingsProps) {
   const nav = useRef<HTMLElement>(null);
   useEffect(() => { const current = nav.current?.querySelector<HTMLElement>('[aria-current=page]'); if (current && nav.current && nav.current.scrollWidth > nav.current.clientWidth) nav.current.scrollLeft = current.offsetLeft - nav.current.offsetLeft - 8; }, [section]);
   return <div className={styles.settings}>
-    <div className={shared.workoutHeading}><div><div className={shared.eyebrow}><a href="#/">YOUR LIBRARY</a> <span>/</span> SETTINGS</div><h1>Make it yours</h1><p className={shared.description}>{section === 'logbook' ? '' : 'Saved on this device. '}{SECTION_LABELS[section].blurb}</p></div></div>
+    <div className={shared.workoutHeading}><div><div className={shared.eyebrow}><a href="#/">YOUR LIBRARY</a> <span>/</span> SETTINGS</div><h1>Make it yours</h1><p className={shared.description}>{section === 'logbook' ? '' : props.household.mode === 'server' ? 'Shared by every device of the household. ' : 'Saved in this browser. '}{SECTION_LABELS[section].blurb}</p></div></div>
     <div className={styles.layout}>
       <nav ref={nav} className={styles.nav} aria-label="Settings sections">
         {SETTINGS_SECTIONS.map(item => <a key={item} href={settingsHref(item)} aria-current={item === section ? 'page' : undefined}>{SECTION_LABELS[item].title}</a>)}

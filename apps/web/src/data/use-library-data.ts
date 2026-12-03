@@ -271,8 +271,13 @@ export function useLibraryData(): LibraryData {
     const expected = masterRef.current.revision;
     masterRef.current = { document: next, revision: expected };
     setMasterData(next);
-    void pushMaster(next, expected).catch(error => setNotice(error instanceof Error ? error.message : String(error)));
-  }, [pushMaster]);
+    // A document the household refuses would be refused again with every later change built on it, and this device
+    // would show changes that are stored nowhere: it goes back to the household's copy, and says why.
+    void pushMaster(next, expected).catch(error => {
+      setNotice(`That change was not saved: ${error instanceof Error ? error.message : String(error)}`);
+      void fetchAll().catch(() => undefined);
+    });
+  }, [pushMaster, fetchAll]);
 
   // One transaction ends the session on this device: checkpoint and progress out, the record into the outbox (DAT-02).
   const recordSession = useCallback(async (record: SessionRecord) => {
@@ -362,9 +367,10 @@ export function useLibraryData(): LibraryData {
   const restore = useCallback(async (document: unknown) => {
     const report = await backend.restore(document);
     try { await clearOutbox(); } catch { /* no storage: nothing was queued */ }
-    await fetchAll();
+    // The restore is done whatever the reload does next: a failed read must not tell the user that nothing changed.
+    try { await fetchAll(); } catch { void refresh(); }
     return report;
-  }, [fetchAll]);
+  }, [fetchAll, refresh]);
 
   const sessions = useMemo<SessionView[]>(() => {
     if (STATIC) return serverSessions;

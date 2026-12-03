@@ -28,7 +28,8 @@ describe('movement catalogue on a device', () => {
     expect(thrusters.type === 'task' && thrusters.assignments.A).toMatchObject({ movement: 'thruster', name: 'Thrusters' });
     const draft = workoutToBuilder({ ...fran, sections: fran.sections.map(section => ({ ...section, body: { ...section.body, ...(section.body.type === 'sequence' ? { children: section.body.children.map((child, index) => index === 0 && child.type === 'task' ? { ...child, assignments: { A: { ...child.assignments.A, name: 'Pogo hops' } } } : child) } : {}) } })) })!;
     expect(unmatchedMovements(draft, catalogue)).toEqual(['Pogo hops']);
-    expect(recordForName('Pogo hops', catalogue)).toEqual({ id: 'pogo-hop', name: 'Pogo hops' });
+    // The record takes Title Case, as every movement name does.
+    expect(recordForName('Pogo hops', catalogue)).toEqual({ id: 'pogo-hop', name: 'Pogo Hops' });
     expect(recordForName('Kettlebell pogo hops', catalogue)).toMatchObject({ id: 'kettlebell-pogo-hop', equipment: ['Kettlebell'] });
     expect(recordForName('Band pogo hops', catalogue)).toMatchObject({ id: 'band-pogo-hop', equipment: ['Resistance Band'] });
     // A name the catalogue knows by now never gets a bundled id: the household's record stands beside the bundled one.

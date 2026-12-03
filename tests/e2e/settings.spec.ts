@@ -117,7 +117,8 @@ test.describe('movements and search', () => {
     const list = page.getByRole('list', { name: 'Movements' });
     await page.getByRole('searchbox', { name: 'Find movements' }).fill('pogo');
     await expect(list.getByRole('listitem')).toHaveCount(1);
-    await expect(list).toContainText('Pogo hops');
+    // The record takes Title Case, as every movement name does; the workout keeps the name as it was typed.
+    await expect(list).toContainText('Pogo Hops');
   });
 
   test('an imported file with an unknown movement opens highlighted, and housekeeping merges it later', async ({ page }) => {
@@ -139,7 +140,7 @@ test.describe('movements and search', () => {
     await page.getByRole('checkbox', { name: 'Select Box Jumps', exact: true }).check();
     await page.getByRole('combobox', { name: 'Keep as' }).selectOption({ label: 'Box Jumps' });
     await page.getByRole('button', { name: 'Merge 2' }).click();
-    await expect(page.getByRole('list', { name: 'Merged movement names' })).toContainText('Pogo hops → Box Jumps');
+    await expect(page.getByRole('list', { name: 'Merged movement names' })).toContainText('Pogo Hops → Box Jumps');
     await page.getByRole('searchbox', { name: 'Find movements' }).fill('pogo');
     await expect(page.getByRole('checkbox', { name: 'Select Pogo hops' })).toHaveCount(0);
     await page.getByRole('searchbox', { name: 'Find movements' }).fill('hang power');
