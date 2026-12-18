@@ -701,7 +701,7 @@ test.describe('formats', () => {
     });
   }
 
-  test('UI-24: a card names each block as it starts, and a finished block waits for Ready under its own card', async ({ page }) => {
+  test('UI-24: a card names each block as it starts and says a finished block is done, never wider than a card, and fades by itself both times', async ({ page }) => {
     await page.goto('/#/wod/full-body-partner/play'); await ready(page);
     await page.getByRole('button', { name: 'Start workout', exact: true }).click();
     await advance(page, 10_000);
@@ -712,6 +712,9 @@ test.describe('formats', () => {
     await advance(page, 5 * 60_000 + 1000);
     await expect(page.getByRole('button', { name: 'Start next block' })).toBeVisible();
     await expect(card).toContainText('BLOCK 1 DONE');
+    expect((await card.boundingBox())!.width).toBeLessThanOrEqual(520);
+    await expect(card).toBeHidden({ timeout: 8000 }); // It fades by itself too; the block still waits for Ready.
+    await expect(page.locator('[data-wash]')).toHaveAttribute('data-boundary', 'end');
     await page.getByRole('button', { name: 'Start next block' }).click();
     await expect(card).toContainText('BLOCK 2 OF 6');
     await expect(card).toContainText('2 rounds');

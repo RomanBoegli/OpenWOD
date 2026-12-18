@@ -294,6 +294,8 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
   /** The block whose start card shows (UI-24), and the last block one was shown for. */
   const [intro, setIntro] = useState<number>();
   const introShown = useRef<number>(undefined);
+  /** The card of the block just finished has had its time (UI-24). */
+  const [outroGone, setOutroGone] = useState(false);
   const { engine, plan, projection, send, subscribeClock, soundError, wakeStatus, restart, checkpointStatus, startedAt, detach, pristine, elsewhere } = useWorkout(workout, audio, { recovery });
   /** Who controls the session instead of this player: another tab (ENG-14), another device, or nobody because it was finished there (ENG-15). */
   const [takenOver, setTakenOver] = useState<{ by: 'tab' } | { by: 'device'; label: string } | { by: 'finished' }>();
@@ -441,6 +443,12 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
     const hide = setTimeout(() => setIntro(undefined), 1800);
     return () => clearTimeout(hide);
   }, [intro]);
+  // The card of a finished block leaves by itself as well; the frame's accent and the line above the clock wait for Ready.
+  useEffect(() => {
+    if (status !== 'awaitingReady') return;
+    const hide = setTimeout(() => setOutroGone(true), 4000);
+    return () => { clearTimeout(hide); setOutroGone(false); };
+  }, [status, current.sectionIndex]);
 
   // Start was pressed on the card or the workout's page (start.ts): the session begins with that tap, not with a second Start here.
   // An interrupted session never starts by itself; it asks first (ENG-12).
@@ -642,7 +650,7 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
     <div className={styles.player} ref={player} data-timer={timerOnly || undefined} data-boundary={status === 'awaitingReady' ? 'end' : intro !== undefined && intro === current.sectionIndex ? 'start' : undefined} data-phase={playerPhase} data-scope={clockScope} data-bar={shown.bar} data-bar-percent={shown.barPercent} data-clock-percent={shown.clockPercent} data-donut={shown.donut} data-warning="normal" data-wash={preferences.wash} style={{ '--perimeter-width': `${perimeterWidth}px`, '--wash-gain': String(washGain / 100), '--wash-min': String(washGain / 600), ...(markColors.first[theme] ? { '--phase-amber': markColors.first[theme] } : {}), ...(markColors.second[theme] ? { '--phase-red': markColors.second[theme] } : {}), ...(pauseColor[theme] ? { '--phase-paused': pauseColor[theme] } : {}) } as CSSProperties}>
       <Perimeter progress={border} width={perimeterWidth} />
       <div ref={exitLayer} className={own.exitLayer} aria-hidden="true" />
-      {status === 'awaitingReady' && current.sectionIndex > 0 ? (() => {
+      {status === 'awaitingReady' && current.sectionIndex > 0 ? outroGone ? null : (() => {
         const finished = plan.sections[current.sectionIndex - 1];
         const result = projection.results.find(item => item.sectionId === finished.id);
         return <div key={`end-${finished.id}`} className={own.blockCard} data-kind="end" data-testid="block-card"><Icon name="check" size={20} /><span>BLOCK {current.sectionIndex} DONE</span><strong>{finished.title}</strong>{result && <small>{resultText(result)}</small>}</div>;

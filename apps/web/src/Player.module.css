@@ -197,15 +197,17 @@ div.cameo { position: absolute; inset: 28% 0 0; z-index: 4; padding: 0; overflow
 div.cameo[data-on=false] { display: none; }
 /* A block, not a word on a line: a line would add the room under its baseline, and the frame would scroll by it. */
 .cameo video { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center bottom; }
-/* Block boundaries (UI-24): a card names the block as it starts and fades by itself; at the end it stays until Ready.
-   It floats over the top rows, so neither the clock nor the stations move. */
-div.blockCard { position: absolute; z-index: 3; top: calc(var(--pad-top) + var(--ring-extra) - 8px); left: calc(var(--pad-x) + var(--ring-extra)); right: calc(var(--pad-x) + var(--ring-extra) + 60px); display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 10px 16px; border-radius: 14px; background: var(--accent-fill); color: var(--accent-ink); box-shadow: 0 12px 36px var(--shadow); pointer-events: none; animation: blockCardIn var(--t-slow) var(--ease) both; }
+/* Block boundaries (UI-24): a card names the block as it starts and says it is done at its end, and fades by itself both
+   times (Player.tsx takes it away after the fade). It floats over the middle of the top rows, as wide as what it says and
+   never wider than a card, so neither the clock nor the stations move. */
+div.blockCard { position: absolute; z-index: 3; top: calc(var(--pad-top) + var(--ring-extra) - 8px); inset-inline: calc(var(--pad-x) + var(--ring-extra)); width: fit-content; max-width: 520px; margin-inline: auto; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 10px 16px; border-radius: 14px; background: var(--accent-fill); color: var(--accent-ink); box-shadow: 0 12px 36px var(--shadow); pointer-events: none; animation: blockCardIn var(--t-slow) var(--ease) both; }
 div.blockCard[data-kind=start] { animation: blockCardIn var(--t-slow) var(--ease) both, blockCardOut 400ms ease-in 1400ms forwards; }
+div.blockCard[data-kind=end] { animation: blockCardIn var(--t-slow) var(--ease) both, blockCardOut 400ms ease-in 3600ms forwards; }
 .blockCard > span { font-size: 10px; font-weight: 700; letter-spacing: 1.6px; }
 .blockCard > strong { font-size: 17px; font-weight: 650; letter-spacing: -.2px; }
-.blockCard > small { margin-left: auto; font-size: 12px; font-weight: 600; opacity: .85; }
+.blockCard > small { font-size: 12px; font-weight: 600; opacity: .85; }
 @keyframes blockCardIn { from { opacity: 0; transform: translateY(-10px) scale(.98); } }
 @keyframes blockCardOut { to { opacity: 0; transform: translateY(-6px); } }
-@media (max-width: 620px) { div.blockCard { padding: 8px 12px; } .blockCard > strong { font-size: 15px; } .blockCard > small { margin-left: 0; } }
+@media (max-width: 620px) { div.blockCard { padding: 8px 12px; } .blockCard > strong { font-size: 15px; } }
 /* The stations a new movement replaces slide out here (Player.tsx); the overlay never takes a click. */
 div.exitLayer { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
