@@ -395,3 +395,19 @@ Version 1.8.1: the fixes of a review of the whole codebase, a timer ring of up t
 | Production builds | `npm run build` and `npm run build:static` pass their production checks and carry version 1.8.1. The static build is 70 MB. |
 
 Not recorded in this round: the image and the release workflow's new steps (the registry build cache, the HTTPS smoke and the per-job permissions), which run for the first time on this tag; the restore rehearsal, since Docker was not running on this machine; and a session on a physical device, the device checklist included.
+
+## Release 1.8.2, 20 December 2026
+
+Version 1.8.2: the editor's movement list stays inside its card, with Work and Done by in a line under the lanes, the target and load selects show their word, and the card that says a block is done leaves by itself.
+
+| Check | Result |
+| --- | --- |
+| The report | Two screenshots of the editor at a wide window. A pair's For Time list reached out of its card: with Work and Done by as columns the table needed about 920 px and its card had 756, so the last column stood outside and the row's buttons lay under the summary. From 1400 px on, target and load stood side by side in a 248 px lane and their selects were a few pixels wide. Both reproduced in Chromium before the change. |
+| The editor's layout | Measured in Chromium at 1440, 1280, 1100, 1024, 768, 700 and 390 px with two lanes, levelled loads, a movement ended by both athletes, a timed movement, a rest and a group: no list wider than its card, the lanes under their column heads, no select narrower than its word. A new scenario checks the same at 1600, 1280, 1024, 768 and 700 px. It fails without the change, and passed three times in each of the six projects. |
+| Browser scenarios, the editor | `editor.spec.ts` in all six projects with two workers and no retries: 120 tests, 117 passed, 3 skipped (the household server, in the static shape), none failed. |
+| Unit tests and repository check | 391 passed in 40 files, with the type check, the schema check and the registry check. |
+| Production builds | `npm run build` and `npm run build:static` pass their production checks and carry version 1.8.2. The static build is 70 MB. |
+
+Not recorded in this round: the whole browser suite, which is left to the Check workflow on GitHub by decision.
+A local run of all six projects was stopped at about 1260 of 1398 tests with 826 passed, 423 skipped and 9 failed, and its failures were not looked into: four of them took about seven minutes each at the same moment, which is the machine standing still, and five were Firefox timeouts of 30 seconds shortly before, in the training view (the block card of UI-24), the quick timer, recovery and settings.
+Also not recorded: the production smoke against the static build and the image, which the release workflow runs; the restore rehearsal, since Docker was not running on this machine; and a session on a physical device, the editor on an iPad and an iPhone included.

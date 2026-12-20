@@ -1,6 +1,6 @@
 # Home Workout Player System Requirements and Implementation Plan
 
-Version 1.25 · 3 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
+Version 1.26 · 20 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
 
 Build a self-hosted responsive web application for collecting, composing, sharing, and performing home workouts, especially solo and partner CrossFit-style and HYROX-style sessions. Initial development and UX review take place in desktop Safari and Firefox, including a Safari window occupying approximately half a monitor. The same application adapts to iPad, iPhone, and other narrow viewports. A shared iPad placed approximately two metres away remains an intended workout display. The app combines a reusable workout library with an execution engine, a context-sensitive player, a perimeter timer, and spoken cues.
 
@@ -775,12 +775,12 @@ Tests below define release gates at their applicable milestones. Unit tests use 
 
 # 15 Where things stand
 
-Recorded 3 December 2026, plan version 1.25.
+Recorded 20 December 2026, plan version 1.26.
 All P0 requirements and the 41 acceptance scenarios are implemented with automated tests at their applicable layers, except login (NFR-09, deferred by decision).
 The detailed change history lives in the git log, the release notes under `docs/releases/` and `docs/validation.md`.
 
 **Releases.**
-Every release has its notes in `docs/releases/v<version>.md`, and the current one is 1.8.1.
+Every release has its notes in `docs/releases/v<version>.md`, and the current one is 1.8.2.
 Two tags carry no image: `v1.0.0` failed in validation before any image was built, so 1.1.0 is the first published one, and the workflow of `v1.5.0` stopped in the production smoke test, so 1.5.1 publishes its changes.
 
 **New in 1.7.0:**
@@ -825,6 +825,12 @@ A review of the whole codebase in eight areas (engine and compiler, household se
 - Server and formats: ids of up to 120 characters on every route, a session list that pages behind its last row, restore limits above what a household can gather, and packs read in any shape.
 - Release: the manifest waits for the static site, the build cache lives in the registry, the candidate image is smoke-tested over HTTPS, and a flaky browser test fails CI.
 
+**New in 1.8.2:**
+
+- The editor's movement list follows the width of its card, not of the window. Both lanes of a movement share one cell, and Work and Done by stand in a line under them instead of in columns of their own, which had made a pair's list wider than its card and put the row's buttons under the summary. A list too narrow for its lanes side by side stacks them: below 580 px for two lanes, below 480 px for one.
+- A movement's target and load stand side by side only where each has 190 px (a solo movement on a desktop or an upright iPad, UI-29), so a kind or unit select always shows its word.
+- The card that says a block is done leaves by itself after four seconds, like the card that names a block, and both are as wide as what they say (UI-24).
+
 **Schema and storage versions today.**
 
 - Workout model `schemaVersion` 2, workout file `formatVersion` 3 (`openwod.workout`), pack `formatVersion` 1, JSON export `formatVersion` 1.
@@ -842,7 +848,7 @@ A review of the whole codebase in eight areas (engine and compiler, household se
 - The physical-device checklist (`docs/device-checklist.md`), AT-18 and the real-device parts of AT-13.
 
 **Next.**
-The workout generator, planned for the release after 1.8.1: a rule-based, deterministic and offline Generate button on the New workout page that fills the editor from the household's own movement catalogue.
+The workout generator, planned for the release after 1.8.2: a rule-based, deterministic and offline Generate button on the New workout page that fills the editor from the household's own movement catalogue.
 Its requirement will be **BLD-13**, appended after BLD-12 when the code starts, and "workout generation by AI" in section 2.2 stays deferred.
 The design is in [docs/plans/workout-generator.md](docs/plans/workout-generator.md).
 A faster browser suite is planned and not started: quick runs in WebKit alone, runs by area and by changed files, more local workers, and four parallel jobs in the Check workflow.
