@@ -12,8 +12,6 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    outputs:
-      checked: ${{ steps.previous.outputs.checked }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,14 +22,6 @@ jobs:
           version="v$(node -p "require('./package.json').version")"
           if [ "$version" != "$GITHUB_REF_NAME" ]; then echo "Tag $GITHUB_REF_NAME does not match package.json version $version"; exit 1; fi
           test -f "docs/releases/$GITHUB_REF_NAME.md" || { echo "docs/releases/$GITHUB_REF_NAME.md is missing"; exit 1; }
-      # A commit that already passed the Check workflow is not tested again: the release chains onto that run.
-      - name: Look for a green Check of this commit
-        id: previous
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/check.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=1" --jq '.total_count')"
-          if [ "$runs" -gt 0 ]; then echo "Check already passed for $GITHUB_SHA"; echo "checked=true" >> "$GITHUB_OUTPUT"; else echo "No green Check for $GITHUB_SHA yet: running it here"; echo "checked=false" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
@@ -39,14 +29,21 @@ jobs:
       - run: npm ci
       # The static shape must build before anything is published; the static job below builds it again with the voices.
       - run: npm run build:static
+  # Every release runs the whole Check itself, the browser suite in every project: a push runs only the tests its changes
+  # reach, so a green Check of this commit from before says too little to publish on.
   check:
     needs: validate
-    if: needs.validate.outputs.checked != 'true'
+    permissions:
+      contents: read
+      # Check's planning job asks for it, and a called workflow gets no more than its caller holds.
+      actions: read
     uses: ./.github/workflows/check.yml
+    with:
+      scope: full
   image:
     needs: [validate, check]
-    # The skipped Check of an already-checked commit counts as passed; anything else stops the release.
-    if: always() && needs.validate.result == 'success' && (needs.check.result == 'success' || needs.check.result == 'skipped')
+    # Nothing is built for publishing unless the whole Check passed.
+    if: always() && needs.validate.result == 'success' && needs.check.result == 'success'
     timeout-minutes: 40
     permissions:
       contents: read
@@ -169,8 +166,8 @@ jobs:
     permissions:
       contents: read
       packages: write
-    # The skipped Check upstream would skip this job too without always(). The static site must have passed as well: the
-    # manifest moves `latest`, and refuses an existing tag on a re-run, so it publishes only what the release will carry.
+    # The static site must have passed as well: the manifest moves `latest`, and refuses an existing tag on a re-run, so
+    # it publishes only what the release will carry.
     if: always() && needs.image.result == 'success' && needs.static.result == 'success'
     runs-on: ubuntu-latest
     outputs:
@@ -217,8 +214,8 @@ jobs:
   # Runs for a manual dispatch too (build and smoke only); the release and pages jobs below publish for tags alone.
   static:
     needs: [validate, check]
-    # Same gate as the image jobs: a skipped Check of an already-checked commit counts as passed.
-    if: always() && needs.validate.result == 'success' && (needs.check.result == 'success' || needs.check.result == 'skipped')
+    # Same gate as the image jobs: the whole Check passed.
+    if: always() && needs.validate.result == 'success' && needs.check.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     outputs:
@@ -331,7 +328,7 @@ jobs:
           retention-days: 7
   release:
     needs: [static, manifest]
-    # always(): the skipped Check upstream would skip this job otherwise. Tags only: a dispatch never creates a release.
+    # Tags only: a dispatch never creates a release.
     if: always() && github.ref_type == 'tag' && needs.static.result == 'success' && needs.manifest.result == 'success'
     runs-on: ubuntu-latest
     permissions:

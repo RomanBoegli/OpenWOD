@@ -38,7 +38,7 @@ Nothing is built on the server.
 Without Portainer, the same file runs with plain Docker Compose, and any LLM assistant can guide you through it.
 
 1. Push the repository to GitHub and run the release workflow (a `v*` tag publishes that tag, a manual run publishes `sha-<commit>`).
-   It validates, runs the Check workflow unless this commit already passed it, and builds native amd64 and arm64 images with the recorded cue voices.
+   It validates, runs the whole Check workflow, and builds native amd64 and arm64 images with the recorded cue voices.
    On each native runner it starts the candidate container, waits for readiness, and runs `npm run test:production` against that container in Chromium, Firefox and WebKit.
    A real workout, all five voice packs, name clips and browser audio decoding must pass before the candidate image is pushed.
    The combined GHCR manifest is published only when both architectures pass.

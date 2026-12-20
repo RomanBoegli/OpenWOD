@@ -189,7 +189,7 @@ const frame = (page: Page) => page.locator('[data-performing=true] [data-wash]')
 /** The ring's path against its panel: 5 px a side at the default ring width, whatever the frame was before the turn. */
 const ring = (page: Page) => page.locator('[data-perimeter]').evaluate(svg => { const box = svg.getBoundingClientRect(), path = svg.querySelector('path')!.getBBox(); return [Math.round(box.width - path.width), Math.round(box.height - path.height)]; });
 
-test.describe('player on a tablet', () => {
+test.describe('player on a tablet', { tag: '@layout' }, () => {
   // An iPad in landscape or portrait, or a laptop: the whole session, transport controls included, fits the frame without scrolling.
   for (const id of ['back-squat-5x5', 'cindy', 'fran']) test(`${id} fits at tablet sizes in both views`, async ({ page }) => {
     await page.goto(`/#/wod/${id}/play`); await ready(page);
@@ -209,7 +209,7 @@ test.describe('player on a tablet', () => {
   });
 });
 
-test.describe('player on an iPad that is turned', () => {
+test.describe('player on an iPad that is turned', { tag: '@layout' }, () => {
   // Portrait and landscape of each iPad, as the installed app or inside Safari. A turn mid-session moves the frame from one to the other.
   const TABLETS = [['mini in Safari', [744, 1028], [1133, 638]], ['9.7 installed', [768, 1004], [1024, 748]], ['10.2 in Safari', [810, 990], [1080, 720]], ['Air installed', [820, 1144], [1180, 784]], ['13 installed', [1024, 1330], [1366, 988]]] as const;
   for (const id of ['fran', 'full-body-partner', 'synchro-snatch-chipper', 'row-burpee-dumbbell-sprints', 'fourteens-amrap-14']) for (const [name, portrait, landscape] of TABLETS) test(`${id} holds its frame on the ${name} iPad through a turn and back`, async ({ page }) => {
@@ -258,7 +258,7 @@ test.describe('player on an iPad that is turned', () => {
   });
 });
 
-test.describe('the clock takes the room a workout leaves (UI-27)', () => {
+test.describe('the clock takes the room a workout leaves (UI-27)', { tag: '@layout' }, () => {
   // A laptop, an iPad in landscape and upright, and two phones.
   const FRAMES = [[1512, 854], [1180, 796], [820, 1156], [390, 844], [430, 932]] as const;
   /** The clock's box and type, the room the stage keeps beyond the station in it (whole pixels, so at most one for the tallest), and what the frame scrolls. */

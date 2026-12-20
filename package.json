@@ -23,6 +23,8 @@
     "test": "vitest run --config tests/vitest.config.ts",
     "test:watch": "vitest --config tests/vitest.config.ts",
     "test:e2e": "playwright test --config tests/playwright.config.ts",
+    "test:e2e:changed": "tsx scripts/e2e.ts changed",
+    "test:e2e:area": "tsx scripts/e2e.ts area",
     "test:e2e:static": "playwright test --config tests/playwright.config.ts --project=static-chromium --project=static-firefox --project=static-webkit",
     "test:production": "playwright test --config tests/playwright.production.config.ts",
     "schemas:generate": "tsx scripts/generate-schemas.ts",

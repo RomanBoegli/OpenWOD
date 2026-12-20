@@ -849,6 +849,7 @@ A review of the whole codebase in eight areas (engine and compiler, household se
 - A phone as a remote for a running session (ENG-16, AT-42, issue #4): Done, Switch, Pause, Resume, Start next block and the round counter from a second device, which shows what the running device shows and never takes the session over. Server shape only.
 - The running device offers the remote's address as a QR code. One new build dependency draws it, `uqr` 0.1.3 (MIT, no dependencies of its own, no install script), bundled into the page; its published file was read in full before it was added and is pinned by its hash in the lockfile.
 - The server relays the remote through event streams and stores nothing of it: no migration.
+- The browser suite runs what a change reaches. The Check workflow chooses the tests from the changed files and the import graph, starts no browser job for a commit no browser loads, and runs the projects as jobs side by side; the whole suite runs every Monday, on a manual run, and inside every release, which no longer accepts an earlier green Check. The static projects leave out the 44 layout tests the server shape already measures, and the screenshot pass is listed with `SCREENS=1` only: 780 listed tests instead of 1416.
 
 **Schema and storage versions today.**
 
@@ -870,8 +871,7 @@ A review of the whole codebase in eight areas (engine and compiler, household se
 The workout generator, planned and not started: a rule-based, deterministic and offline Generate button on the New workout page that fills the editor from the household's own movement catalogue.
 Its requirement will be **BLD-13**, appended after BLD-12 when the code starts, and "workout generation by AI" in section 2.2 stays deferred.
 The design is in [docs/plans/workout-generator.md](docs/plans/workout-generator.md).
-A faster browser suite is planned and not started: quick runs in WebKit alone, runs by area and by changed files, more local workers, and four parallel jobs in the Check workflow.
-Its design is in [docs/plans/faster-browser-suite.md](docs/plans/faster-browser-suite.md).
+The faster browser suite is built, except for more local workers, which were never measured: see "New in 1.9.0" and [docs/plans/faster-browser-suite.md](docs/plans/faster-browser-suite.md).
 Recorded voices for a household's own movement names, rendered by the server, are issue #17.
 Every other idea is a GitHub issue with the `enhancement` label (`gh issue list --label enhancement`).
 
@@ -882,7 +882,7 @@ Every other idea is a GitHub issue with the `enhancement` label (`gh issue list 
 - No runtime cloud service, no analytics and no cloud AI (NFR-11).
 - Login stays deferred (NFR-09): the server shape is for a trusted home network.
 - The server is authoritative and each device is a cache with an outbox. Session events ride along with the finished session rather than streaming, and only the running session's checkpoint is mirrored to the server for a hand-over (ENG-15). The remote (ENG-16) is relayed between open connections and never stored.
-- Local browser tests run with `--project=firefox --project=webkit`, since headless Chromium fails locally while CI uses Chromium. Temporary specs go in `tests/e2e/zz-*.spec.ts` and are deleted afterwards.
+- Local browser tests run with `--project=firefox --project=webkit`, since headless Chromium fails locally while CI uses Chromium; `npm run test:e2e:changed` and `npm run test:e2e:area` run what a change reaches. A push runs the browser tests its changes reach, and every Monday, every manual run and every release run them all (docs/development.md, "Running what a change reaches"). Temporary specs go in `tests/e2e/zz-*.spec.ts` and are deleted afterwards.
 - Timing is verified under the injected clock and by the production smoke, and the real-duration 60-minute run is no release gate.
 - Bundled workouts stay at revision 1. They wait for Ready unless they prescribe a rest or a straight continuation, and never have both a rest and a Ready gate (`workouts/README.md`).
 - Workout titles, block titles, movement names and equipment names are in Title Case, notes and descriptions in sentence case.

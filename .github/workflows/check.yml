@@ -1,12 +1,32 @@
 name: Check
-# Lint, typecheck, build and the browser suite (BROWSER_SUITE below pauses the suite). Runs on every branch push and pull request, and as the validation step of the
-# Release image workflow when the tagged commit has no green run of its own. Tags themselves do not trigger it.
+# Typecheck, unit tests and both builds in one job, and the browser suite beside it, one job per browser project.
+#
+# A push or a pull request runs the browser tests its changes reach (scripts/e2e.ts plan): nothing for documentation, one
+# or two areas for a leaf file, everything for a shared file or in doubt. The comparison is with the last green Check of
+# the branch, so what a failed or cancelled run left untested is still in the next one's list.
+# Everything runs every Monday, when started by hand, and inside the Release image workflow, which calls this for every
+# tag: no release leans on a run that tested a part. Tags themselves do not trigger it.
 on:
   push:
     # Dependabot's branches are checked through their pull request alone, so its updates do not run the suite twice.
     branches: ["**", "!dependabot/**"]
   pull_request:
   workflow_call:
+    inputs:
+      scope:
+        description: "full runs the whole browser suite, changed only what the changes reach"
+        type: string
+        default: full
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "What the browser suite runs"
+        type: choice
+        options: [full, changed]
+        default: full
+  schedule:
+    # Mondays, before the weekly security scans: what a week of partial runs may have missed shows here.
+    - cron: "23 4 * * 1"
 permissions:
   contents: read
 env:
@@ -15,8 +35,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
-    # A stalled apt mirror or a hung browser would otherwise hold the run (and a release waiting for it) for six hours.
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,15 +48,94 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: npm run build:static
-      - run: npm run browsers:install -- --with-deps
-        if: env.BROWSER_SUITE == 'true'
+  # Decides what the browser jobs run and hands it to them as their matrix. An empty matrix means no browser job at all.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # To find the last green Check of this branch.
+      actions: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Choose the browser tests
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SCOPE: ${{ inputs.scope }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [ "$BROWSER_SUITE" != "true" ]; then
+            echo "matrix=[]" >> "$GITHUB_OUTPUT"
+            echo "### Browser suite: paused (BROWSER_SUITE)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # A push and a pull request send no scope and run what changed; a schedule runs everything.
+          scope="$SCOPE"
+          if [ -z "$scope" ]; then if [ "$EVENT" = schedule ]; then scope=full; else scope=changed; fi; fi
+          if [ "$scope" != changed ]; then npx tsx scripts/e2e.ts plan --full; exit 0; fi
+          if [ "$EVENT" = pull_request ]; then
+            base="$PR_BASE"
+          else
+            # The last commit of this branch whose Check was green, whatever it ran: its tree is the one known to pass.
+            base="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/check.yml/runs?branch=$BRANCH&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""' || true)"
+          fi
+          # Only that one commit is fetched: comparing two trees needs no history between them.
+          if [ -n "$base" ] && git fetch --quiet --no-tags --depth=1 origin "$base"; then
+            npx tsx scripts/e2e.ts plan --base "$base"
+          else
+            npx tsx scripts/e2e.ts plan
+          fi
+  browser:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]' && needs.plan.outputs.matrix != ''
+    runs-on: ubuntu-latest
+    # A stalled apt mirror or a hung browser would otherwise hold the run (and a release waiting for it) for six hours.
+    timeout-minutes: 30
+    strategy:
+      # One project's failure says nothing about the others, and their traces are wanted too.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: browser (${{ matrix.project }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Install the browser
         timeout-minutes: 10
-      # The server shape in the three engines, the static shape (IndexedDB, no API) in Chromium; the release smoke covers it in all three.
-      - run: npm run test:e2e -- --project=chromium --project=firefox --project=webkit --project=static-chromium
-        if: env.BROWSER_SUITE == 'true'
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: npm run browsers:install -- "$ENGINE" --with-deps
+      # The server shape in the three engines, the static shape (IndexedDB, no API) in Chromium; the release smoke covers
+      # it in all three. SPECS is empty for the whole project, and otherwise the spec files the changes reach.
+      - name: Run the browser tests
+        env:
+          PROJECT: ${{ matrix.project }}
+          SPECS: ${{ matrix.specs }}
+        run: |
+          # shellcheck disable=SC2086 # SPECS is a list of paths without spaces, one argument each.
+          npm run test:e2e -- --project="$PROJECT" $SPECS
       # Kept for a pass on retry too: a flaky test fails the run (failOnFlakyTests), and its trace says why.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.BROWSER_SUITE == 'true' && !cancelled()
+        if: ${{ !cancelled() }}
         with:
-          name: browser-test-results
+          name: browser-test-results-${{ matrix.project }}
           path: test-results/
+          if-no-files-found: ignore

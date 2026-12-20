@@ -34,7 +34,9 @@ Nothing is installed globally.
 npm run check          # TypeScript, schema and workout-bundle consistency, unit tests
 npm run build          # production bundle plus the test-hook exclusion check
 npm run browsers:install
-npm run test:e2e       # both shapes in Chromium, Firefox and WebKit
+npm run test:e2e       # the whole browser suite: both shapes in Chromium, Firefox and WebKit
+npm run test:e2e:changed          # the browser tests the uncommitted changes reach, in WebKit
+npm run test:e2e:area -- editor   # whole areas: player, editor, library, settings, household
 npm run build:static   # the static site into dist/static, with the relative-path check
 npm run preview:static # serves dist/static on http://127.0.0.1:4173
 npm run test:e2e:static # the static projects alone
@@ -44,10 +46,31 @@ Browser tests drive the player through an injected clock (`window.__openwodTest`
 The Playwright configuration starts the API with `DATABASE_PATH=:memory:` and test scopes enabled, and every test sends its own `X-OpenWOD-Scope` header, so parallel workers never share data and a reload within a test keeps its own.
 The `api` fixture talks to the same scope for seeding and assertions.
 The static projects (`static-chromium`, `static-firefox`, `static-webkit`) run against a `static-test` dev server on port 5175 with no API behind it.
-They rerun the player, editor, settings, screens, tabs, library and recovery specs and add `tests/e2e/static/` (library, cards, packs, history, backup, migration, strings, settings, session layout, time fields), and `serverOnly()` from `e2e/fixtures.ts` skips a test that needs the API.
+They rerun the player, editor, settings, tabs, library, recovery and quick-timer specs, without the tests tagged `@layout` (pure geometry, which the server shape measures in three engines and `static/session-layout.spec.ts` in the static one), and add `tests/e2e/static/` (library, cards, packs, history, backup, migration, strings, settings, session layout, time fields), and `serverOnly()` from `e2e/fixtures.ts` skips a test that needs the API.
 `tests/unit/local-backend.test.ts` runs the shared household suite against IndexedDB through `fake-indexeddb`.
 The production smoke takes `OPENWOD_PRODUCTION_MODE=static` for the static site, for example `OPENWOD_PRODUCTION_URL=http://127.0.0.1:4173/ OPENWOD_PRODUCTION_MODE=static npm run test:production` against `preview:static`.
-WebKit stands in for Safari's engine. `SCREENS=1 npx playwright test --project=webkit tests/e2e/screens.spec.ts` captures a screenshot set of every screen in both themes for visual review.
+WebKit stands in for Safari's engine. `SCREENS=1 npx playwright test --project=webkit tests/e2e/screens.spec.ts` captures a screenshot set of every screen in both themes for visual review; without `SCREENS=1` that spec is no part of a run or of its listing.
+
+### Running what a change reaches
+
+The suite is 152 tests in the server shape and 108 in the static one, per engine, and few changes can break all of them.
+`scripts/e2e-areas.ts` sorts the specs into five areas (player, editor, library, settings, household) and `select` turns a list of changed files into the specs to run:
+
+- Documentation, release notes, the version number alone, unit tests, the production smoke, packaging files and the other workflows: nothing.
+- A spec: itself.
+- `apps/server/**`: the household area, in the server shape only.
+- A source file: the areas whose screens import it, read from esbuild's import graph (`scripts/e2e-graph.ts`), so no list of files is kept by hand. A file of the device's data layer brings the household area along.
+- A file every screen imports, the app shell, a test helper, the Playwright configuration, a dependency, the Check workflow, and any file the graph does not know: everything.
+
+Doubt runs everything, and so does anything that goes wrong while choosing.
+`npm run test:e2e:changed` applies this to the uncommitted and untracked files (`--since=origin/main` for everything not pushed), prints one line per file with its reason, and runs WebKit in both shapes; `--engines=all` adds Firefox, and further arguments go to Playwright (`--list` shows the tests without running them).
+`tests/unit/e2e-areas.test.ts` holds the rules against the real graph and fails when a spec on disk belongs to no area.
+
+The **Check** workflow uses the same selection (`scripts/e2e.ts plan`).
+Its `check` job runs the type check, the unit tests and both builds; beside it, `plan` chooses the browser tests and one `browser` job per project runs them, the three engines in the server shape and Chromium in the static one, side by side.
+A push or a pull request is compared with the last green Check of its branch, so what a failed run left untested stays in the next one's list, and a commit that changes nothing a browser loads starts no browser job.
+The whole suite runs every Monday, when the workflow is started by hand, and for every release.
+What this gives up: a change that breaks a spec of an area its files do not reach shows on Monday or at the tag, not at the push.
 
 The frozen traces under `tests/unit/traces/` pin the compiled timing of the eight original timed sessions in `workouts/`.
 A change there is a change in behaviour and must be deliberate.
@@ -98,7 +121,7 @@ In the server shape browser storage is a cache, in the static shape it is the li
 
 The **Release image** workflow (`.github/workflows/release.yml`) publishes everything when a `v*` tag is pushed: the image, the static site on GitHub Pages and the GitHub Release.
 The workflow refuses a tag whose version is not the one in `package.json`, and a tag without release notes.
-It does not repeat the browser suite: the **Check** workflow that ran on the same commit when it was pushed to `main` counts, and only a commit without a green Check is tested inside the release.
+It runs the whole **Check** workflow itself, the browser suite in every project: a push tests only what its changes reach, so a green Check of the same commit from before is not what a release leans on.
 The browser suite can be paused with the `BROWSER_SUITE` switch at the top of the Check workflow, which keeps lint, typecheck, unit tests and both builds running.
 Tags do not trigger the Check workflow on their own.
 
@@ -106,8 +129,8 @@ The jobs run in this order:
 
 | Job | What it does |
 | --- | --- |
-| `validate` | Checks the tag against `package.json` and the release notes, looks for a green Check of the commit, builds the static shape once. |
-| `check` | The Check workflow, only when the commit has no green Check yet. |
+| `validate` | Checks the tag against `package.json` and the release notes, builds the static shape once. |
+| `check` | The whole Check workflow: type check, unit tests, both builds, and every browser project side by side. |
 | `image` | Builds amd64 and arm64 natively, smoke-tests each candidate container in three engines, pushes the candidates. |
 | `manifest` | Publishes the multi-architecture manifest, refuses an existing tag, and hands its digest to the release job. |
 | `static` | Renders the voices (or restores them from the cache), builds with `OPENWOD_REQUIRE_CUES=1`, smoke-tests `vite preview` in three engines, zips `openwod-static-<tag>.zip` and uploads the Pages artifact. |

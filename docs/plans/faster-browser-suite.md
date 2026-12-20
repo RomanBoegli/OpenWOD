@@ -1,7 +1,15 @@
 # Plan: a faster browser suite
 
-Planned and not started.
+Built on 20 December 2026 for release 1.9.0, with three differences from the plan below.
 Written on 16 November 2026, after release 1.6.0 was prepared.
+
+What was built differently:
+
+- **The Check workflow selects too**, which section "Left out" had ruled out. The hole it names is closed another way: the release always runs the whole Check itself and no longer accepts an earlier green run, a push is compared with the last green Check of its branch and not with its parent, and the whole suite also runs every Monday and on a manual run.
+- **A file every screen imports runs everything**, and a file of the device's data layer brings the household area along. Both came out of the first replay: narrowing such files to "all four screens" left the household's own specs out.
+- **Step 2 was not done.** More local workers need three full local runs to measure, and the whole suite is left to GitHub by decision. `test:e2e:quick` became `test:e2e:area`, which takes area names.
+
+The description of what exists is in `docs/development.md`, "Running what a change reaches". The rest of this file is the plan as written.
 Nothing here touches the shipped app: it changes tests, the Playwright configuration, two scripts and the Check workflow.
 
 ## Context

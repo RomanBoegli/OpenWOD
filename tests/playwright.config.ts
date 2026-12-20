@@ -1,12 +1,22 @@
 import { defineConfig, devices } from '@playwright/test';
 import { resolve } from 'node:path';
+import { SCREENS_SPEC, STATIC_SHARED } from '../scripts/e2e-areas';
 
 process.env.PLAYWRIGHT_BROWSERS_PATH ??= resolve(import.meta.dirname, '../.cache/ms-playwright');
 
 const STATIC_URL = 'http://127.0.0.1:5175';
 /** The test API has its own port: one on 8787 is the development server (`npm run dev:full`), with a real library. */
 const TEST_API = 'http://127.0.0.1:8797';
-const STATIC_SPECS = ['static/**/*.spec.ts', 'player.spec.ts', 'editor.spec.ts', 'settings.spec.ts', 'screens.spec.ts', 'tabs.spec.ts', 'library.spec.ts', 'recovery.spec.ts', 'quick-timer.spec.ts'];
+/** The screenshot pass is no test: it joins a run, and its listing, with SCREENS=1 only. */
+const SCREENS = Boolean(process.env.SCREENS);
+const NO_SCREENS = SCREENS ? [] : [`${SCREENS_SPEC}.spec.ts`];
+/** The static shape runs its own specs and the shared ones that never call the server (scripts/e2e-areas.ts). */
+const STATIC_SPECS = ['static/**/*.spec.ts', ...[...STATIC_SHARED, ...(SCREENS ? [SCREENS_SPEC] : [])].map(spec => `${spec}.spec.ts`)];
+/**
+ * Pure geometry (@layout): the static shape builds the same components as the server shape and differs in its data
+ * layer only, so it does not measure them again. Its own layout check is static/session-layout.spec.ts.
+ */
+const STATIC = { testMatch: STATIC_SPECS, grepInvert: /@layout/ };
 
 export default defineConfig({
   testDir: './e2e',
@@ -20,13 +30,13 @@ export default defineConfig({
   reporter: 'list',
   use: { baseURL: 'http://127.0.0.1:5174', trace: 'retain-on-failure' },
   projects: [
-    { name: 'chromium', testIgnore: 'static/**', use: { ...devices['Desktop Chrome'] } },
-    { name: 'firefox', testIgnore: 'static/**', use: { ...devices['Desktop Firefox'] } },
-    { name: 'webkit', testIgnore: 'static/**', use: { ...devices['Desktop Safari'] } },
+    { name: 'chromium', testIgnore: ['static/**', ...NO_SCREENS], use: { ...devices['Desktop Chrome'] } },
+    { name: 'firefox', testIgnore: ['static/**', ...NO_SCREENS], use: { ...devices['Desktop Firefox'] } },
+    { name: 'webkit', testIgnore: ['static/**', ...NO_SCREENS], use: { ...devices['Desktop Safari'] } },
     // The static shape: the library in the browser's IndexedDB, no API. Its own specs plus the shared ones that never call the server.
-    { name: 'static-chromium', testMatch: STATIC_SPECS, use: { ...devices['Desktop Chrome'], baseURL: STATIC_URL } },
-    { name: 'static-firefox', testMatch: STATIC_SPECS, use: { ...devices['Desktop Firefox'], baseURL: STATIC_URL } },
-    { name: 'static-webkit', testMatch: STATIC_SPECS, use: { ...devices['Desktop Safari'], baseURL: STATIC_URL } },
+    { name: 'static-chromium', ...STATIC, use: { ...devices['Desktop Chrome'], baseURL: STATIC_URL } },
+    { name: 'static-firefox', ...STATIC, use: { ...devices['Desktop Firefox'], baseURL: STATIC_URL } },
+    { name: 'static-webkit', ...STATIC, use: { ...devices['Desktop Safari'], baseURL: STATIC_URL } },
   ],
   // Three processes: the API with one in-memory database per test scope, Vite proxying /api to it, and the static-test build on its own port.
   webServer: [
