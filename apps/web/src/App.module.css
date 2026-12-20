@@ -89,6 +89,10 @@
 .lanes { display: grid; grid-template-columns: repeat(var(--lane-count), minmax(0, 1fr)); gap: 16px; }
 /* The station cards are neutral glass: they hold no colour of their own, so the phase wash and the ring show through, and the badge, the name and the side tell the athletes apart (UI-04). */
 .lane { padding: 23px 24px 22px; min-height: 193px; border: 1px solid var(--line-2); border-radius: 14px; background: color-mix(in srgb, var(--surface-5) 45%, transparent); animation: laneIn 560ms var(--ease) 150ms backwards, laneGlow 1300ms ease-out 420ms; }
+/* The stations of the next movement, in before the current one has ended (UI-34): a broken outline, no fill, and the Next tag on the edge. */
+.lane[data-early] { position: relative; border-style: dashed; border-color: var(--ink-3); background: transparent; }
+.laneHeading[data-early] { color: var(--ink); }
+.nextStrip[data-now] .nextLabel { height: 21px; padding: 0 11px; border: 1px solid var(--ink-2); border-radius: 999px; color: var(--ink); font-size: 12px; font-weight: 700; letter-spacing: 1.8px; }
 .athleteLabel { display: flex; align-items: center; color: var(--ink-2); font-size: 13px; font-weight: 600; gap: 11px; }
 .athleteBadge { width: 35px; height: 35px; display: grid; place-items: center; border: 1px solid var(--line-2); border-radius: 9px; font-weight: 700; background: var(--hover); }
 .laneTime { margin-left: auto; color: var(--ink-3); font-size: 12px; font-weight: 400; }

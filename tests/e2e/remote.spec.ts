@@ -164,6 +164,26 @@ test.describe('a phone as a remote (ENG-16)', () => {
     } finally { await context.close(); }
   });
 
+  test('the remote keeps the movement under way while the running device brings the next one in early (UI-34)', async ({ page, browser, api }) => {
+    await page.goto('/');
+    const { context, page: phone } = await phoneOf(browser, page, api);
+    try {
+      await start(page, 'partner-band-weight-upper-body');
+      await phone.goto('/#/remote');
+      await expect(phone.getByTestId('remote-movement-A')).toHaveText('High Knees');
+      // Ten seconds before the end the iPad's stage shows Arm Circles, marked as next.
+      await advance(page, 51_000);
+      await expect(page.getByTestId('movement-A')).toHaveText('Arm Circles');
+      await expect(page.getByTestId('now-line')).toHaveText('High Knees');
+      // A pause from the phone comes back as a new view: it still names the movement under way and what is up next.
+      await tap(phone, 'Pause').click();
+      await expect(phone.getByTestId('remote-phase')).toHaveText('Workout paused');
+      await expect(phone.getByTestId('remote-movement-A')).toHaveText('High Knees');
+      await expect(remote(phone)).toContainText('Arm Circles');
+      await expect(remote(phone).getByText('YOUR STATIONS')).toBeVisible();
+    } finally { await context.close(); }
+  });
+
   test('a phone says when the running device is not listening, and follows the session to the device it is handed to', async ({ page, browser, api }) => {
     await start(page, 'fran');
     await advance(page, 5_000);

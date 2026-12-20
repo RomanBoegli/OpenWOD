@@ -36,6 +36,9 @@ div.ruler { position: absolute; inset: 0; z-index: 0; padding: 0; padding-inline
 .unit li { display: flex; align-items: baseline; gap: 10px; font-size: clamp(22px, 2.4vw, 30px); font-weight: 600; letter-spacing: -.4px; }
 .unit li small { font-size: 12px; color: var(--ink-3); font-weight: 600; letter-spacing: 1px; }
 .lane[data-active=false] { opacity: .55; }
+/* Sits on the middle of the lane's upper edge, clear of the heading's two ends, so it takes no room from the station and moves nothing when it comes or goes.
+   Where the lane is a grid whose children span its columns, a positioned child would be placed against the content box: the tag takes no grid line. */
+.nextTag { position: absolute; top: -11px; inset-inline: 0; width: fit-content; margin-inline: auto; height: 21px; display: flex; align-items: center; padding: 0 11px; border-radius: 999px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 700; letter-spacing: 1.8px; line-height: 1; animation: none; grid-column: auto !important; }
 .actionBar { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-items: stretch; margin: 6px 0 18px; }
 .bigAction { display: inline-flex; align-items: center; justify-content: center; gap: 12px; flex: 1 1 260px; min-height: 72px; padding: 14px 28px; border-radius: 14px; border: 1px solid var(--accent-border); background: var(--accent-fill); color: var(--accent-ink); font-size: 22px; font-weight: 700; letter-spacing: -.3px; }
 .bigAction:hover:not(:disabled) { filter: brightness(1.05); }

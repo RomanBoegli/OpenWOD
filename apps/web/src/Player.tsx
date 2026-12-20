@@ -36,6 +36,7 @@ import { rateDifficulty } from '../../../packages/domain/src/difficulty';
 import { roundProgress, type RoundProgress } from '../../../packages/domain/src/outline';
 import { RoundDonut, type RoundView } from './RoundDonut';
 import { loadStageZoom, saveStageZoom, STAGE_ZOOMS, stepStageZoom } from './stage-zoom';
+import { earlyLeadMs, straightAfter } from './next-up';
 import { takeStart } from './start';
 import { useResolvedTheme } from './theme';
 import styles from './App.module.css';
@@ -104,6 +105,8 @@ interface Station {
   switchTo?: Role;
   controls: readonly Control[];
   counter?: { rounds: number; reps: number };
+  /** The stations of the next movement, shown while the current one still runs (UI-34): each carries the Next mark. */
+  early?: boolean;
 }
 /** What every station of a session is drawn with: the athletes' names and how loads read. */
 interface StageLook { names: Record<Role, string>; loadUnit: Preferences['loadUnit']; loadsFor?: Preferences['loadsFor']; pair: boolean; /** A quick timer (UI-30): no station and no block list, only the actions that keep a score. */ plain?: boolean }
@@ -130,6 +133,13 @@ const FINISHABLE: SectionFormat[] = ['amrap', 'forTime', 'youGoIGo', 'strength']
 const TURN_STATES = { A: { state: 'active', label: 'YOUR TURN' }, B: { state: 'rest', label: 'REST · NEXT UP' } } as const;
 const reportedIn = (timing: Timing, both: boolean): LaneState => timing === 'interval' ? { state: 'rest', label: 'DONE · REST' } : { state: 'waiting', label: both ? 'DONE · WAITING' : 'DONE' };
 
+/** The work that follows an occurrence of the plan and the rest before it, as the engine's projection gives them for the current one. */
+function followUp(plan: ExecutionPlan, index: number): { nextWork?: Occurrence; restBeforeNextMs: number } {
+  let restBeforeNextMs = 0;
+  for (const item of plan.occurrences.slice(index + 1)) { if (item.phase === 'work') return { nextWork: item, restBeforeNextMs }; restBeforeNextMs += item.durationMs; }
+  return { restBeforeNextMs };
+}
+
 /**
  * Every distinct station of the plan, for the ruler (UI-27). A station whose furniture changes while it shows comes once
  * per state, so the tallest of them is found whatever the layout does with a button or a lane state: before anyone has
@@ -138,7 +148,7 @@ const reportedIn = (timing: Timing, both: boolean): LaneState => timing === 'int
 function planStations(plan: ExecutionPlan): Station[] {
   const found = new Map<string, Station>();
   const add = (station: Omit<Station, 'key'>) => { const key = JSON.stringify(station); if (!found.has(key)) found.set(key, { ...station, key }); };
-  for (const occurrence of plan.occurrences) {
+  for (const [index, occurrence] of plan.occurrences.entries()) {
     if (occurrence.phase !== 'work') continue;
     const section = plan.sections[occurrence.sectionIndex];
     const { format } = section, { timing, tasks } = occurrence;
@@ -150,6 +160,9 @@ function planStations(plan: ExecutionPlan): Station[] {
       continue;
     }
     const lanes = { ...base, assignments: occurrence.assignments };
+    // The stations of the next movement under this movement's own actions (UI-34), as they stand before this one ends.
+    const next = timing === 'timed' ? straightAfter({ current: occurrence, ...followUp(plan, index), section, timing }) : undefined;
+    if (next) add({ format: plan.sections[next.sectionIndex].format, timing: next.timing, seconds: next.timing === 'manual' ? undefined : Math.round(next.durationMs / 1000), state: {}, assignments: next.assignments, controls: finish, early: true });
     if (timing === 'timed') { add({ ...lanes, controls: finish }); continue; }
     const both = occurrence.completion === 'both', done = reportedIn(timing, both);
     if (both) {
@@ -180,7 +193,7 @@ function StageBody({ station, look, live }: { station: Station; look: StageLook;
     // its load. It carries no badge and no name, there being nobody to tell apart.
     if (!pair) {
       const text = item ? target || item.load ? item.notes ?? '' : prescriptionText(item) : 'You’re at the finish.';
-      return <section className={styles.lane} data-solo data-athlete={live && role} key={role} aria-label={live && 'Station'}>
+      return <section className={styles.lane} data-solo data-early={station.early} data-athlete={live && role} key={role} aria-label={live && 'Station'}>
         <div className={styles.soloLead}>{target ? <div className={own.target}><strong>{target.amount}</strong><small>{target.unit}</small></div> : station.seconds !== undefined ? <div className={own.target} data-kind="time"><strong>{station.seconds}</strong><small>s</small></div> : null}</div>
         <div className={styles.soloName}><h2 data-testid={live && `movement-${role}`}>{item?.shortName ?? item?.name ?? 'All done'}</h2>{text && <p>{text}</p>}</div>
         <div className={styles.soloSide}>
@@ -188,9 +201,10 @@ function StageBody({ station, look, live }: { station: Station; look: StageLook;
           {target && station.seconds !== undefined && <span className={styles.laneTime}>{station.seconds}s</span>}
           {state && <span className={own.laneState} data-state={state.state}>{state.state === 'waiting' ? <Icon name="check" size={14} /> : null}{state.label}</span>}
         </div>
+        {station.early && <span className={own.nextTag}>NEXT</span>}
       </section>;
     }
-    return <section className={`${styles.lane} ${own.lane}`} data-athlete={live && role} data-active={station.resting !== role} data-block={turns ? 'turns' : undefined} key={role} aria-label={live && `Athlete ${role} station`}>
+    return <section className={`${styles.lane} ${own.lane}`} data-early={station.early} data-athlete={live && role} data-active={station.resting !== role} data-block={turns ? 'turns' : undefined} key={role} aria-label={live && `Athlete ${role} station`}>
       <div className={styles.athleteLabel}><span className={styles.athleteBadge}>{role}</span><span>{names[role]}</span>{station.seconds !== undefined && <span className={styles.laneTime}>{station.seconds}s</span>}</div>
       {turns ? <>
         <h2 data-testid={live && `movement-${role}`}>{station.resting === role ? 'Rest' : 'Your turn'}</h2>
@@ -203,6 +217,8 @@ function StageBody({ station, look, live }: { station: Station; look: StageLook;
       </>}
       {state && <span className={own.laneState} data-state={state.state}>{state.state === 'waiting' ? <Icon name="check" size={14} /> : null}{state.label}</span>}
       {has(`done:${role}`) && <button className={`${styles.primaryButton} ${own.laneDone}`} onClick={() => live?.act('done', { athlete: role })}><Icon name="check" />{names[role]} done</button>}
+      {/* Last, so the lane's first child stays the one its layout places by that. */}
+      {station.early && <span className={own.nextTag}>NEXT</span>}
     </section>;
   };
   return <div className={own.stageBody} ref={live?.body}>
@@ -327,6 +343,13 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
   const funNow = useRef({ horn: false, clip: false });
   funNow.current = { horn: funShown, clip: funShown && !stillOnly };
   const active = ['running', 'preparing'].includes(status);
+  // The next movement comes in while a timed one still runs (UI-34): ten seconds before its end the stage shows the stations
+  // of what follows, marked as next, and the Up next line names the movement under way instead. Only where the voice would
+  // say "Next." too (straightAfter), in the focus view, and for whoever has not switched it off. The clock sets the moment.
+  const early = preferences.earlyNext && view === 'focus' && !timerOnly && !isPrep && (status === 'running' || status === 'paused') ? straightAfter(projection) : undefined;
+  const [earlyIn, setEarlyIn] = useState<string>();
+  const earlyAsked = useRef<string>(undefined);
+  const comingIn = early && earlyIn === projection.occurrenceId ? early : undefined;
   const showing = isRest ? nextWork?.assignments : current.assignments;
   const round = (isRest ? nextWork : current)?.rounds.at(-1) ?? current.rounds.at(-1);
   const bundled = bundledWorkouts.some(item => item.id === workout.id);
@@ -366,7 +389,8 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
   // A new movement takes over (UI-24): the stations shown before slide out to the left while the new ones slide in
   // from the right. React has just removed the old element; it is parked, inert and without test ids, in an overlay at
   // its old place for the length of the animation. The first effect reads the last commit, the second records this one.
-  const lanesKey = `${(isRest ? nextWork?.id : undefined) ?? current.id}/${turn?.number ?? 0}`;
+  // Stations that came in early are the ones the next movement starts with: its boundary moves nothing.
+  const lanesKey = `${comingIn?.id ?? (isRest ? nextWork?.id : undefined) ?? current.id}/${turn?.number ?? 0}`;
   useLayoutEffect(() => {
     const last = lastLanes.current, layer = exitLayer.current;
     if (!last || last.key === lanesKey || !layer || !last.width || last.node.isConnected || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -550,6 +574,9 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
   const countUp = (format === 'forTime' || format === 'strength') && timing === 'manual' && !isBlock;
   const firstDisplayMs = countUp ? 0 : clockScope === 'cap' ? section.capMs ?? 0 : clockScope === 'elapsed' ? 0 : current.durationMs;
   useEffect(() => subscribeClock((clocks: ClockValues) => {
+    // The moment the next movement comes in (UI-34): set once when the clock reaches it, and taken back by a nudge that leaves it.
+    const asked = early && clocks.remainingMs <= earlyLeadMs(clocks.durationMs) ? projection.occurrenceId : undefined;
+    if (earlyAsked.current !== asked) { earlyAsked.current = asked; setEarlyIn(asked); }
     if (segmentFills.current.some(Boolean) || overallText.current || clockPercentRef.current) {
       const overall = overallProgress(plan, engine.project(), clocks);
       if (clockPercentRef.current) { const text = `${Math.round(overall.fraction * 100)} %`; if (clockPercentRef.current.textContent !== text) clockPercentRef.current.textContent = text; }
@@ -593,7 +620,7 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
         if (player.current.style.getPropertyValue(name) !== text) player.current.style.setProperty(name, text);
       }
     }
-  }), [subscribeClock, status, terminal, workout.prepMs, firstDisplayMs, clockScope, countUp, amberMs, redMs, isRest, isPrep]);
+  }), [subscribeClock, status, terminal, workout.prepMs, firstDisplayMs, clockScope, countUp, amberMs, redMs, isRest, isPrep, early, projection.occurrenceId]);
 
   // The context list keeps the movement under way in its middle. The row is placed by what it measures on screen against
   // the list, which holds for a zoomed row too (UI-33).
@@ -618,7 +645,10 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
   const blockLabel = plan.sections.length > 1 ? `BLOCK ${current.sectionIndex + 1} / ${plan.sections.length}` : '';
   const positionLabel = format === 'emom' && interval ? `INTERVAL ${interval.index} / ${interval.count}` : format === 'youGoIGo' && turn ? `TEAM ROUND ${turn.teamRound + 1}${turn.roundsTarget ? ` / ${turn.roundsTarget}` : ''} · TURN ${turn.number}` : round && !showDonut ? `${format === 'strength' ? 'SET' : 'ROUND'} ${roundNumber} / ${round.count}` : blockLabel;
   const caption = terminal ? 'ACTIVE SESSION TIME' : status === 'ready' || isPrep ? 'PREP COUNTDOWN' : status === 'awaitingReady' ? countUp ? section.capMs ? 'NEXT BLOCK · COUNTS UP TO THE CAP' : 'NEXT BLOCK · NO CAP' : clockScope === 'cap' ? 'NEXT BLOCK · TIME CAP' : clockScope === 'elapsed' ? 'NEXT BLOCK · NO CAP' : 'FIRST WORK INTERVAL' : isRest ? 'REST REMAINING' : countUp ? section.capMs ? 'ELAPSED · CAP BELOW' : 'ELAPSED · NO CAP' : CAPTIONS[clockScope];
-  const laneHeading = isRest ? 'COMING UP AFTER REST' : status === 'awaitingReady' ? 'YOUR NEXT BLOCK' : isBlock && format === 'amrap' ? 'ONE ROUND · REPEAT UNTIL THE CAP' : isBlock ? 'THE WORK UNIT' : pair ? 'YOUR STATIONS' : 'YOUR STATION';
+  const liveHeading = isRest ? 'COMING UP AFTER REST' : status === 'awaitingReady' ? 'YOUR NEXT BLOCK' : isBlock && format === 'amrap' ? 'ONE ROUND · REPEAT UNTIL THE CAP' : isBlock ? 'THE WORK UNIT' : pair ? 'YOUR STATIONS' : 'YOUR STATION';
+  const laneHeading = comingIn ? 'COMING UP NEXT' : liveHeading;
+  // The count beside the heading belongs to the stations in view: the next movement's while that one is in.
+  const viewed = comingIn && comingIn.sectionIndex === current.sectionIndex ? progressById.get(comingIn.id) : comingIn ? undefined : roundView;
 
   const laneState = (role: Role): LaneState | undefined => {
     if (!active && status !== 'paused') return undefined;
@@ -630,20 +660,24 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
   // Resting before a block (an AMRAP, a you-go-I-go), the stage shows that block's list, as it shows the next movement
   // before one; neither the rest nor the block's single occurrence has assignments to show.
   const upcoming = isRest && !nextWork?.assignments && nextWork?.tasks ? nextWork : undefined;
-  const station: Station = {
+  const liveStation: Station = {
     key: 'live', format: upcoming ? plan.sections[upcoming.sectionIndex].format : format, timing, assignments: showing, tasks: upcoming ? upcoming.tasks : tasks, controls, counter,
     seconds: timing === 'manual' ? undefined : Math.round((isRest ? nextWork?.durationMs ?? 0 : current.durationMs) / 1000),
     state: { A: laneState('A'), B: laneState('B') },
     resting: format === 'youGoIGo' && turn && !isRest ? turn.athlete === 'A' ? 'B' : 'A' : undefined,
     switchTo: turn?.athlete === 'A' ? 'B' : 'A',
   };
-  const upNext = nextWork ? `${nextWork.sectionIndex !== current.sectionIndex && section.transitionAfter === 'manualReady' ? 'Ready for next block, then ' : ''}${!isRest && projection.restBeforeNextMs ? `${displayTime(projection.restBeforeNextMs)} rest, then ` : ''}${nextWork.tasks ? `${FORMAT_LABELS[plan.sections[nextWork.sectionIndex].format]} block` : `${nextWork.assignments?.A.name}${nextWork.assignments?.B && nextWork.assignments.B.name !== nextWork.assignments.A.name ? ` / ${nextWork.assignments.B.name}` : ''}`}` : 'Finished · time to recover';
+  // What came in early keeps the actions of the movement under way, which is the one a tap still means.
+  const station: Station = comingIn ? { key: 'live', format: plan.sections[comingIn.sectionIndex].format, timing: comingIn.timing, assignments: comingIn.assignments, controls, seconds: comingIn.timing === 'manual' ? undefined : Math.round(comingIn.durationMs / 1000), state: {}, early: true } : liveStation;
+  const pairNames = (assignments?: Assignments) => assignments ? `${assignments.A.name}${assignments.B && assignments.B.name !== assignments.A.name ? ` / ${assignments.B.name}` : ''}` : '';
+  const upNext = nextWork ? `${nextWork.sectionIndex !== current.sectionIndex && section.transitionAfter === 'manualReady' ? 'Ready for next block, then ' : ''}${!isRest && projection.restBeforeNextMs ? `${displayTime(projection.restBeforeNextMs)} rest, then ` : ''}${nextWork.tasks ? `${FORMAT_LABELS[plan.sections[nextWork.sectionIndex].format]} block` : pairNames(nextWork.assignments)}` : 'Finished · time to recover';
   // The remote (ENG-16) draws what this screen shows: the same labels, stations and buttons, written here once for both.
+  // It keeps the movement under way while the stage brings the next one in early (UI-34): in the hand, its Up next line is read.
   // It goes out again with every step the engine takes, so the clock a remote counts on is set right each time.
   const remoteLane = (role: Role): RemoteLane => {
-    const state = station.state[role]?.label;
-    if (station.tasks && station.format === 'youGoIGo') return { name: station.resting === role ? 'Rest' : 'Your turn', resting: station.resting === role, ...(state ? { state } : {}) };
-    const item = station.assignments?.[role];
+    const state = liveStation.state[role]?.label;
+    if (liveStation.tasks && liveStation.format === 'youGoIGo') return { name: liveStation.resting === role ? 'Rest' : 'Your turn', resting: liveStation.resting === role, ...(state ? { state } : {}) };
+    const item = liveStation.assignments?.[role];
     if (!item) return { name: 'All done' };
     const target = primaryTarget(item);
     const load = levelsText(item.load, { unit: loadUnit, sex: loadSex(role) });
@@ -656,14 +690,14 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
     return clip([target ? `${target.amount} ${target.unit}` : '', item.shortName ?? item.name, levelsText(item.load, { unit: loadUnit, sex: loadSex(role) })].filter(Boolean).join(' · '), 200);
   };
   const remoteView: RemoteViewDraft | undefined = editable ? undefined : {
-    occurrenceId: projection.occurrenceId, status, title: clip(workout.title, 160), block: clip(timerOnly ? workout.title : section.title, 160), phase: clip(phaseLabel, 80), tone: playerPhase, position: clip(positionLabel, 80), heading: timerOnly ? '' : laneHeading,
+    occurrenceId: projection.occurrenceId, status, title: clip(workout.title, 160), block: clip(timerOnly ? workout.title : section.title, 160), phase: clip(phaseLabel, 80), tone: playerPhase, position: clip(positionLabel, 80), heading: timerOnly ? '' : liveHeading,
     pair, names: { A: clip(names.A, 60), B: clip(names.B, 60) },
-    ...(timerOnly || (station.tasks && station.format === 'amrap') ? {} : { lanes: { A: remoteLane('A'), ...(pair ? { B: remoteLane('B') } : {}) } }),
-    ...(station.tasks && !timerOnly ? { tasks: station.tasks.slice(0, 60).map(task => ({ A: remoteTask('A', task), ...(pair ? { B: remoteTask('B', task) } : {}) })) } : {}),
+    ...(timerOnly || (liveStation.tasks && liveStation.format === 'amrap') ? {} : { lanes: { A: remoteLane('A'), ...(pair ? { B: remoteLane('B') } : {}) } }),
+    ...(liveStation.tasks && !timerOnly ? { tasks: liveStation.tasks.slice(0, 60).map(task => ({ A: remoteTask('A', task), ...(pair ? { B: remoteTask('B', task) } : {}) })) } : {}),
     ...(timerOnly ? {} : { next: clip(upNext, 300) }),
-    controls: REMOTE_CONTROLS.filter(control => control === 'pause' || control === 'resume' || control === 'ready' ? controls.includes(control) : stageShows(station, timerOnly, control)),
-    doneLabel: doneText(station), switchLabel: clip(`Switch to ${names[station.switchTo ?? 'A']}`, 80),
-    ...(counter && stageShows(station, timerOnly, 'count:round') ? { counter: { rounds: counter.rounds, reps: counter.reps } } : {}),
+    controls: REMOTE_CONTROLS.filter(control => control === 'pause' || control === 'resume' || control === 'ready' ? controls.includes(control) : stageShows(liveStation, timerOnly, control)),
+    doneLabel: doneText(liveStation), switchLabel: clip(`Switch to ${names[liveStation.switchTo ?? 'A']}`, 80),
+    ...(counter && stageShows(liveStation, timerOnly, 'count:round') ? { counter: { rounds: counter.rounds, reps: counter.reps } } : {}),
     clock: status === 'awaitingReady' ? { direction: 'still', ms: firstDisplayMs, caption } : { direction: (clockScope === 'elapsed' || countUp) && !isPrep ? 'up' : 'down', caption },
   };
   const remoteJson = remoteView ? JSON.stringify(remoteView) : '';
@@ -713,7 +747,7 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
       {terminal ? <div className={styles.finishMessage}><span className={styles.finishIcon}><Icon name="check" size={28} /></span><h2>{status === 'completed' ? 'That’s a good session.' : 'Every bit of movement counts.'}</h2><p>{status === 'completed' ? 'Take a breath. Grab some water. You earned it.' : 'Your session has ended.'}</p>
         {projection.results.length > 0 && <ul className={own.resultList} aria-label="Block results">{projection.results.map(result => <li key={result.sectionId}><span>{plan.sections.find(item => item.id === result.sectionId)?.title ?? result.sectionId}</span><span>{resultText(result)}</span></li>)}</ul>}
       </div> : <>
-        {!timerOnly && <div className={styles.laneHeading}>{laneHeading}<span>{roundView && roundView.size > 1 ? `MOVEMENT ${roundView.position} / ${roundView.size}` : ''}</span></div>}
+        {!timerOnly && <div className={styles.laneHeading} data-early={comingIn ? true : undefined}>{laneHeading}<span>{viewed && viewed.size > 1 ? `MOVEMENT ${viewed.position} / ${viewed.size}` : ''}</span></div>}
         <div className={own.stage}><StageBody station={station} look={look} live={stageLive} /></div>
         {/* A quick AMRAP lists its rounds like a stopwatch its laps (UI-30): the latest on top, each with the time it took and the time it ended at. */}
         {timerOnly && counter && <ol className={own.laps} aria-label="Rounds">{counter.laps.map((at, index, all) => {
@@ -721,7 +755,7 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
           const number = counter.rounds - all.length + index + 1;
           return <li key={number}><span>Round {number}</span><strong>{displayTime(seconds(at) - seconds(index ? all[index - 1] : 0), 'floor')}</strong><small>{displayTime(seconds(at), 'floor')}</small></li>;
         }).reverse()}</ol>}
-        {timerOnly ? <div className={styles.nextStrip} data-timer /> : <div className={styles.nextStrip} data-empty={!nextWork} data-kept={several || undefined}><span className={styles.nextLabel}>UP NEXT <Icon name="arrow" size={16} /></span><span>{upNext}</span></div>}
+        {timerOnly ? <div className={styles.nextStrip} data-timer /> : comingIn ? <div className={styles.nextStrip} data-now data-kept={several || undefined}><span className={styles.nextLabel}>NOW</span><span data-testid="now-line">{pairNames(current.assignments)}</span></div> : <div className={styles.nextStrip} data-empty={!nextWork} data-kept={several || undefined}><span className={styles.nextLabel}>UP NEXT <Icon name="arrow" size={16} /></span><span>{upNext}</span></div>}
       </>}
 
       {view === 'context' && <section className={styles.contextSection} aria-label="Workout context">

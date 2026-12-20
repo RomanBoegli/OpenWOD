@@ -19,11 +19,14 @@ describe('preferences', () => {
     expect(normalisePreferences({ funButtons: true }).funButtons).toBe(true);
     expect(normalisePreferences({ funButtons: false }).funButtons).toBe(false);
   });
-  it('keeps the announcement of the next movement on unless it was switched off (AUD-03)', () => {
+  it('keeps the announcement of the next movement and its early place on the stage on unless they were switched off (AUD-03, UI-34)', () => {
     expect(defaultPreferences.announceNext).toBe(true);
     expect(normalisePreferences({}).announceNext).toBe(true);
     expect(normalisePreferences({ announceNext: 0 }).announceNext).toBe(true);
     expect(normalisePreferences({ announceNext: false }).announceNext).toBe(false);
+    expect(defaultPreferences.earlyNext).toBe(true);
+    expect(normalisePreferences({ earlyNext: 'off' }).earlyNext).toBe(true);
+    expect(normalisePreferences({ earlyNext: false }).earlyNext).toBe(false);
   });
   it('accepts every offered beep tone, both recorded horns included, and falls back on an unknown one', () => {
     for (const [tone] of BEEP_TONES) expect(normalisePreferences({ beepTone: tone }).beepTone).toBe(tone);

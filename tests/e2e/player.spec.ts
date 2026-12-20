@@ -781,3 +781,115 @@ test.describe('player without a secure context', () => {
     expect((await page.locator('body').innerText()).trim()).not.toBe('');
   });
 });
+
+test.describe('the next movement comes in early (UI-34)', () => {
+  /** The line above the stations, which also counts the movement at its other end. */
+  const heading = (page: Page, text: string) => page.getByText(new RegExp(`^${text}`));
+  const tags = (page: Page) => page.getByRole('region', { name: /station$/i }).getByText('NEXT', { exact: true });
+  /** The label of the Up next line, which the heading COMING UP NEXT also contains. */
+  const upNext = (page: Page) => page.getByText('UP NEXT', { exact: true });
+  const nowLine = (page: Page) => page.getByTestId('now-line');
+  const clockBox = (page: Page) => page.getByTestId('primary-timer').evaluate(timer => { const box = timer.getBoundingClientRect(); return { top: Math.round(box.top), height: Math.round(box.height) }; });
+  const overflow = (page: Page) => page.locator('[data-performing=true] [data-wash]').evaluate(player => player.scrollHeight - player.clientHeight);
+  const play = async (page: Page, id: string) => {
+    await page.goto(`/#/wod/${id}/play`); await ready(page);
+    await page.getByRole('button', { name: 'Start workout', exact: true }).click();
+    await advance(page, 10_000);
+    await expect(page.getByRole('status')).toHaveText('Work');
+  };
+
+  test('AT-44: ten seconds before a timed movement ends its stations give way to the next ones, marked as next, and the movement under way becomes a line', async ({ page }) => {
+    // Two minutes of warm-up in a pair: High Knees, then Arm Circles, then Hip Hinges, a minute each with no rest between.
+    await play(page, 'partner-band-weight-upper-body');
+    await expect(page.getByTestId('movement-A')).toHaveText('High Knees');
+    await expect(heading(page, 'YOUR STATIONS')).toBeVisible();
+    await expect(upNext(page)).toBeVisible();
+    await advance(page, 49_000);
+    await expect(page.getByTestId('primary-timer')).toHaveText('00:11');
+    await expect(page.getByTestId('movement-A')).toHaveText('High Knees');
+    await expect(tags(page)).toHaveCount(0);
+    const before = await clockBox(page);
+
+    await advance(page, 1_000);
+    await expect(page.getByTestId('primary-timer')).toHaveText('00:10');
+    await expect(page.getByTestId('movement-A')).toHaveText('Arm Circles');
+    await expect(page.getByTestId('movement-B')).toHaveText('Arm Circles');
+    await expect(heading(page, 'COMING UP NEXT')).toBeVisible();
+    await expect(tags(page)).toHaveCount(2);
+    await expect(nowLine(page)).toHaveText('High Knees');
+    // One place per fact: the Up next line has given its place to the movement under way.
+    await expect(upNext(page)).toHaveCount(0);
+    // It is still that movement's time: the phase, the clock where it stood, and a frame that does not scroll.
+    await expect(page.getByRole('status')).toHaveText('Work');
+    expect(await clockBox(page)).toEqual(before);
+    expect(await overflow(page)).toBeLessThanOrEqual(1);
+
+    // A nudge back out of the last ten seconds takes it back, and the clock brings it in again.
+    await page.getByRole('button', { name: 'Back 10 seconds' }).click();
+    await expect(page.getByTestId('primary-timer')).toHaveText('00:20');
+    await expect(page.getByTestId('movement-A')).toHaveText('High Knees');
+    await expect(tags(page)).toHaveCount(0);
+    await expect(upNext(page)).toBeVisible();
+    await advance(page, 12_000);
+    await expect(page.getByTestId('movement-A')).toHaveText('Arm Circles');
+    // A pause changes nothing of it.
+    await page.getByRole('button', { name: 'Pause workout', exact: true }).click();
+    await expect(page.getByRole('status')).toHaveText('Workout paused');
+    await expect(nowLine(page)).toHaveText('High Knees');
+    await expect(tags(page)).toHaveCount(2);
+    await page.getByRole('button', { name: 'Resume workout', exact: true }).click();
+    await expect(page.getByRole('status')).toHaveText('Work');
+
+    // The boundary: the stations that came in are the ones the next movement starts with.
+    await advance(page, 8_000);
+    await expect(page.getByTestId('primary-timer')).toHaveText('01:00');
+    await expect(page.getByTestId('movement-A')).toHaveText('Arm Circles');
+    await expect(heading(page, 'YOUR STATIONS')).toBeVisible();
+    await expect(tags(page)).toHaveCount(0);
+    await expect(nowLine(page)).toHaveCount(0);
+    await expect(upNext(page)).toBeVisible();
+    expect(await clockBox(page)).toEqual(before);
+  });
+
+  test('a solo station gives way the same, and nothing comes in before a rest that shows the next movement itself, in the context view or with the setting off', async ({ page }) => {
+    // Fight Gone Bad alone: five stations of a minute back to back, then a minute of rest.
+    await play(page, 'fight-gone-bad');
+    await expect(page.getByTestId('movement-A')).toHaveText('Wall Balls');
+    await advance(page, 51_000);
+    await expect(page.getByTestId('movement-A')).toHaveText('SDHP');
+    await expect(tags(page)).toHaveCount(1);
+    await expect(nowLine(page)).toHaveText('Wall Balls');
+    expect(await overflow(page)).toBeLessThanOrEqual(1);
+    // The context view lists what comes: its line stays Up next.
+    await page.getByRole('button', { name: 'Switch to context view' }).click();
+    await expect(upNext(page)).toBeVisible();
+    await expect(nowLine(page)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Switch to focus view' }).click();
+    await expect(nowLine(page)).toHaveText('Wall Balls');
+    // The fifth station ends in a minute of rest, which shows the next movement for its whole length.
+    await advance(page, 9_000);
+    for (let station = 2; station < 5; station++) await advance(page, 60_000);
+    await advance(page, 55_000);
+    await expect(page.getByTestId('primary-timer')).toHaveText('00:05');
+    await expect(page.getByTestId('movement-A')).toHaveText('Row');
+    await expect(tags(page)).toHaveCount(0);
+    await expect(upNext(page)).toBeVisible();
+
+    // The partner circuit rests ten seconds between its stations: the rest presents the next one.
+    await play(page, 'partner-circuit');
+    await advance(page, 35_000);
+    await expect(page.getByTestId('primary-timer')).toHaveText('00:05');
+    await expect(page.getByTestId('movement-A')).toHaveText('Row');
+    await expect(tags(page)).toHaveCount(0);
+
+    // Switched off in the settings, the stage keeps the movement under way to its end.
+    await page.goto('/#/settings/player');
+    await page.getByRole('switch', { name: /^Next movement early/ }).uncheck();
+    await play(page, 'partner-band-weight-upper-body');
+    await advance(page, 55_000);
+    await expect(page.getByTestId('primary-timer')).toHaveText('00:05');
+    await expect(page.getByTestId('movement-A')).toHaveText('High Knees');
+    await expect(tags(page)).toHaveCount(0);
+    await expect(upNext(page)).toBeVisible();
+  });
+});

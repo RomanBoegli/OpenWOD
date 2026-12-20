@@ -4,6 +4,7 @@ import shipHornUrl from './assets/ship-horn.m4a';
 import partyHornUrl from './assets/dj-airhorn.m4a';
 import { isAbbreviated, movementKey, movementSlug } from '../../../packages/domain/src/catalogue';
 import { seedMovements } from '../../../packages/domain/src/movements';
+import { SHORT_REST_MS, straightAfter } from './next-up';
 
 export type SoundMode = 'voice' | 'beeps' | 'silent';
 /**
@@ -46,8 +47,6 @@ for (const record of seedMovements) if (record.spokenName && !RECORDED_TEXT.has(
 type Assignment = { A: Lane; B?: Lane };
 /** One clip of an announcement and the pause after it, in seconds. */
 type Spoken = { buffer: AudioBuffer; gap: number };
-/** A rest this short carries no names: they would run into its countdown (AUD-04). */
-const SHORT_REST_MS = 5000;
 /** A rest from this length on says its names a second time, before its countdown (AUD-03). */
 const LONG_REST_MS = 30_000;
 /** The preview of what comes next ends this long before the "three" of the countdown, in seconds. */
@@ -702,11 +701,10 @@ export class WorkoutAudio {
    */
   private previewOf(projection: Projection, clocks: ClockValues): Assignment | undefined {
     if (!this.previewNext || this.nameless || this.mode !== 'voice' || projection.status !== 'running' || projection.clockScope !== 'slot') return undefined;
+    if (projection.current.phase === 'work') return straightAfter(projection)?.assignments;
     const next = projection.nextWork;
-    if (!next?.assignments) return undefined;
-    if (next.sectionIndex !== projection.current.sectionIndex && projection.section.transitionAfter === 'manualReady') return undefined;
-    if (projection.current.phase === 'work') return projection.restBeforeNextMs <= SHORT_REST_MS ? next.assignments : undefined;
-    return clocks.durationMs >= LONG_REST_MS ? next.assignments : undefined;
+    if (!next?.assignments || clocks.durationMs < LONG_REST_MS) return undefined;
+    return next.sectionIndex !== projection.current.sectionIndex && projection.section.transitionAfter === 'manualReady' ? undefined : next.assignments;
   }
 
   /**

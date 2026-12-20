@@ -18,10 +18,12 @@ Record the device, OS version, browser and the result of each line in the releas
 - [ ] Voices keep playing while the screen is locked for a few seconds and after it is unlocked.
 - [ ] A phone call or notification sound during a workout does not stop the clock, and cues resume afterwards.
 - [ ] The two-metre test: the next movement is readable and the countdown is audible from the far side of the room with music playing at a normal level.
+- [ ] In a session whose timed movements follow each other without a rest: “Next.” and the movement are heard before the countdown and end before the “three”, in each of the voices you use, and a pair with the same movement hears “Both” once.
 
 ## Screen and layout
 
 - [ ] The player fills the screen in portrait and landscape without clipping, at the device's default text size and one size larger.
+- [ ] Ten seconds before a timed movement ends, the next movement takes the stage with its Next tags: from two metres it is clear which is next and which is now, on the tablet and on the phone, and the clock has not moved.
 - [ ] Turn the tablet mid-slot, both ways, in the browser and in the installed app: the layout follows at once, nothing scrolls, and the transport controls stay inside the ring.
 - [ ] Screen wake lock keeps the display on for a whole 20-minute session ("Screen stays awake" in the player).
 - [ ] Added to the home screen (iOS and Android): the app opens, plays audio after one tap, and keeps its data.
