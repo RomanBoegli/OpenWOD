@@ -64,10 +64,31 @@ function restorable({ checkpoint, progress }: Recovery): boolean {
   try { WorkoutEngine.fromSnapshot(compileWorkout(checkpoint.workout), applyProgress(structuredClone(checkpoint.snapshot), progress), () => 0); return true; } catch { return false; }
 }
 
-/** Sessions that were moving when the page went away, newest first. */
+const ENDED_KEY = 'openwod.ended.v1';
+/** How many ended sessions are remembered: far more than a device can end before their checkpoints are gone. */
+const ENDED_KEPT = 20;
+function endedSessions(): string[] {
+  try { const stored: unknown = JSON.parse(localStorage.getItem(ENDED_KEY) ?? '[]'); return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : []; } catch { return []; }
+}
+const keepEnded = (ids: string[]) => { try { localStorage.setItem(ENDED_KEY, JSON.stringify(ids.slice(0, ENDED_KEPT))); } catch { /* No storage: the checkpoint's own removal has to do. */ } };
+
+/**
+ * Notes at once that a session has ended on this device and left no record to keep. Its checkpoint is removed by a
+ * storage transaction, which a page closed or reloaded in the same moment never finishes: the checkpoint, written while
+ * the session still ran, would then be offered as an interrupted session. This note is written within the call, so it
+ * is there whatever happens to the page, and listRecoveries leaves such a session out and removes what is left of it.
+ */
+export function markEnded(sessionId: string) { keepEnded([sessionId, ...endedSessions().filter(id => id !== sessionId)]); }
+/** A session written to this device again (claimed back from another one) is no longer over here. */
+const unmarkEnded = (sessionId: string) => { const ids = endedSessions(); if (ids.includes(sessionId)) keepEnded(ids.filter(id => id !== sessionId)); };
+
+/** Sessions that were moving when the page went away, newest first. One that has ended since (markEnded) is none of them. */
 export async function listRecoveries(): Promise<Recovery[]> {
   const [checkpoints, progress] = await Promise.all([idbGetAll<Checkpoint>('checkpoints'), idbGetAll<Progress>('progress')]);
+  const ended = new Set(endedSessions());
+  for (const { sessionId } of checkpoints) if (ended.has(sessionId)) void clearSession(sessionId).catch(() => undefined);
   return checkpoints
+    .filter(checkpoint => !ended.has(checkpoint.sessionId))
     .filter(checkpoint => checkpoint.status !== 'completed' && checkpoint.status !== 'aborted' && checkpoint.status !== 'ready')
     .sort((a, b) => (b.savedAt ?? '').localeCompare(a.savedAt ?? ''))
     .map((checkpoint): Recovery => { const record = progress.find(item => item.sessionId === checkpoint.sessionId); return { checkpoint, ...(record && record.checkpointRevision === checkpoint.revision ? { progress: record } : {}) }; })
@@ -103,6 +124,7 @@ export async function finishSession(sessionId: string, record?: SessionRecord): 
  * refuses aborts the transaction instead of leaving the checkpoint written alone.
  */
 export function adoptSession(checkpoint: Checkpoint, progress?: Progress): Promise<void> {
+  unmarkEnded(checkpoint.sessionId);
   return transaction(['checkpoints', 'progress'], 'readwrite', async get => {
     get('checkpoints').put(checkpoint);
     if (progress && progress.sessionId === checkpoint.sessionId && progress.checkpointRevision === checkpoint.revision) get('progress').put(progress);

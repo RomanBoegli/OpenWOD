@@ -1,10 +1,10 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bundledWorkout } from '../../packages/domain/src/bundled';
 import { compileWorkout } from '../../packages/domain/src/compiler';
 import { WorkoutEngine } from '../../packages/engine/src';
-import { adoptSession, applyProgress, lastSaved, listRecoveries, writeCheckpoint, writeProgress, type Checkpoint, type Progress } from '../../apps/web/src/data/checkpoints';
+import { adoptSession, applyProgress, lastSaved, listRecoveries, markEnded, writeCheckpoint, writeProgress, type Checkpoint, type Progress } from '../../apps/web/src/data/checkpoints';
 import { closeIdb, idbGet, idbGetAll } from '../../apps/web/src/data/idb';
 
 const fran = bundledWorkout('fran');
@@ -115,5 +115,39 @@ describe('checkpoints: a saved session this build cannot restore', () => {
     expect((await listRecoveries()).map(item => item.checkpoint.sessionId)).toEqual(['good']);
     // Left where it was: a later build may read it.
     expect(await idbGet('checkpoints', 'damaged')).toBeDefined();
+  });
+});
+
+describe('checkpoints: a session that ended while its checkpoint could not be removed', () => {
+  const stored = new Map<string, string>();
+  beforeEach(async () => {
+    await closeIdb(); globalThis.indexedDB = new IDBFactory();
+    stored.clear();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); } });
+  });
+  afterEach(async () => { vi.unstubAllGlobals(); await closeIdb(); });
+
+  it('is not offered as interrupted, and what is left of it is removed', async () => {
+    // The page went away between the end of the session and the transaction that removes its checkpoint: the note is there, the rows too.
+    const ended = held('ended', 1, '2026-12-20T20:57:21.000Z'), other = held('other', 0, '2026-12-20T20:50:00.000Z');
+    await writeCheckpoint(ended.checkpoint); await writeProgress(ended.progress); await writeCheckpoint(other.checkpoint);
+    expect((await listRecoveries()).map(item => item.checkpoint.sessionId)).toEqual(['ended', 'other']);
+    markEnded('ended');
+    expect((await listRecoveries()).map(item => item.checkpoint.sessionId)).toEqual(['other']);
+    await expect.poll(() => idbGetAll<Checkpoint>('checkpoints').then(rows => rows.map(row => row.sessionId))).toEqual(['other']);
+    expect(await idbGetAll<Progress>('progress')).toEqual([]);
+  });
+
+  it('is offered again once it is claimed back from another device, and only the last twenty are remembered', async () => {
+    const claimed = held('s1', 2, '2026-12-20T21:00:00.000Z');
+    markEnded('s1');
+    await adoptSession(claimed.checkpoint, claimed.progress);
+    expect(await listRecoveries()).toEqual([claimed]);
+    for (let count = 0; count < 25; count++) markEnded(`session-${count}`);
+    expect(JSON.parse(stored.get('openwod.ended.v1')!)).toHaveLength(20);
+    expect(JSON.parse(stored.get('openwod.ended.v1')!)[0]).toBe('session-24');
+    // A note that is no list (written by something else, or damaged) hides nothing.
+    stored.set('openwod.ended.v1', '{"s1":true}');
+    expect(await listRecoveries()).toEqual([claimed]);
   });
 });

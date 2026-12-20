@@ -32,6 +32,28 @@ const expectOneSession = async (page: Parameters<typeof advance>[0], outcome: st
 };
 
 test.describe('checkpoints and recovery', () => {
+  test('a session ended a moment before the page goes away is not offered as interrupted', async ({ page }) => {
+    await page.goto(PLAYER); await ready(page);
+    await page.getByRole('button', { name: 'Start workout', exact: true }).click();
+    await advance(page, 10_000); await advance(page, 65_000);
+    await flush(page);
+    expect((await savedTimes(page)).checkpoints).toHaveLength(1);
+    // The page that goes away before the checkpoint's removal has been written, every time: this page removes nothing.
+    await page.evaluate(() => { IDBObjectStore.prototype.delete = function (this: IDBObjectStore) { return this.count(); } as unknown as IDBObjectStore['delete']; });
+    await page.getByRole('button', { name: 'End session', exact: true }).click();
+    await page.getByRole('dialog', { name: 'End this session?' }).getByRole('button', { name: 'End session' }).click();
+    await expect(page.getByRole('status')).toHaveText('Workout ended');
+    expect((await savedTimes(page)).checkpoints).toHaveLength(1);
+    // The reload opens the player of that workout again: a fresh one, with nothing to recover.
+    await page.reload(); await ready(page);
+    await expect(page.getByRole('status')).toHaveText('Ready when you are');
+    // The library has read what this device holds once the leftover is gone: only then is "no offer" an answer.
+    await page.goto('/#/');
+    await expect(page.getByRole('list', { name: 'Workouts' })).toBeVisible();
+    await expect.poll(async () => (await savedTimes(page)).checkpoints).toEqual([]);
+    await expect(page.getByRole('status', { name: 'Interrupted session' })).toHaveCount(0);
+  });
+
   test('AT-12: a reload in round 3 during B’s turn recovers paused with lane, round, clock and acks, then finishes Interrupted', async ({ page }) => {
     await page.goto(YGIG); await ready(page);
     await page.getByRole('button', { name: 'Start workout', exact: true }).click();

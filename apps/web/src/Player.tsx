@@ -25,7 +25,7 @@ import { deviceId } from './data/device';
 import { stillOnly as reducedMotion, useCameo } from './cameo';
 import { DATA_MODE } from './data/mode';
 import { PACK_EXTENSION, serialisePackFile, type WorkoutPack } from '../../../packages/domain/src/pack';
-import { elapsedText, lastSaved, type Recovery } from './data/checkpoints';
+import { elapsedText, lastSaved, markEnded, type Recovery } from './data/checkpoints';
 import { sessionHeadline } from './data/live-sessions';
 import { REMOTE, type RemoteViewDraft } from './data/remote-control';
 import { REMOTE_CONTROLS, type RemoteLane } from '../../../packages/household/src/types';
@@ -515,14 +515,16 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
   useEffect(() => () => onPerformingChange(false), [onPerformingChange]);
 
   // Log the session once when it ends: completed always, an ended session when it covered enough of the plan.
+  // In the commit that shows the end, not after the paint: whoever leaves the page the moment the end shows finds the
+  // session noted as over (markEnded) and its record on the way.
   const logged = useRef<string | undefined>(undefined);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!terminal || logged.current === engine.sessionId) return;
     logged.current = engine.sessionId;
     const activeMs = engine.readClocks().activeMs;
     const outcome = sessionOutcome(status, projection.results);
     const interrupted = engine.events.some(event => event.type === 'recovered');
-    if (!interrupted && !countsAsDone(outcome, activeMs, plan.durationMs, plan.durationKind === 'open')) { onSessionClear?.(engine.sessionId); return; }
+    if (!interrupted && !countsAsDone(outcome, activeMs, plan.durationMs, plan.durationKind === 'open')) { markEnded(engine.sessionId); onSessionClear?.(engine.sessionId); return; }
     const finishedAt = new Date().toISOString();
     onSessionEnd(roundSessionTimes({ id: engine.sessionId, workoutId: workout.id, workoutRevision: workout.revision, title: workout.title, startedAt: startedAt.current ?? finishedAt, finishedAt, outcome, interrupted, modified: projection.modified, completion: outcome === 'aborted' ? abortedCompletion(activeMs, plan.durationMs, plan.durationKind === 'open') : 1, activeMs, results: projection.results, events: engine.events, workout, deviceId: deviceId() }));
   }, [terminal, status, engine, plan, workout, projection.results, projection.modified, onSessionEnd, onSessionClear, startedAt]);
