@@ -5,6 +5,8 @@ on:
   workflow_dispatch:
 # Read-only by default: only the jobs that push to the registry (image, manifest) get write access to packages, so the
 # jobs that run npm, Playwright and pip-installed Piper hold a token that cannot overwrite an image or `latest`.
+# No job restores an npm or browser cache: whatever another run left there would execute beside the registry login or the
+# files Pages publishes. Only the two voice caches stay, which hold audio and models rendered on main by the Cues workflow.
 permissions:
   contents: read
 jobs:
@@ -33,7 +35,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-          cache: npm
       - run: npm ci
       # The static shape must build before anything is published; the static job below builds it again with the voices.
       - run: npm run build:static
@@ -68,13 +69,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-          cache: npm
       - run: npm ci
-      - name: Cache production test browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .cache/ms-playwright
-          key: browsers-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/@playwright/test/package.json') }}
       # Bounded: the apt step inside --with-deps twice hung on a slow Ubuntu mirror until the 40-minute job timeout.
       # A re-run lands on another runner with another mirror, so the step fails fast instead of retrying on the same one.
       - name: Install production test browsers
@@ -234,7 +229,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-          cache: npm
       - run: npm ci
       # The voices depend on these three files only (the same ones the Dockerfile's cues stage copies). cues.yml warms the
       # key on main, because a cache saved by one tag is not visible to the next tag but main's caches are.
@@ -282,11 +276,6 @@ jobs:
           entry="$(grep -o 'assets/index-[A-Za-z0-9_-]*\.js' dist/static/index.html | head -n 1)"
           test -n "$entry" || { echo "No assets/index-*.js in dist/static/index.html"; exit 1; }
           echo "entry=$entry" >> "$GITHUB_OUTPUT"
-      - name: Cache production test browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .cache/ms-playwright
-          key: browsers-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/@playwright/test/package.json') }}
       # Bounded for the same reason as in the image job: a hung apt mirror fails fast instead of eating the job timeout.
       - name: Install production test browsers
         timeout-minutes: 10

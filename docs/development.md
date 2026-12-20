@@ -81,6 +81,7 @@ Its branches run the Check workflow through their pull request alone.
 The Dockerfile's base image is not in Dependabot's reach, because its `FROM` lines read `NODE_IMAGE`: it moves by hand with `.nvmrc` and the `node` package, and the image scan reports when it should.
 Every action is pinned to a full commit with its version in a comment, so a moved tag cannot change what a workflow runs. Dependabot updates both together.
 A checkout keeps no token on disk (`persist-credentials: false`), so a dependency's install script cannot read one.
+The release workflow restores no npm or browser cache, since what another run left there would execute beside the registry login or the files Pages publishes; only the two voice caches stay, and their cache-poisoning findings are dismissed with that reason.
 A new dependency is read before it is added, since no scan sees what a fresh release hides.
 Download its tarball without installing it (`curl` the `dist.tarball` of `npm view`), compare its hash with the registry's, and read the manifest for dependencies and install scripts and the shipped code for network, file, process and dynamic-code access; compare it with the previous version when the release is recent or follows a long silence.
 Then install it exact with `--ignore-scripts`, check that the lockfile's hash is the one read, and write what was looked at into `docs/validation.md`.
