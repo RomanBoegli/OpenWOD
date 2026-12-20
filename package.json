@@ -52,7 +52,7 @@
     "@fastify/static": "10.1.12",
     "@sinclair/typebox": "0.34.52",
     "ajv": "8.20.0",
-    "fastify": "5.12.7",
+    "fastify": "5.12.9",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "yaml": "2.9.1"
