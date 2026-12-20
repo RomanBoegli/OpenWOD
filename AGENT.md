@@ -1,6 +1,6 @@
 # Home Workout Player System Requirements and Implementation Plan
 
-Version 1.27 · 20 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
+Version 1.28 · 20 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
 
 Build a self-hosted responsive web application for collecting, composing, sharing, and performing home workouts, especially solo and partner CrossFit-style and HYROX-style sessions. Initial development and UX review take place in desktop Safari and Firefox, including a Safari window occupying approximately half a monitor. The same application adapts to iPad, iPhone, and other narrow viewports. A shared iPad placed approximately two metres away remains an intended workout display. The app combines a reusable workout library with an execution engine, a context-sensitive player, a perimeter timer, and spoken cues.
 
@@ -517,6 +517,7 @@ With either horn the clock SHALL hold at each timed boundary for the length of t
 **AUD-03** The default sequence SHALL announce tasks during prep/rest, use short boundary cues such as Go/Rest/Switch, and count down the final three seconds. Long exercise descriptions SHALL not delay an interval boundary. Spoken aliases SHALL support short, pronounceable movement names.
 
 **AUD-04** Paired announcements SHALL identify both athletes, for example “A: row. B: swings.” If the available rest is too short, shorten or omit the preview and retain the boundary cue. The visual display remains authoritative.
+Since 1.9.0 a pair whose two lanes would be spoken alike SHALL hear the movement once, as “Both. Arm circles.”: alike is the spoken name, or the written one where there is none, whatever its case; loads, targets and notes are not spoken and may differ. This holds wherever a pair is announced: in prep, at the start of a rest, at the start of a movement ended by Done, in the preview after an early EMOM Done and in the sample of the settings. “Both.” is a recorded cue of every voice pack, and a solo session is announced without any prefix.
 
 **AUD-05** Cue priority SHALL be: stop/pause and terminal events; transition cue; final countdown; next-task preview; optional encouragement. At most one spoken utterance plays at a time. Pause, seek, skip, and recovery SHALL cancel obsolete queued speech.
 
@@ -849,6 +850,7 @@ A review of the whole codebase in eight areas (engine and compiler, household se
 - A phone as a remote for a running session (ENG-16, AT-42, issue #4): Done, Switch, Pause, Resume, Start next block and the round counter from a second device, which shows what the running device shows and never takes the session over. Server shape only.
 - The running device offers the remote's address as a QR code. One new build dependency draws it, `uqr` 0.1.3 (MIT, no dependencies of its own, no install script), bundled into the page; its published file was read in full before it was added and is pinned by its hash in the lockfile.
 - The server relays the remote through event streams and stores nothing of it: no migration.
+- A pair with the same movement hears it once: “Both. Arm Circles.” (AUD-04, issue #18). The voice packs record one more cue, `both`, 18 in all; a pack rendered before lacks it and is completed by `npm run cues:generate`, which renders only what is missing.
 - The browser suite runs what a change reaches. The Check workflow chooses the tests from the changed files and the import graph, starts no browser job for a commit no browser loads, and runs the projects as jobs side by side; the whole suite runs every Monday, on a manual run, and inside every release, which no longer accepts an earlier green Check. The static projects leave out the 44 layout tests the server shape already measures, and the screenshot pass is listed with `SCREENS=1` only: 780 listed tests instead of 1416.
 
 **Schema and storage versions today.**

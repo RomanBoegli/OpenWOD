@@ -32,10 +32,10 @@ export function hornSpan(length: number, duration: number): number {
 /** How long a Start waits for the sound at most, in milliseconds: for the output and for the recordings (see whenReady). */
 const START_WAIT_MS = 2000;
 export type CueSource = 'clips' | 'device';
-export type CueName = 'get-ready' | 'go' | 'rest' | 'switch' | 'three' | 'two' | 'one' | 'paused' | 'resume' | 'complete' | 'a' | 'b' | 'next' | 'last-interval' | 'a-waiting' | 'b-waiting' | 'ended';
+export type CueName = 'get-ready' | 'go' | 'rest' | 'switch' | 'three' | 'two' | 'one' | 'paused' | 'resume' | 'complete' | 'a' | 'b' | 'both' | 'next' | 'last-interval' | 'a-waiting' | 'b-waiting' | 'ended';
 /** A recorded voice pack: fixed cues plus, when `names` is set, one clip per bundled movement under names/<id>.mp3 and one per alias under names/text/<slug>.mp3. */
 export interface CuePack { id: string; label: string; voice?: string; names?: number }
-export const CUE_NAMES: CueName[] = ['get-ready', 'go', 'rest', 'switch', 'three', 'two', 'one', 'paused', 'resume', 'complete', 'a', 'b', 'next', 'last-interval', 'a-waiting', 'b-waiting', 'ended'];
+export const CUE_NAMES: CueName[] = ['get-ready', 'go', 'rest', 'switch', 'three', 'two', 'one', 'paused', 'resume', 'complete', 'a', 'b', 'both', 'next', 'last-interval', 'a-waiting', 'b-waiting', 'ended'];
 type Lane = { name: string; spokenName?: string; movement?: string };
 /** The written names each bundled record's clip stands for: its name and its spoken name (the packs say `spokenName ?? name`). */
 const RECORDED = new Map(seedMovements.map(record => [record.id, [record.name, record.spokenName].filter((text): text is string => Boolean(text)).map(movementKey)]));
@@ -44,6 +44,8 @@ const RECORDED_TEXT = new Map<string, string>();
 for (const record of seedMovements) RECORDED_TEXT.set(movementKey(record.name), record.id);
 for (const record of seedMovements) if (record.spokenName && !RECORDED_TEXT.has(movementKey(record.spokenName))) RECORDED_TEXT.set(movementKey(record.spokenName), record.id);
 type Assignment = { A: Lane; B?: Lane };
+/** What is said of a lane: its spoken name where it has one, else the name as written. */
+const spokenText = (lane: Lane): string => lane.spokenName ?? lane.name;
 const COUNTDOWN: Record<1 | 2 | 3, CueName> = { 1: 'one', 2: 'two', 3: 'three' };
 
 const PREFERRED = /enhanced|premium|siri|natural|neural|hd\b/i;
@@ -454,15 +456,24 @@ export class WorkoutAudio {
     this.speak(text);
   }
 
+  /**
+   * A pair whose two lanes would be said alike is told once, as "Both" (AUD-04): the same words, whatever the case or the
+   * punctuation. Loads, targets and notes are not spoken, so they may differ.
+   */
+  private static shared(assignment: Assignment): boolean {
+    return assignment.B !== undefined && movementKey(spokenText(assignment.A)) === movementKey(spokenText(assignment.B));
+  }
+
   private static assignmentText(assignment: Assignment): string {
-    const name = (lane: Lane) => lane.spokenName ?? lane.name;
-    return assignment.B ? `A, ${name(assignment.A)}. B, ${name(assignment.B)}.` : `${name(assignment.A)}.`;
+    if (!assignment.B) return `${spokenText(assignment.A)}.`;
+    return WorkoutAudio.shared(assignment) ? `Both, ${spokenText(assignment.A)}.` : `A, ${spokenText(assignment.A)}. B, ${spokenText(assignment.B)}.`;
   }
 
   /**
    * Says who does what. With a recorded pack: the lead clips, then "A", the movement, "B", the movement, as clips in
    * sequence when the pack has every name; otherwise the device voice reads the names after the lead clips.
-   * Without a pack the device voice says everything, lead text included.
+   * Without a pack the device voice says everything, lead text included. A pair with the same movement hears "Both"
+   * and the movement once.
    */
   private announce(assignment: Assignment, leadText: string, leadClips: CueName[] = [], at = this.context?.currentTime ?? 0): 'clips' | 'mixed' | 'speech' {
     if (this.nameless) {
@@ -474,7 +485,7 @@ export class WorkoutAudio {
       let time = at;
       for (const name of leadClips) time = this.play(this.clips.get(name)!, time) + .1;
       const sequence: AudioBuffer[] = [];
-      const lanes: [CueName | undefined, Lane][] = assignment.B ? [['a', assignment.A], ['b', assignment.B]] : [[undefined, assignment.A]];
+      const lanes: [CueName | undefined, Lane][] = !assignment.B ? [[undefined, assignment.A]] : WorkoutAudio.shared(assignment) ? [['both', assignment.A]] : [['a', assignment.A], ['b', assignment.B]];
       const complete = lanes.every(([athlete, lane]) => {
         const buffer = this.names.get(this.nameKey(lane));
         if (!buffer) return false;

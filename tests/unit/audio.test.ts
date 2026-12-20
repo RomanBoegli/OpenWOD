@@ -107,7 +107,7 @@ it('beeps on every countdown second and boundary, lets the recorded word follow 
   expect(sources.filter(source => source.kind === 'clip').map(source => source.clip)).toEqual(['three', 'two', 'one', 'go', 'rest']);
   vi.runOnlyPendingTimers(); // Device speech waits for the recorded words before it.
   expect(spoken).toEqual(['A, Kettlebell Swings. B, Row.']);
-  expect(CUE_NAMES).toHaveLength(17);
+  expect(CUE_NAMES).toHaveLength(18);
   expect(audio.packs.map(pack => pack.id)).toEqual(['british', 'american']);
   audio.cuePack = 'american';
   await audio.preload();
@@ -555,4 +555,43 @@ it('keeps the voice chosen last when the one chosen before it finishes loading l
   const clips = [...(audio as unknown as { clips: Map<string, { name: string }> }).clips.values()].map(clip => clip.name);
   expect(clips).toHaveLength(CUE_NAMES.length);
   expect(clips.every(name => name.startsWith('american-'))).toBe(true);
+});
+
+/** The partner circuit with some of its four stations rewritten, by slot number. */
+function circuitWith(lanes: Record<number, { A: object; B: object }>): Workout {
+  const workout = structuredClone(partnerCircuit) as Workout;
+  const slots = (workout.sections[0].body as unknown as { body: { children: { assignments: object }[] } }).body.children;
+  for (const [slot, assignments] of Object.entries(lanes)) slots[Number(slot) - 1].assignments = structuredClone(assignments);
+  return workout;
+}
+
+it('AUD-04: a pair with the same movement hears it once, as Both, whatever its loads; a different name is said for each', async () => {
+  // Prep, 10 s before the first station: the same words in another case, and a load only B carries.
+  const same = setup({ started: 0, workout: circuitWith({ 1: { A: { name: 'Arm Circles' }, B: { name: 'arm circles', load: { value: 5, unit: 'kg' }, notes: 'Slow.' } } }) });
+  await same.audio.unlock(); same.spoken.length = 0;
+  same.audio.update(same.engine.project(), same.engine.readClocks());
+  expect(same.spoken).toEqual(['Get ready. Both, Arm Circles.']);
+  // What is spoken decides, not what is written: a spoken name of its own keeps the two apart.
+  const apart = setup({ started: 0, workout: circuitWith({ 1: { A: { name: 'Arm Circles' }, B: { name: 'Arm Circles', spokenName: 'Arm circles, backwards' } } }) });
+  await apart.audio.unlock(); apart.spoken.length = 0;
+  apart.audio.update(apart.engine.project(), apart.engine.readClocks());
+  expect(apart.spoken).toEqual(['Get ready. A, Arm Circles. B, Arm circles, backwards.']);
+});
+
+it('AUD-04: with a recorded voice the Both clip and one name clip stand for the pair, at the start of a rest too', async () => {
+  const lanes = { A: { name: 'Arm Circles' }, B: { name: 'Arm Circles' } };
+  const { audio, sources, spoken, engine, advance } = setup({ clips: true, started: 0, workout: circuitWith({ 1: lanes, 2: lanes }) });
+  await audio.unlock(); await audio.preload();
+  const key = audio.nameKey(lanes.A);
+  await audio.prepareNames([key]);
+  sources.length = 0; spoken.length = 0;
+  audio.update(engine.project(), engine.readClocks());
+  const clips = () => sources.filter(source => source.kind === 'clip' && !['three', 'two', 'one', 'go'].includes(source.clip!)).map(source => source.clip);
+  expect(clips()).toEqual(['get-ready', 'both', key]);
+  advance(10_000); audio.update(engine.project(), engine.readClocks());
+  advance(40_000); // Into the transition before the second station, which both share as well.
+  sources.length = 0;
+  audio.update(engine.project(), engine.readClocks());
+  expect(clips()).toEqual(['rest', 'both', key]);
+  expect(spoken).toEqual([]);
 });

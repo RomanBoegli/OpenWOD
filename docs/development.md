@@ -77,7 +77,7 @@ A change there is a change in behaviour and must be deliberate.
 
 ## Recorded voices
 
-`npm run cues:generate` renders five English voice packs with [Piper](https://github.com/OHF-Voice/piper1-gpl) into `apps/web/public/cues/<pack>/` (needs `uv` and `ffmpeg`. `CUE_PACKS=british` renders one): the fixed cues (Go, Rest, countdown, A, B, Next, Last interval, …) as `<cue>.mp3`, every bundled movement's spoken name under `names/<movement-id>.mp3`, and every alias under `names/text/<slug>.mp3`, about 1400 clips and 13 MB per pack.
+`npm run cues:generate` renders five English voice packs with [Piper](https://github.com/OHF-Voice/piper1-gpl) into `apps/web/public/cues/<pack>/` (needs `uv` and `ffmpeg`. `CUE_PACKS=british` renders one): the fixed cues (Go, Rest, countdown, A, B, Both, Next, Last interval, …) as `<cue>.mp3`, every bundled movement's spoken name under `names/<movement-id>.mp3`, and every alias under `names/text/<slug>.mp3`, about 1400 clips and 13 MB per pack.
 An alias of other words ("Plank rows" for Renegade rows) is recorded as written under `names/text/<slug>.mp3`, and so is a name a bundled workout writes differently from its record.
 `npm run workouts:bundle` lists them in `packages/domain/src/generated/cue-phrases.json`, and the app plays a record's clip only for the record's own name (AUD-10).
 An abbreviation ("DB RDLs", "C2B", "Row (cal)") gets no clip of its own: the app says it in full, with its record's clip.

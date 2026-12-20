@@ -28,6 +28,7 @@ const CUES: Record<string, string> = {
   complete: 'Workout complete. Well done.',
   a: 'A.',
   b: 'B.',
+  both: 'Both.',
   next: 'Next.',
   'last-interval': 'Last interval.',
   'a-waiting': 'A done. Waiting for B.',
