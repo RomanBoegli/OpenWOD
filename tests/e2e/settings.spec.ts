@@ -213,7 +213,8 @@ test.describe('workout view settings', () => {
     await page.goto('/');
     await expect(page.getByRole('list', { name: 'Workouts' }).getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Fran', exact: true }) })).toContainText('Brutal');
     await page.goto('/#/wod/fran/edit');
-    await expect(page.getByLabel('Projected difficulty: Brutal')).toBeVisible();
+    // The editor's own chip: until the library leaves, every card's chip carries the same label.
+    await expect(page.getByRole('complementary', { name: 'Summary' }).getByLabel('Projected difficulty: Brutal')).toBeVisible();
     await page.goto('/#/settings');
     await page.getByRole('button', { name: 'Reset to defaults' }).click();
     await expect(fran).toContainText('Hard');

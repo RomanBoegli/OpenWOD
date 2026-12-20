@@ -8,6 +8,11 @@ const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 
 const flush = (page: Page) => page.evaluate(() => window.__openwodTest!.flushCheckpoints());
 const engineStatus = (page: Page) => page.evaluate(() => window.__openwodTest!.snapshot().projection.status);
 const remote = (page: Page) => page.getByRole('region', { name: 'Remote', exact: true });
+/**
+ * The empty state by its own words. Right after a session ends, the phone can still show its last phase beside the
+ * "not listening" notice, two statuses at once, so "the status" would be ambiguous for a moment.
+ */
+const noSession = (page: Page) => remote(page).getByText('No session is running.');
 const tap = (page: Page, name: string | RegExp) => remote(page).getByRole('button', { name, exact: typeof name === 'string' });
 const away = (page: Page) => page.getByTestId('remote-away');
 /** An athlete's station on the running device. The copy that slides out when a step ends is hidden from every reader, so the role finds the live one alone. */
@@ -42,7 +47,7 @@ test.describe('a phone as a remote (ENG-16)', () => {
     try {
       // Opened before anything runs, the remote waits and finds the session by itself.
       await phone.goto('/#/remote');
-      await expect(remote(phone).getByRole('status')).toContainText('No session is running.');
+      await expect(noSession(phone)).toBeVisible();
       await start(page, 'fran');
       await advance(page, 5_000);
       await expect(page.getByTestId('movement-A')).toHaveText('Thrusters');
@@ -88,7 +93,7 @@ test.describe('a phone as a remote (ENG-16)', () => {
       for (const next of ['Pull-Ups', 'Thrusters', 'Pull-Ups']) { await tap(phone, 'Done').click(); await expect(phone.getByTestId('remote-movement-A')).toHaveText(next); await advance(page, 1_000); }
       await tap(phone, 'Done').click();
       await expect(page.getByRole('status')).toHaveText('Workout complete');
-      await expect(remote(phone).getByRole('status')).toContainText('No session is running.');
+      await expect(noSession(phone)).toBeVisible();
     } finally { await context.close(); }
   });
 
@@ -135,7 +140,7 @@ test.describe('a phone as a remote (ENG-16)', () => {
       // The iPad ends that session and starts another: the phone follows without a reload.
       await page.getByRole('button', { name: 'End session', exact: true }).first().click();
       await page.getByRole('dialog').getByRole('button', { name: 'End session', exact: true }).click();
-      await expect(remote(phone).getByRole('status')).toContainText('No session is running.');
+      await expect(noSession(phone)).toBeVisible();
       await start(page, 'double-amrap-10');
       await expect(phone.getByTestId('remote-phase')).toHaveText('AMRAP');
       await expect(remote(phone).locator('ol li')).not.toHaveCount(0);
