@@ -1,4 +1,4 @@
-ARG NODE_IMAGE=node:24.22.1-bookworm-slim
+ARG NODE_IMAGE=node:24.24.0-bookworm-slim
 
 # The deps, cues and build stages produce JavaScript, MP3 and other files that are the same for every architecture, so they
 # run on the building machine's own platform: a multi-architecture build on one machine renders the voices once instead of
