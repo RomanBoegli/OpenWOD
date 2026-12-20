@@ -40,6 +40,11 @@ Record the device, OS version, browser and the result of each line in the releas
 - [ ] Open the same session in a second tab: the second one offers Take over, the first one stops controlling.
 - [ ] Start a session on one device and open the app on another: the second one shows the running session with Continue here, and after Continue here and Resume the first one steps aside and names the device that continued (AT-34).
 - [ ] Finish the session on the second device: it appears in the logbook exactly once, and neither device offers it any more.
+- [ ] With a session running on the tablet, tap Remote there and scan the code with the phone's camera: the phone opens the remote, names the tablet and shows the movement (AT-42).
+- [ ] Tap Done, Pause and Resume on the phone: the tablet follows within a moment, and the phone's clock stays within a second of the tablet's over a whole block.
+- [ ] Lock the tablet's screen: the phone says the tablet is not listening. Unlock it and open the session: the phone's buttons work again without a reload.
+- [ ] Lock the phone for a minute mid-session and unlock it: the remote shows the current movement within a few seconds, without a reload.
+- [ ] Pause from the phone and wait longer than the tablet's auto-lock: its screen stays on, and Resume from the phone continues.
 - [ ] Turn off Wi-Fi mid-session, finish, turn it on: the session appears in the logbook exactly once and the "changes waiting" pill clears.
 - [ ] Put the phone in a pocket with the screen locked for two minutes: on unlock the session is paused or still running, never jumped ahead.
 

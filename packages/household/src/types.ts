@@ -63,3 +63,59 @@ export interface LiveSessionPut { deviceId: string; deviceLabel: string; checkpo
 export interface LiveSessionClaim { deviceId: string; deviceLabel: string }
 /** What the server holds after a PUT: the stored checkpoint's revision and time, which stay behind when a stale one was ignored. */
 export interface LiveSessionAck { id: string; generation: number; revision: number; savedAt: string }
+
+// ---- Remote (ENG-16) ---------------------------------------------------------------------------------------
+// The wire shapes of the remote: a second device sends a few commands to the session another device runs, without
+// taking it over. Server shape only, and nothing of it is stored: the server relays between open connections.
+
+/** What a remote may send. Starting, ending and moving about in a session stay with the device that runs it. */
+export const REMOTE_COMMANDS = ['done', 'switch', 'pause', 'resume', 'ready', 'count', 'undoCount'] as const;
+export type RemoteCommandType = typeof REMOTE_COMMANDS[number];
+/** The buttons a remote can show, named like the engine's controls. */
+export const REMOTE_CONTROLS = ['done', 'done:A', 'done:B', 'switch', 'pause', 'resume', 'ready', 'count:round', 'count:rep', 'undoCount'] as const;
+export type RemoteControl = typeof REMOTE_CONTROLS[number];
+/** One athlete's station as the running device shows it: the movement, its target and load as text, and the lane's state ("DONE · WAITING"). */
+export interface RemoteLane { name: string; target?: string; load?: string; note?: string; state?: string; resting?: boolean }
+/** `ms` is the big clock when the view was sent. `down` and `up` move on while `running`; `still` stands. */
+export interface RemoteClock { ms: number; direction: 'down' | 'up' | 'still'; running: boolean; caption: string }
+/**
+ * The session as its device shows it, reduced to what a remote draws. The running device writes it from what is on its
+ * own screen, so the two never disagree about a label; the server only bounds it.
+ */
+export interface RemoteView {
+  /** The step on screen. A command names it, and the engine refuses one for a step that has passed. */
+  occurrenceId: string;
+  status: Status;
+  title: string;
+  block: string;
+  phase: string;
+  /** What the phase label's colour stands for on the running device. */
+  tone: 'work' | 'rest' | 'prep' | 'paused' | 'ready' | 'complete';
+  position: string;
+  heading: string;
+  pair: boolean;
+  names: { A: string; B: string };
+  lanes?: { A?: RemoteLane; B?: RemoteLane };
+  /** A block's whole list (AMRAP, you-go-I-go), one line per movement and athlete. */
+  tasks?: { A: string; B?: string }[];
+  next?: string;
+  controls: RemoteControl[];
+  doneLabel: string;
+  switchLabel: string;
+  counter?: { rounds: number; reps: number };
+  clock: RemoteClock;
+}
+/** A tap on a remote. `id` makes a repeat harmless, `from` names the remote on the running device. */
+export interface RemoteCommand { id: string; type: RemoteCommandType; occurrenceId: string; athlete?: 'A' | 'B'; unit?: 'round' | 'rep'; from?: string }
+/** What the running device did with a command. */
+export interface RemoteHandled { id: string; accepted: boolean }
+/** PUT body of the running device: its view, and the commands it has dealt with since its last report. */
+export interface RemoteReport { deviceId: string; view?: RemoteView; handled?: RemoteHandled[] }
+/** What the running device hears about its remotes: how many pages are open, and the devices' names. */
+export interface RemoteWatchers { count: number; labels: string[] }
+/**
+ * One live session as a remote sees it. `listening` says whether the device that runs it holds its connection, so a
+ * command can reach it; `view` is that device's last report and `ageMs` how long ago the server received it.
+ */
+export interface RemoteSession { id: string; workoutId: string; title: string; status: Status; deviceId: string; deviceLabel: string; listening: boolean; view?: RemoteView; ageMs?: number }
+export interface RemoteState { sessions: RemoteSession[] }

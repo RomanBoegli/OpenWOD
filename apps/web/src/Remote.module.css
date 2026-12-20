@@ -1,0 +1,58 @@
+/* The remote (ENG-16): a session's buttons on a second device. One column, thumb-sized, nothing that scrolls sideways. */
+.remote { --phase-color: var(--phase-work); display: grid; gap: 16px; width: min(560px, 100%); margin: 0 auto; padding-bottom: 24px; }
+.remote[data-tone=rest] { --phase-color: var(--phase-rest); }
+.remote[data-tone=paused] { --phase-color: var(--phase-paused); }
+.remote[data-tone=prep], .remote[data-tone=ready] { --phase-color: var(--ink-2); }
+.sessions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sessions button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-text); }
+.empty { display: grid; gap: 6px; padding: 40px 18px; border: 1px dashed var(--line-2); border-radius: 16px; text-align: center; color: var(--ink-2); }
+.empty strong { font-size: 17px; color: var(--ink); }
+.empty p { margin: 0; font-size: 13px; }
+.head { display: grid; gap: 4px; }
+.eyebrow { font-size: 10px; font-weight: 700; letter-spacing: 2.1px; color: var(--ink-3); }
+.head h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.6px; line-height: 1.15; }
+.position { font-size: 11px; font-weight: 700; letter-spacing: 1.5px; color: var(--ink-3); }
+.clockBlock { display: grid; justify-items: center; gap: 2px; padding: 14px 12px 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface-1); }
+.phase { color: var(--phase-color); font-size: 14px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; text-align: center; }
+.clock { font-size: clamp(64px, 22vw, 104px); font-weight: 650; letter-spacing: -3px; line-height: 1.05; font-variant-numeric: tabular-nums; color: var(--ink); }
+.remote[data-live=false] .clock { color: var(--ink-3); }
+.caption { font-size: 10px; font-weight: 700; letter-spacing: 1.6px; color: var(--ink-3); }
+.stage { display: grid; gap: 8px; }
+.heading { font-size: 10px; font-weight: 700; letter-spacing: 1.8px; color: var(--ink-3); }
+.lanes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.lanes[data-count="2"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.lane { min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
+.lane[data-resting] { opacity: .6; }
+.athlete { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.badge { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--hover); font-weight: 700; }
+.lane h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.4px; line-height: 1.2; overflow-wrap: anywhere; }
+.target { margin-top: 4px; font-size: 26px; font-weight: 700; letter-spacing: -.8px; font-variant-numeric: tabular-nums; }
+.load { margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.lane p { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+.state { display: inline-block; margin-top: 8px; padding: 4px 8px; border-radius: 7px; background: color-mix(in srgb, var(--phase-rest) 15%, transparent); color: var(--phase-rest); font-size: 10px; font-weight: 700; letter-spacing: 1.2px; }
+.tasks { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: task; }
+.tasks li { counter-increment: task; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 4px 8px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface-2); font-size: 14px; font-weight: 600; }
+.tasks[data-pair=true] li { grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr); }
+.tasks li::before { content: counter(task); color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.big, .small { display: inline-flex; align-items: center; justify-content: center; gap: 10px; border-radius: 16px; font-weight: 700; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.big { flex: 1 1 100%; min-height: 96px; padding: 16px 20px; border: 1px solid var(--accent-border); background: var(--accent-fill); color: var(--accent-ink); font-size: 24px; letter-spacing: -.3px; }
+.big[data-control^="done:"] { flex-basis: calc(50% - 5px); font-size: 19px; }
+.small { flex: 1 1 calc(50% - 5px); min-height: 60px; padding: 10px 16px; border: 1px solid var(--line-2); background: var(--surface-5); color: var(--ink); font-size: 16px; }
+.big:active:not(:disabled), .small:active:not(:disabled) { transform: scale(.98); }
+.big:disabled, .small:disabled { opacity: .5; }
+.big[data-pending], .small[data-pending] { opacity: .8; }
+.big[data-pending] svg, .small[data-pending] svg { animation: remote-spin .8s linear infinite; }
+@keyframes remote-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .big[data-pending] svg, .small[data-pending] svg { animation: none; } }
+.counter { flex: 1 1 100%; display: flex; justify-content: center; gap: 28px; font-variant-numeric: tabular-nums; }
+.counter span { display: flex; align-items: baseline; gap: 6px; }
+.counter strong { font-size: 40px; font-weight: 700; letter-spacing: -1.5px; }
+.counter small { font-size: 12px; font-weight: 600; letter-spacing: 1px; color: var(--ink-3); text-transform: uppercase; }
+.note { margin: 0; padding: 12px 14px; border: 1px solid var(--notice-border); border-radius: 10px; background: var(--notice-bg); color: var(--notice-text); font-size: 13px; }
+.next { display: grid; gap: 4px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink-2); }
+.next span { font-size: 10px; font-weight: 700; letter-spacing: 1.8px; color: var(--ink-3); }
+/* The dialog on the running device: the code to scan. Black on white whatever the theme, which is what a camera reads. */
+.code { display: block; width: min(260px, 100%); height: auto; margin: 18px auto 12px; border-radius: 12px; }
+.address { margin: 0 0 12px; text-align: center; font-size: 13px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; user-select: all; }
+.connected { margin: 0; text-align: center; font-size: 13px; font-weight: 600; color: var(--accent-text); }

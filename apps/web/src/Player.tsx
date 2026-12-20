@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { FILE_EXTENSION, serialiseWorkoutFile, type Workout } from '../../../packages/domain/src';
 import { bundledWorkouts } from '../../../packages/domain/src/bundled';
-import { prescriptionText } from '../../../packages/domain/src/prescription';
+import { levelsText, prescriptionText } from '../../../packages/domain/src/prescription';
 import type { Assignments, ExecutionPlan, Occurrence, TaskItem, Timing } from '../../../packages/domain/src/compiler';
 import { FORMAT_LABELS, type Prescription, type SectionFormat } from '../../../packages/domain/src/schema';
 import { displayTime, overallProgress, warningLevel, washDrain, washMorph, type ClockScope, type ClockValues, type Control, type SectionResult } from '../../../packages/engine/src';
@@ -27,6 +27,9 @@ import { DATA_MODE } from './data/mode';
 import { PACK_EXTENSION, serialisePackFile, type WorkoutPack } from '../../../packages/domain/src/pack';
 import { elapsedText, lastSaved, type Recovery } from './data/checkpoints';
 import { sessionHeadline } from './data/live-sessions';
+import { REMOTE, type RemoteViewDraft } from './data/remote-control';
+import { REMOTE_CONTROLS, type RemoteLane } from '../../../packages/household/src/types';
+import { RemoteDialog } from './RemoteDialog';
 import { holdSessionLock } from './data/session-lock';
 import type { LiveOffers } from './data/use-live-sessions';
 import { rateDifficulty } from '../../../packages/domain/src/difficulty';
@@ -114,6 +117,12 @@ interface StageLive {
   act: (type: 'done' | 'switch' | 'skipTurn' | 'finish' | 'count' | 'undoCount', extra?: { athlete?: Role; unit?: 'round' | 'rep' }) => void;
 }
 
+/** Whether the stage shows a control. A quick timer keeps the round counter of an AMRAP and the Done that stops a For time clock; an interval's Done has nothing to report. */
+const stageShows = (station: Pick<Station, 'controls' | 'format'>, plain: boolean | undefined, control: Control): boolean => station.controls.includes(control) && !(plain && control === 'done' && station.format !== 'forTime');
+const doneText = (station: Pick<Station, 'timing' | 'format'>): string => station.timing === 'interval' ? 'Done · rest until next' : station.format === 'strength' ? 'Set done' : 'Done';
+/** A text of the remote's view, cut to what the server takes. */
+const clip = (text: string, length: number): string => text.length > length ? `${text.slice(0, length - 1)}…` : text;
+
 /** Where a node stands inside the layer that floats over the frame. */
 const placeIn = (layer: HTMLElement, node: HTMLElement) => { const box = node.getBoundingClientRect(), frame = layer.getBoundingClientRect(); return { top: box.top - frame.top, left: box.left - frame.left, width: box.width }; };
 /** The engine's own list of the formats a block of which can be finished early. */
@@ -159,8 +168,7 @@ function planStations(plan: ExecutionPlan): Station[] {
 function StageBody({ station, look, live }: { station: Station; look: StageLook; live?: StageLive }) {
   const { names, loadUnit, pair, plain } = look;
   const sex = (role: Role) => look.loadsFor?.[role];
-  // A quick timer keeps the round counter of an AMRAP and the Done that stops a For time clock; an interval's Done has nothing to report.
-  const has = (control: Control) => station.controls.includes(control) && !(plain && control === 'done' && station.format !== 'forTime');
+  const has = (control: Control) => stageShows(station, plain, control);
   const unit = station.tasks ?? [];
   const turns = Boolean(station.tasks) && station.format === 'youGoIGo';
   const roles = (['A', 'B'] as const).filter(role => role === 'A' || pair);
@@ -207,7 +215,7 @@ function StageBody({ station, look, live }: { station: Station; look: StageLook;
       <p className={own.taskHint}>Tap a row to mark where you are. It never changes the clock.</p>
     </> : <div key={live?.lanesKey} ref={live?.lanes} className={styles.lanes} style={{ '--lane-count': pair ? 2 : 1 } as CSSProperties}>{roles.map(lane)}</div>}
     {(has('done') || has('switch') || has('finish') || has('count:round')) && <div className={own.actionBar} data-counter={Boolean(has('count:round') && station.counter)}>
-      {has('done') && <button className={own.bigAction} data-testid={live && 'done'} onClick={() => live?.act('done')}><Icon name="check" size={26} />{station.timing === 'interval' ? 'Done · rest until next' : station.format === 'strength' ? 'Set done' : 'Done'}</button>}
+      {has('done') && <button className={own.bigAction} data-testid={live && 'done'} onClick={() => live?.act('done')}><Icon name="check" size={26} />{doneText(station)}</button>}
       {has('switch') && <button className={own.bigAction} data-testid={live && 'switch'} onClick={() => live?.act('switch')}><Icon name="switch" size={26} />Switch to {names[station.switchTo ?? 'A']}</button>}
       {has('count:round') && station.counter && <div className={own.counter} aria-label={live && 'Round counter'}>
         <span className={own.counterValue}><strong data-testid={live && 'rounds'}>{station.counter.rounds}</strong><small>rounds</small></span>
@@ -296,7 +304,8 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
   const introShown = useRef<number>(undefined);
   /** The card of the block just finished has had its time (UI-24). */
   const [outroGone, setOutroGone] = useState(false);
-  const { engine, plan, projection, send, subscribeClock, soundError, wakeStatus, restart, checkpointStatus, startedAt, detach, pristine, elsewhere } = useWorkout(workout, audio, { recovery });
+  const { engine, plan, projection, send, subscribeClock, soundError, wakeStatus, restart, checkpointStatus, startedAt, detach, pristine, elsewhere, watchers, publishRemote } = useWorkout(workout, audio, { recovery });
+  const remoteDialog = useRef<HTMLDialogElement>(null);
   /** Who controls the session instead of this player: another tab (ENG-14), another device, or nobody because it was finished there (ENG-15). */
   const [takenOver, setTakenOver] = useState<{ by: 'tab' } | { by: 'device'; label: string } | { by: 'finished' }>();
   /** A claim of a session from another device is under way: one at a time. */
@@ -628,6 +637,37 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
     resting: format === 'youGoIGo' && turn && !isRest ? turn.athlete === 'A' ? 'B' : 'A' : undefined,
     switchTo: turn?.athlete === 'A' ? 'B' : 'A',
   };
+  const upNext = nextWork ? `${nextWork.sectionIndex !== current.sectionIndex && section.transitionAfter === 'manualReady' ? 'Ready for next block, then ' : ''}${!isRest && projection.restBeforeNextMs ? `${displayTime(projection.restBeforeNextMs)} rest, then ` : ''}${nextWork.tasks ? `${FORMAT_LABELS[plan.sections[nextWork.sectionIndex].format]} block` : `${nextWork.assignments?.A.name}${nextWork.assignments?.B && nextWork.assignments.B.name !== nextWork.assignments.A.name ? ` / ${nextWork.assignments.B.name}` : ''}`}` : 'Finished · time to recover';
+  // The remote (ENG-16) draws what this screen shows: the same labels, stations and buttons, written here once for both.
+  // It goes out again with every step the engine takes, so the clock a remote counts on is set right each time.
+  const remoteLane = (role: Role): RemoteLane => {
+    const state = station.state[role]?.label;
+    if (station.tasks && station.format === 'youGoIGo') return { name: station.resting === role ? 'Rest' : 'Your turn', resting: station.resting === role, ...(state ? { state } : {}) };
+    const item = station.assignments?.[role];
+    if (!item) return { name: 'All done' };
+    const target = primaryTarget(item);
+    const load = levelsText(item.load, { unit: loadUnit, sex: loadSex(role) });
+    const note = target || item.load ? item.notes ?? '' : prescriptionText(item);
+    return { name: clip(item.shortName ?? item.name, 120), ...(target ? { target: clip(`${target.amount} ${target.unit}`, 40) } : {}), ...(load ? { load: clip(load, 80) } : {}), ...(note ? { note: clip(note, 300) } : {}), ...(state ? { state } : {}) };
+  };
+  const remoteTask = (role: Role, task: TaskItem): string => {
+    const item = task.assignments[role] ?? task.assignments.A;
+    const target = primaryTarget(item);
+    return clip([target ? `${target.amount} ${target.unit}` : '', item.shortName ?? item.name, levelsText(item.load, { unit: loadUnit, sex: loadSex(role) })].filter(Boolean).join(' · '), 200);
+  };
+  const remoteView: RemoteViewDraft | undefined = editable ? undefined : {
+    occurrenceId: projection.occurrenceId, status, title: clip(workout.title, 160), block: clip(timerOnly ? workout.title : section.title, 160), phase: clip(phaseLabel, 80), tone: playerPhase, position: clip(positionLabel, 80), heading: timerOnly ? '' : laneHeading,
+    pair, names: { A: clip(names.A, 60), B: clip(names.B, 60) },
+    ...(timerOnly || (station.tasks && station.format === 'amrap') ? {} : { lanes: { A: remoteLane('A'), ...(pair ? { B: remoteLane('B') } : {}) } }),
+    ...(station.tasks && !timerOnly ? { tasks: station.tasks.slice(0, 60).map(task => ({ A: remoteTask('A', task), ...(pair ? { B: remoteTask('B', task) } : {}) })) } : {}),
+    ...(timerOnly ? {} : { next: clip(upNext, 300) }),
+    controls: REMOTE_CONTROLS.filter(control => control === 'pause' || control === 'resume' || control === 'ready' ? controls.includes(control) : stageShows(station, timerOnly, control)),
+    doneLabel: doneText(station), switchLabel: clip(`Switch to ${names[station.switchTo ?? 'A']}`, 80),
+    ...(counter && stageShows(station, timerOnly, 'count:round') ? { counter: { rounds: counter.rounds, reps: counter.reps } } : {}),
+    clock: status === 'awaitingReady' ? { direction: 'still', ms: firstDisplayMs, caption } : { direction: (clockScope === 'elapsed' || countUp) && !isPrep ? 'up' : 'down', caption },
+  };
+  const remoteJson = remoteView ? JSON.stringify(remoteView) : '';
+  useEffect(() => { if (remoteJson) publishRemote(JSON.parse(remoteJson) as RemoteViewDraft); }, [remoteJson, projection, publishRemote]);
   const stageLive: StageLive = { lanesKey, lanes: lanesRef, body: stageBody, highlight, onHighlight: nodeId => setHighlight(value => value === nodeId ? undefined : nodeId), act: (type, extra) => send(type, projection.occurrenceId, extra) };
 
   if (takenOver) return <div className={styles.screen}>
@@ -657,7 +697,7 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
       })() : intro !== undefined && intro === current.sectionIndex && !terminal ? <div key={`start-${intro}`} className={own.blockCard} data-kind="start" data-testid="block-card" aria-hidden="true">
         <span>BLOCK {intro + 1} OF {plan.sections.length}</span><strong>{section.title}</strong><small>{[FORMAT_LABELS[format], roundView && roundView.rounds > 1 ? `${roundView.rounds} rounds` : '', section.capMs ? `cap ${displayTime(section.capMs)}` : ''].filter(Boolean).join(' · ')}</small>
       </div> : null}
-      <div className={styles.playerTop} data-testid="player-top"><span><span className={styles.topTitle}><span className={styles.liveDot} /><span>{timerOnly ? workout.title : section.title}</span></span>{!timerOnly && <span className={own.keyHint}>{FORMAT_LABELS[format].toUpperCase()}</span>}</span><span><span className={styles.position}>{positionLabel}</span>{zoomable && <><button className={styles.iconButton} data-zoom aria-label="Zoom out" title="Smaller stations (-)" disabled={!canZoom.out} onClick={() => stepZoom(-1)}><Icon name="minus" size={18} /></button><button className={styles.iconButton} data-zoom aria-label="Zoom in" title="Larger stations (+)" disabled={!canZoom.in} onClick={() => stepZoom(1)}><Icon name="plus" size={18} /></button></>}{funShown && <button className={styles.iconButton} aria-label="Party horn" title="Party horn (H)" onClick={partyHorn}><Icon name="horn" size={18} /></button>}{funShown && !stillOnly && <button className={styles.iconButton} aria-label="Just do it" title="Just do it (D)" aria-pressed={cameo} onClick={toggleCameo}><Icon name="bolt" size={18} /></button>}{!editable && !timerOnly && <button className={styles.iconButton} aria-label={view === 'focus' ? 'Switch to context view' : 'Switch to focus view'} onClick={() => setView(view === 'focus' ? 'context' : 'focus')}><Icon name={view === 'focus' ? 'list' : 'focus'} size={18} /></button>}</span></div>
+      <div className={styles.playerTop} data-testid="player-top"><span><span className={styles.topTitle}><span className={styles.liveDot} /><span>{timerOnly ? workout.title : section.title}</span></span>{!timerOnly && <span className={own.keyHint}>{FORMAT_LABELS[format].toUpperCase()}</span>}</span><span><span className={styles.position}>{positionLabel}</span>{zoomable && <><button className={styles.iconButton} data-zoom aria-label="Zoom out" title="Smaller stations (-)" disabled={!canZoom.out} onClick={() => stepZoom(-1)}><Icon name="minus" size={18} /></button><button className={styles.iconButton} data-zoom aria-label="Zoom in" title="Larger stations (+)" disabled={!canZoom.in} onClick={() => stepZoom(1)}><Icon name="plus" size={18} /></button></>}{funShown && <button className={styles.iconButton} aria-label="Party horn" title="Party horn (H)" onClick={partyHorn}><Icon name="horn" size={18} /></button>}{funShown && !stillOnly && <button className={styles.iconButton} aria-label="Just do it" title="Just do it (D)" aria-pressed={cameo} onClick={toggleCameo}><Icon name="bolt" size={18} /></button>}{REMOTE && <button className={styles.iconButton} data-remote={watchers.count > 0 ? 'on' : 'off'} aria-label={watchers.count > 0 ? 'Remote · connected' : 'Remote'} title="Use a phone as a remote" onClick={() => remoteDialog.current?.showModal()}><Icon name="remote" size={18} /></button>}{!editable && !timerOnly && <button className={styles.iconButton} aria-label={view === 'focus' ? 'Switch to context view' : 'Switch to focus view'} onClick={() => setView(view === 'focus' ? 'context' : 'focus')}><Icon name={view === 'focus' ? 'list' : 'focus'} size={18} /></button>}</span></div>
       {(shown.bar || shown.barPercent) && <div className={styles.overall} aria-label="Overall progress">{shown.bar && <span className={styles.overallTrack} data-testid="overall-progress">{plan.sections.map((item, index) => <span key={item.id} className={styles.overallSegment} data-segment={index} style={{ flexGrow: item.endIndex - item.startIndex + 1 }}><span ref={element => { segmentFills.current[index] = element; }} className={styles.overallFill} /></span>)}</span>}{shown.barPercent && <span ref={overallText} className={styles.overallText}>0 % DONE</span>}</div>}
       <div className={styles.clockBlock}>
         <div className={styles.phase} role="status" aria-live="polite">{phaseLabel}</div>
@@ -681,7 +721,7 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
           const number = counter.rounds - all.length + index + 1;
           return <li key={number}><span>Round {number}</span><strong>{displayTime(seconds(at) - seconds(index ? all[index - 1] : 0), 'floor')}</strong><small>{displayTime(seconds(at), 'floor')}</small></li>;
         }).reverse()}</ol>}
-        {timerOnly ? <div className={styles.nextStrip} data-timer /> : <div className={styles.nextStrip} data-empty={!nextWork} data-kept={several || undefined}><span className={styles.nextLabel}>UP NEXT <Icon name="arrow" size={16} /></span><span>{nextWork ? `${nextWork.sectionIndex !== current.sectionIndex && section.transitionAfter === 'manualReady' ? 'Ready for next block, then ' : ''}${!isRest && projection.restBeforeNextMs ? `${displayTime(projection.restBeforeNextMs)} rest, then ` : ''}${nextWork.tasks ? `${FORMAT_LABELS[plan.sections[nextWork.sectionIndex].format]} block` : `${nextWork.assignments?.A.name}${nextWork.assignments?.B && nextWork.assignments.B.name !== nextWork.assignments.A.name ? ` / ${nextWork.assignments.B.name}` : ''}`}` : 'Finished · time to recover'}</span></div>}
+        {timerOnly ? <div className={styles.nextStrip} data-timer /> : <div className={styles.nextStrip} data-empty={!nextWork} data-kept={several || undefined}><span className={styles.nextLabel}>UP NEXT <Icon name="arrow" size={16} /></span><span>{upNext}</span></div>}
       </>}
 
       {view === 'context' && <section className={styles.contextSection} aria-label="Workout context">
@@ -738,6 +778,7 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
 
     <div className={styles.bottomBar}><div className={styles.readiness}><span className={styles.smallDot} /><span>{preferences.soundMode === 'silent' ? 'Silent mode' : preferences.soundMode === 'voice' ? 'Voice + beeps' : 'Beeps only'}</span><span className={styles.readinessDivider}>·</span><span>{wakeStatus}</span><span className={styles.readinessDivider}>·</span><button className={`${styles.quietButton} ${styles.keysButton}`} onClick={onShortcuts}><span className={styles.kbd}>?</span>Keys</button></div><div className={styles.sharing}><a className={styles.quietButton} href={workoutHref(workout.id)}><Icon name={timerOnly ? 'clock' : 'list'} size={17} />{timerOnly ? 'Timer settings' : 'Details'}</a><a className={styles.quietButton} href="#/"><Icon name="grid" size={17} />All workouts</a>{!timerOnly && <button className={styles.quietButton} onClick={() => exportWorkoutFile(workout)}><Icon name="download" size={17} />Export WOD</button>}</div></div>
 
+    {REMOTE && <RemoteDialog dialog={remoteDialog} watchers={watchers} />}
     <dialog ref={stopDialog} className={styles.dialog} aria-labelledby="stop-title"><h2 id="stop-title">End this session?</h2><p>The timer will stop. You can start a new session whenever you’re ready.</p><div className={styles.dialogActions}><button className={styles.quietButton} onClick={() => stopDialog.current?.close()}>Keep training</button><button className={`${styles.primaryButton} ${styles.dangerFill}`} onClick={() => { send('stop', engine.occurrenceId); stopDialog.current?.close(); }}>End session</button></div></dialog>
   </div>;
 }

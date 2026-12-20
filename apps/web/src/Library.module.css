@@ -70,7 +70,7 @@
 .banner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; margin: 0 0 18px; padding: 16px 18px; border: 1px solid var(--accent-border); border-radius: 16px; background: var(--accent-soft); }
 .banner strong { display: block; font-size: 15px; }
 .banner p { margin: 4px 0 0; font-size: 13px; color: var(--ink-2); max-width: 60ch; }
-.bannerActions { display: flex; gap: 8px; }
+.bannerActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .bannerActions a, .bannerActions button { min-height: 40px; padding: 6px 16px; font-size: 13px; }
 .linkButton { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .drafts { margin: 0 0 22px; padding: 16px 18px; border: 1px dashed var(--line-2); border-radius: 16px; }

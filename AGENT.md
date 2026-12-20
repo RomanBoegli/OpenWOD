@@ -1,6 +1,6 @@
 # Home Workout Player System Requirements and Implementation Plan
 
-Version 1.26 · 20 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
+Version 1.27 · 20 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
 
 Build a self-hosted responsive web application for collecting, composing, sharing, and performing home workouts, especially solo and partner CrossFit-style and HYROX-style sessions. Initial development and UX review take place in desktop Safari and Firefox, including a Safari window occupying approximately half a monitor. The same application adapts to iPad, iPhone, and other narrow viewports. A shared iPad placed approximately two metres away remains an intended workout display. The app combines a reusable workout library with an execution engine, a context-sensitive player, a perimeter timer, and spoken cues.
 
@@ -53,9 +53,9 @@ Success means the couple can create a workout once, select it on the iPad, press
 
 P1: separate login accounts, richer progress comparisons, reusable section templates, calendar scheduling and configurable language packs.
 
-P2: independent athlete timelines, live synchronisation across multiple devices, remote-control phones, wearables, equipment sensors, automatic rep detection, voice commands, workout generation by AI (a local rule-based generator is planned under BLD-13, section 15), a hosted public workout directory or social sharing service, leaderboards, nutrition tracking, and official competition scoring. Sharing portable workout files between installations is P0 and requires no public service.
+P2: independent athlete timelines, live synchronisation across multiple devices, wearables, equipment sensors, automatic rep detection, voice commands, workout generation by AI (a local rule-based generator is planned under BLD-13, section 15), a hosted public workout directory or social sharing service, leaderboards, nutrition tracking, and official competition scoring. Sharing portable workout files between installations is P0 and requires no public service.
 
-P0 is one authoritative player device per session. Two profiles do not imply two independently running timers. A simple household application does not require microservices or a database server.
+P0 is one authoritative player device per session. Two profiles do not imply two independently running timers. A phone as a remote (ENG-16, delivered in 1.9.0) keeps to that: it sends commands to the one device that runs the session and is no second timer. A simple household application does not require microservices or a database server.
 Ideas beyond this scope are tracked as GitHub issues with the `enhancement` label, not in this file.
 
 ## 2.3 Defaults that permit implementation now
@@ -359,6 +359,18 @@ Leaving the player mid-session SHALL pause it and save, so the library offers it
 The play route SHALL decide once, on entry, whether it restores a session, so a later read of the checkpoints never swaps the player under a live session.
 The static shape has no hand-over.
 
+**ENG-16** In the server shape a second device SHALL be usable as a remote for a session another device runs, without taking the session over.
+The remote SHALL send only Done (also for one athlete), Switch, Pause, Resume, Start next block and the round counter with its undo. Starting and ending a session, skipping, nudging and finishing a block stay on the device that runs it.
+A command SHALL name the step its remote showed and carry an id of its own: the running device applies it like a tap of its own, with the same guards, the engine refuses one for a step that has passed, and a repeated id is applied once.
+The remote SHALL show what the running device shows (block, phase, the stations or the block's list, the clock, Up next), written by that device from its own screen, and SHALL count the clock on between that device's reports.
+The server SHALL only relay between open connections and store nothing of it: the running device holds one event stream for its session and hears each command at once, a remote holds one stream that carries every live session with its device's view, and a view is accepted from the controlling device alone.
+A tap SHALL be answered with what the running device did with it: taken, not taken, the device not listening (it holds no stream), or no answer within three seconds. The remote SHALL say so, and SHALL keep its buttons out of reach while the device is not listening.
+A stream that dropped SHALL come back by itself: the server pings every ten seconds, a stream that hears nothing for 25 is opened anew, and so is one found down when the page returns to view or the network returns.
+The remote SHALL follow the session to the device it is handed to (ENG-15) and to the household's next session without a reload. Its address names no session (`#/remote`); the running device SHALL offer it as a QR code and as text, and SHALL say so when its own address is one no other device can reach.
+The running device SHALL show that a remote is open, send its view only while one is, and keep its screen awake while it stands paused with a remote open.
+A remote's command SHALL NOT unlock sound on the running device, which takes a tap there.
+The static shape has no remote.
+
 # 8 Workout player and visibility requirements
 
 ## 8.1 Information hierarchy
@@ -633,7 +645,7 @@ flowchart TD
 
 **API-02** Failed requests SHALL return structured errors with a machine code, readable message, and field path where applicable. Conflicts SHALL return a conflict response; validation failures SHALL not create partial records.
 
-**API-03** No WebSocket service is required for P0. A future remote-control feature may add one without replacing engine semantics or the stored workout format.
+**API-03** No WebSocket service is required for P0. A future remote-control feature may add one without replacing engine semantics or the stored workout format. The remote of 1.9.0 (ENG-16) needed none: it uses server-sent events and ordinary requests under `/api/v1`, which pass any proxy that does not buffer a stream.
 
 # 12 GitHub Docker and Portainer deployment
 
@@ -772,15 +784,16 @@ Tests below define release gates at their applicable milestones. Unit tests use 
 | AT-39 | With the fun buttons on, tap Just do it in a running session: the clip's file is asked for only then, `just-do-it.mov` in WebKit and `just-do-it.webm` elsewhere, and never the other. Its layer takes no pointer events, the clock runs on, and Pause under it still works. With reduced motion there is no Just do it button and no video element. | UI-32, ENG-11 |
 | AT-40 | In a running pair session at 1180 by 796, Zoom in draws the stations at 115 %: the station is taller and nothing scrolls. The - key twice gives 85 % and a shorter station, + gives 100 % and the first height again, and Zoom out stops at 75 %. The step is kept under `openwod.stage-zoom.v1`, not among the preferences, and the next session opens with it. With 150 % stored, a frame 520 px high shows less than 150 % with Zoom in disabled and nothing scrolling, a frame 1400 px high shows 150 %, and the low frame takes it back again. In the context view the row under way grows. On a phone there are no zoom buttons and a stored step changes nothing. A quick timer has none. | UI-33 |
 | AT-41 | Every name, short name and alias of the bundled catalogue and every name the bundled workouts write finds a recorded clip. "DB RDLs" plays the Dumbbell Romanian Deadlifts clip and "C2B" the chest-to-bar one, "Plank Rows" a clip of its own, and a household record "Kettlebell Halos" under an id of its own the bundled clip. A short name the catalogue does not know stays with the device voice. The production build serves a record clip and an alias clip in every pack, with more than 550 names each. | AUD-10 |
+| AT-42 | With Fran running on device A, device B opens `#/remote`: it names A, shows the phase, the movement with its target and load, and nothing scrolls sideways at 390 px. A shows that a remote is open. Done on B advances A, and a Done on A shows on B. Pause on B pauses A and both clocks read the same; Resume continues. The live session still names A as its controller at generation 1. In a pair's both-done step each athlete's Done on B marks that lane on A, and a command that names a step that has passed is answered as not taken and changes nothing. Switch, Round, Rep, Undo and Start next block act on A. When A leaves the player, B says that A is not listening and its buttons are disabled; when device C continues the session, B names C and its Resume and Done land there. A's Remote dialog shows a QR code and the address `#/remote` under its own origin, and says when that address works on A alone. In the static shape `#/remote` says there is nothing to reach and a session offers no Remote button. |
 
 # 15 Where things stand
 
-Recorded 20 December 2026, plan version 1.26.
-All P0 requirements and the 41 acceptance scenarios are implemented with automated tests at their applicable layers, except login (NFR-09, deferred by decision).
+Recorded 20 December 2026, plan version 1.27.
+All P0 requirements and the 42 acceptance scenarios are implemented with automated tests at their applicable layers, except login (NFR-09, deferred by decision).
 The detailed change history lives in the git log, the release notes under `docs/releases/` and `docs/validation.md`.
 
 **Releases.**
-Every release has its notes in `docs/releases/v<version>.md`, and the current one is 1.8.2.
+Every release has its notes in `docs/releases/v<version>.md`, and the current one is 1.9.0, in preparation: its notes grow with each feature until it is tagged.
 Two tags carry no image: `v1.0.0` failed in validation before any image was built, so 1.1.0 is the first published one, and the workflow of `v1.5.0` stopped in the production smoke test, so 1.5.1 publishes its changes.
 
 **New in 1.7.0:**
@@ -831,6 +844,12 @@ A review of the whole codebase in eight areas (engine and compiler, household se
 - A movement's target and load stand side by side only where each has 190 px (a solo movement on a desktop or an upright iPad, UI-29), so a kind or unit select always shows its word.
 - The card that says a block is done leaves by itself after four seconds, like the card that names a block, and both are as wide as what they say (UI-24).
 
+**New in 1.9.0:**
+
+- A phone as a remote for a running session (ENG-16, AT-42, issue #4): Done, Switch, Pause, Resume, Start next block and the round counter from a second device, which shows what the running device shows and never takes the session over. Server shape only.
+- The running device offers the remote's address as a QR code. One new build dependency draws it, `uqr` 0.1.3 (MIT, no dependencies of its own, no install script), bundled into the page; its published file was read in full before it was added and is pinned by its hash in the lockfile.
+- The server relays the remote through event streams and stores nothing of it: no migration.
+
 **Schema and storage versions today.**
 
 - Workout model `schemaVersion` 2, workout file `formatVersion` 3 (`openwod.workout`), pack `formatVersion` 1, JSON export `formatVersion` 1.
@@ -848,7 +867,7 @@ A review of the whole codebase in eight areas (engine and compiler, household se
 - The physical-device checklist (`docs/device-checklist.md`), AT-18 and the real-device parts of AT-13.
 
 **Next.**
-The workout generator, planned for the release after 1.8.2: a rule-based, deterministic and offline Generate button on the New workout page that fills the editor from the household's own movement catalogue.
+The workout generator, planned and not started: a rule-based, deterministic and offline Generate button on the New workout page that fills the editor from the household's own movement catalogue.
 Its requirement will be **BLD-13**, appended after BLD-12 when the code starts, and "workout generation by AI" in section 2.2 stays deferred.
 The design is in [docs/plans/workout-generator.md](docs/plans/workout-generator.md).
 A faster browser suite is planned and not started: quick runs in WebKit alone, runs by area and by changed files, more local workers, and four parallel jobs in the Check workflow.
@@ -862,7 +881,7 @@ Every other idea is a GitHub issue with the `enhancement` label (`gh issue list 
 - Release images are built by the GitHub release workflow, and a local multi-architecture push is an emergency exit only. The workflow also creates the GitHub Release and never overwrites an existing one.
 - No runtime cloud service, no analytics and no cloud AI (NFR-11).
 - Login stays deferred (NFR-09): the server shape is for a trusted home network.
-- The server is authoritative and each device is a cache with an outbox. Session events ride along with the finished session rather than streaming, and only the running session's checkpoint is mirrored to the server for a hand-over (ENG-15).
+- The server is authoritative and each device is a cache with an outbox. Session events ride along with the finished session rather than streaming, and only the running session's checkpoint is mirrored to the server for a hand-over (ENG-15). The remote (ENG-16) is relayed between open connections and never stored.
 - Local browser tests run with `--project=firefox --project=webkit`, since headless Chromium fails locally while CI uses Chromium. Temporary specs go in `tests/e2e/zz-*.spec.ts` and are deleted afterwards.
 - Timing is verified under the injected clock and by the production smoke, and the real-duration 60-minute run is no release gate.
 - Bundled workouts stay at revision 1. They wait for Ready unless they prescribe a rest or a straight continuation, and never have both a rest and a Ready gate (`workouts/README.md`).
@@ -873,7 +892,7 @@ Every other idea is a GitHub issue with the `enhancement` label (`gh issue list 
 - The first 277 bundled records keep the ids they shipped with (`push-up` for Push-Ups). A record added from 1.8.0 on has the slug of its name as its id (`diamond-push-ups`), which is the id the app gives a household's own record of that name.
 - A session counts as done when it finishes or reaches 80 % of a timed or capped workout.
 - The working title is gone for good, and `npm run check` guards against its return.
-- Requirement IDs are never renumbered. New ones are appended after the highest: the next free IDs are API-04, AUD-12, BLD-18 (BLD-13 reserved for the generator), DAT-15, DEP-20, ENG-16, LIB-10, MOD-06, NFR-15, SHR-08, UI-34 and AT-42.
+- Requirement IDs are never renumbered. New ones are appended after the highest: the next free IDs are API-04, AUD-12, BLD-18 (BLD-13 reserved for the generator), DAT-15, DEP-20, ENG-17, LIB-10, MOD-06, NFR-15, SHR-08, UI-34 and AT-43.
 - Out of scope: teams of three or four athletes, celebrity or Australian voices, and default loads on movement records.
 - Markdown style: one sentence per line and no semicolons.
 
@@ -883,7 +902,7 @@ Every other idea is a GitHub issue with the `enhancement` label (`gh issue list 
 | - | - |
 | A device voice is inadequate | The recorded voice packs ship with the app and boundary beeps stay local and precise. Device speech only reads a name that has no clip. |
 | Long prescriptions do not read at two metres | Short names, reflow at every width and a preflight warning for crowded blocks. The physical two-metre test (AT-18) is pending. |
-| Approaching the iPad for handoffs is inconvenient | A large Switch control and the keyboard. A phone as a remote is issue #4. |
+| Approaching the iPad for handoffs is inconvenient | A large Switch control, the keyboard, and a phone as a remote (ENG-16). |
 | Hidden-app behaviour on mobile surprises users | Explicit auto-pause and the Interrupted flag, with no lock-screen guarantee. Physical mobile checks are pending. |
 | Independent athlete progress is requested later | Athlete and completion policies stay explicit, and truly independent timelines stay deferred. |
 | A database migration breaks rollback | A consistent pre-migration backup and the documented image and database rollback (DEP-12). |

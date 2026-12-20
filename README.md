@@ -60,6 +60,7 @@ Pick a session from the library, press Start, and put the phone down.
 - [x] Open it in the browser or add it to your **phone's home screen**, no install needed
 - [x] Optionally **self-host** it, so every device at home shares the same library and settings
 - [x] **Carry on on another device**: with the household server, a session started on the tablet continues on the laptop with one tap
+- [x] **Your phone as a remote**: with the household server, scan a code and tap Done, Switch or Pause from the floor while the session stays on the tablet
 - [x] **No account, no cloud, no tracking**
 
 > [!NOTE]

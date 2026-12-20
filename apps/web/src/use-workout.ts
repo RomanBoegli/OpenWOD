@@ -7,6 +7,8 @@ import type { WorkoutAudio } from './audio';
 import { newId } from './ids';
 import { applyProgress, lastSaved, writeCheckpoint, writeProgress, WriteQueue, type Checkpoint, type CheckpointStatus, type Progress, type Recovery } from './data/checkpoints';
 import { liveUplink, type LiveController } from './data/live-sessions';
+import { hostLink, REMOTE, type HostLink, type RemoteCommand, type RemoteView, type RemoteViewDraft, type RemoteWatchers } from './data/remote-control';
+import { REMOTE_COMMANDS } from '../../../packages/household/src/types';
 
 declare global {
   interface Window {
@@ -71,9 +73,17 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
   const lastProgress = useRef(0);
   const lastUplink = useRef(0);
   const checkpointRevision = useRef(-1);
-  const [projected, setProjected] = useState(() => ({ engine, projection: engine.project() }));
-  if (projected.engine !== engine) setProjected({ engine, projection: engine.project() });
+  const [projected, setProjected] = useState(() => ({ engine, projection: engine.project(), revision: engine.revision }));
+  if (projected.engine !== engine) setProjected({ engine, projection: engine.project(), revision: engine.revision });
   const projection = projected.projection;
+  // The remote (ENG-16). The player hands over what its screen shows (publishRemote); it is sent on only while it is
+  // what the engine holds, so a remote never sees a label of a step that has passed.
+  const [watchers, setWatchers] = useState<RemoteWatchers>({ count: 0, labels: [] });
+  const link = useRef<HostLink>(undefined);
+  const remoteDraft = useRef<{ sessionId: string; revision: number; view: RemoteViewDraft }>(undefined);
+  const remoteCommand = useRef<(command: RemoteCommand) => boolean>(() => false);
+  const shownRevision = useRef(projected.revision);
+  shownRevision.current = projected.revision;
   const [soundError, setSoundError] = useState('');
   const [wakeStatus, setWakeStatus] = useState('Checking screen wake');
   const revision = useRef(-1);
@@ -130,14 +140,19 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
     const next = engine.project();
     if (revision.current !== engine.revision) {
       revision.current = engine.revision;
-      setProjected({ engine, projection: next });
+      setProjected({ engine, projection: next, revision: engine.revision });
       if (next.status === 'completed' || next.status === 'aborted') uplink.end(engine.sessionId);
       else if (next.status !== 'ready') save(next.status);
     } else if (next.status === 'running' && detached.current !== engine.sessionId && now() - lastProgress.current >= PROGRESS_INTERVAL_MS) {
       lastProgress.current = now();
       const progress: Progress = { sessionId: engine.sessionId, checkpointRevision: engine.revision, ...engine.offsets(), savedAt: new Date().toISOString() };
       queues.progress.push(progress);
-      if (lastCheckpoint.current?.revision === engine.revision && now() - lastUplink.current >= UPLINK_INTERVAL_MS) { lastUplink.current = now(); uplink.push({ checkpoint: lastCheckpoint.current, progress }); }
+      if (lastCheckpoint.current?.revision === engine.revision && now() - lastUplink.current >= UPLINK_INTERVAL_MS) {
+        lastUplink.current = now();
+        uplink.push({ checkpoint: lastCheckpoint.current, progress });
+        // A remote counts the clock on by itself; this sets it right again every few seconds.
+        link.current?.publish();
+      }
     }
     const clocks = engine.readClocks();
     if (!__OPENWOD_TEST__) audio.update(next, clocks, nameless);
@@ -204,7 +219,9 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
     let disposed = false;
     if (!('wakeLock' in navigator)) { setWakeStatus('Screen wake unavailable'); return; }
     if (!window.isSecureContext) { setWakeStatus('HTTPS needed for screen wake'); return; }
-    if (!['preparing', 'running'].includes(projection.status)) { setWakeStatus('Screen wake ready'); return; }
+    // A session that stands still lets the screen sleep, unless a remote is open: a sleeping device could not hear its Resume.
+    const held = ['preparing', 'running'].includes(projection.status) || (watchers.count > 0 && ['paused', 'awaitingReady'].includes(projection.status) && detached.current !== engine.sessionId);
+    if (!held) { setWakeStatus('Screen wake ready'); return; }
     navigator.wakeLock.request('screen').then(value => {
       if (disposed) { void value.release(); return; }
       lock = value;
@@ -212,25 +229,58 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
       value.addEventListener('release', () => { if (!disposed) setWakeStatus('Screen wake released'); });
     }).catch(() => { if (!disposed) setWakeStatus('Screen wake unavailable'); });
     return () => { disposed = true; void lock?.release(); };
-  }, [projection.status]);
+  }, [projection.status, watchers.count, engine]);
 
   // A sound-mode change cancels queued cues and lets the next refresh schedule under the new mode.
   useEffect(() => { audio.cancel(); scheduleRef.current(); }, [audio, audio.mode]);
   useEffect(() => () => audio.cancel(), [audio]);
 
-  const send = useCallback((type: CommandType, occurrenceId: string, extra: Pick<Command, 'athlete' | 'unit' | 'delta'> = {}) => {
-    if (detached.current === engine.sessionId) return;
+  /** Takes a command and says whether the engine accepted it. `from` is `remote` for one that came from another device (ENG-16). */
+  const send = useCallback((type: CommandType, occurrenceId: string, extra: Pick<Command, 'athlete' | 'unit' | 'delta'> = {}, from: 'tap' | 'remote' = 'tap'): boolean => {
+    if (detached.current === engine.sessionId) return false;
     if (['next', 'previous', 'nextSection', 'previousSection', 'switch', 'skipTurn', 'finish'].includes(type)) {
-      if (performance.now() - lastNavigation.current < 350) return;
+      if (performance.now() - lastNavigation.current < 350) return false;
       lastNavigation.current = performance.now();
     }
-    if ((type === 'done' || type === 'finish') && occurrenceId === engine.occurrenceId && engine.offsets().phaseMs < TAP_GUARD_MS) return;
-    if (['play', 'resume', 'ready'].includes(type)) { setSoundError(''); if (!__OPENWOD_TEST__) void audio.unlock(); }
-    // Any other tap of the session may be the gesture that brings back sound an iOS interruption suspended.
-    else if (!__OPENWOD_TEST__) audio.revive();
-    engine.command({ id: newId(), occurrenceId, type, ...extra });
+    if ((type === 'done' || type === 'finish') && occurrenceId === engine.occurrenceId && engine.offsets().phaseMs < TAP_GUARD_MS) return false;
+    // Sound is unlocked by a gesture on this device, which a remote's command is not: it leaves the output as it is.
+    if (from === 'tap') {
+      if (['play', 'resume', 'ready'].includes(type)) { setSoundError(''); if (!__OPENWOD_TEST__) void audio.unlock(); }
+      // Any other tap of the session may be the gesture that brings back sound an iOS interruption suspended.
+      else if (!__OPENWOD_TEST__) audio.revive();
+    }
+    const accepted = engine.command({ id: newId(), occurrenceId, type, ...extra });
     scheduleRef.current();
+    return accepted;
   }, [engine, audio]);
+
+  // A remote's command is a tap from elsewhere: the same guards, the same engine, and only the commands a remote has.
+  remoteCommand.current = command => {
+    if (!(REMOTE_COMMANDS as readonly string[]).includes(command.type)) return false;
+    return send(command.type, command.occurrenceId, { ...(command.athlete ? { athlete: command.athlete } : {}), ...(command.unit ? { unit: command.unit } : {}) }, 'remote');
+  };
+  // The stream the remotes' commands arrive on, for as long as the session is under way on this device.
+  const underWay = !['ready', 'completed', 'aborted'].includes(projection.status);
+  useEffect(() => {
+    if (!REMOTE || !underWay) return;
+    const sessionId = engine.sessionId;
+    const view = (): RemoteView | undefined => {
+      const held = remoteDraft.current;
+      if (!held || held.sessionId !== sessionId || held.revision !== engine.revision || detached.current === sessionId) return undefined;
+      const { clock, ...rest } = held.view;
+      if (clock.direction === 'still') return { ...rest, clock: { ...clock, ms: Math.max(0, Math.round(clock.ms)), running: false } };
+      const clocks = engine.readClocks(), status = engine.project().status;
+      return { ...rest, clock: { ...clock, ms: Math.max(0, Math.round(clock.direction === 'down' ? clocks.remainingMs : clocks.sectionMs)), running: status === 'running' || status === 'preparing' } };
+    };
+    const opened = hostLink({ sessionId, onCommand: command => remoteCommand.current(command), onWatchers: setWatchers, view, settled: () => uplink.flush() });
+    link.current = opened;
+    return () => { opened.close(); if (link.current === opened) link.current = undefined; setWatchers(current => current.count ? { count: 0, labels: [] } : current); };
+  }, [engine, uplink, underWay]);
+  /** The player's screen as a remote draws it. Sent on when a remote is open, and dropped when none is. */
+  const publishRemote = useCallback((view: RemoteViewDraft) => {
+    remoteDraft.current = { sessionId: engine.sessionId, revision: shownRevision.current, view };
+    link.current?.publish();
+  }, [engine]);
 
   const subscribeClock = useCallback((listener: (clocks: ClockValues) => void) => {
     listeners.current.add(listener);
@@ -251,12 +301,15 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
       audio.cancel();
       scheduleRef.current();
       detached.current = engine.sessionId;
+      link.current?.close();
     }
     await queues.checkpoint.flush(); await queues.progress.flush();
   }, [engine, audio, queues, systemCommand]);
 
   return {
     engine, plan: engine.plan, projection, send, subscribeClock, soundError, wakeStatus, restart, checkpointStatus, startedAt, detach,
+    /** The remotes open in the household (ENG-16), and the way the player's screen reaches them. */
+    watchers, publishRemote,
     /** True while a restored session has taken no command since it was restored. */
     pristine: engine.revision === restoredRevision,
     /** The server's word that this session is another device's now (`controller`), or finished already (none). */

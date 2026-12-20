@@ -11,6 +11,7 @@ import { assertBounded, compileSchema, issuesOf, parseWorkout, WorkoutValidation
 import { roundSessionTimes, SectionResultSchema, SessionRecordSchema, type SessionRecord } from '../../../packages/engine/src/records';
 import { MAX_RESTORE_BYTES } from '../../../packages/household/src/export';
 import { ApiError, NotFoundError } from './errors';
+import { registerRemoteRoutes } from './remote';
 import type { LiveSessionClaim, LiveSessionPut, PackDecision, Store } from './store';
 
 /** Session uploads, checkpoints and imports: a record of the largest plan the compiler takes, with its events, fits. */
@@ -107,6 +108,8 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
     if (!store) throw new ApiError(503, 'NOT_READY', 'The datastore is not available.');
     return store;
   };
+  // The remote (ENG-16) relays between open connections; it hears of every change to the live sessions from here.
+  const remote = registerRemoteRoutes(app, need);
 
   app.get('/api/v1/health/live', async () => ({ status: 'ok', version }));
   app.get('/api/v1/health/ready', async (request, reply) => {
@@ -165,6 +168,7 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
     if (!record.workout) throw new ApiError(400, 'VALIDATION_FAILED', 'A session upload must carry the workout as played.', '/workout');
     const workout = workoutDocument(record.workout);
     const stored = need(request).putSession({ ...record, workout });
+    remote.changed(request);
     return reply.code(stored === 'created' ? 201 : 200).send({ id: record.id, stored });
   });
   /** Deletes a session and its score corrections for good (DAT-14). Idempotent: a repeat, or an id not stored yet, also answers 204. */
@@ -172,6 +176,7 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
     const { id } = request.params;
     if (!id || id.length > SESSION_ID_MAX) throw new ApiError(400, 'VALIDATION_FAILED', `A session id has 1 to ${SESSION_ID_MAX} characters.`, '/id');
     need(request).deleteSession(id);
+    remote.changed(request);
     return reply.code(204).send();
   });
   app.patch<{ Params: { id: string } }>('/api/v1/sessions/:id/results', async request => {
@@ -201,9 +206,15 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
     if (checkpoint && checkpoint.sessionId !== id) throw new ApiError(400, 'ID_MISMATCH', 'The checkpoint must be of the session in the path.', '/checkpoint/sessionId');
     if (progress && progress.sessionId !== id) throw new ApiError(400, 'ID_MISMATCH', 'The progress record must be of the session in the path.', '/progress/sessionId');
     const { created, ...stored } = need(request).putLiveSession(id, { deviceId, deviceLabel, ...(checkpoint ? { checkpoint: { ...checkpoint, workout: workoutDocument(checkpoint.workout) } } : {}), ...(progress ? { progress } : {}) });
+    // A progress record alone changes nothing a remote shows.
+    if (checkpoint) remote.changed(request);
     return reply.code(created ? 201 : 200).send(stored);
   });
-  app.post<{ Params: { id: string } }>('/api/v1/live-sessions/:id/claim', async request => need(request).claimLiveSession(liveId(request.params.id), body(validators.liveClaim, request.body, 'claim')));
+  app.post<{ Params: { id: string } }>('/api/v1/live-sessions/:id/claim', async request => {
+    const claimed = need(request).claimLiveSession(liveId(request.params.id), body(validators.liveClaim, request.body, 'claim'));
+    remote.changed(request);
+    return claimed;
+  });
   /**
    * Discards a live session. Idempotent: a repeat, or an id that has no live row, also answers 204. With `?deviceId=`
    * the row goes only while that device controls it, which is how a device ends its own session without a record.
@@ -212,6 +223,7 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
     const deviceId = queryValue(request.query.deviceId);
     if (deviceId !== undefined && (!deviceId || deviceId.length > 80)) throw new ApiError(400, 'VALIDATION_FAILED', 'A device id has 1 to 80 characters.', '/deviceId');
     need(request).deleteLiveSession(liveId(request.params.id), deviceId);
+    remote.changed(request);
     return reply.code(204).send();
   });
 
@@ -235,6 +247,7 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
   /** Replaces the household with a JSON export (DAT-11); the store validates it and keeps a pre-restore copy of the database first. */
   app.post('/api/v1/import/restore', { bodyLimit: MAX_RESTORE_BYTES }, async request => {
     const { backup, ...report } = await need(request).restore(request.body);
+    remote.changed(request);
     return { ...report, ...(backup ? { backup: basename(backup) } : {}) };
   });
 

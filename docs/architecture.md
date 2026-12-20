@@ -163,6 +163,22 @@ The device that was taken over steps aside at its next save or list read: it pau
 Leaving the player mid-session pauses it and saves, and the play route decides once, on entry, whether it restores a session.
 A live row is forgotten 12 hours after its device last wrote to it, a restore clears the table, and the export never carries it.
 
+The remote (ENG-16) builds on the hand-over and, like it, exists in the server shape only: a second device sends a few commands to the session another device runs, and that device stays the only one with an engine.
+The server relays and stores nothing (`apps/server/src/remote.ts`): a hub per datastore holds the open connections, the last view of each running device and the commands that wait for an answer, all in memory.
+A restart loses the connections only, and they come back by themselves.
+The running device holds `GET /api/v1/live-sessions/:id/remote/host` open as an event stream (`hostLink` in `apps/web/src/data/remote-control.ts`) from the moment its session is under way.
+It hears two events on it: `remotes`, how many remote pages are open, and `command`, one tap of a remote.
+A command goes through the player's own `send`, so the double-tap guards apply, and the engine refuses one whose `occurrenceId` is not the current step or whose id it has seen.
+The device answers with `PUT /api/v1/live-sessions/:id/remote/view`, which carries what it did with each command and its view: the labels, stations, buttons and clock of its own screen, written by the player (`RemoteViewDraft` in `Player.tsx`) so the two screens never disagree about a word.
+The clock's reading is taken when the report is sent, after the checkpoint of that step has reached the server, and a view is sent only while it belongs to the engine's current revision and only while a remote is open.
+A remote holds `GET /api/v1/remote/stream`: every `state` event carries all live sessions, whether each one's device is listening, and that device's last view with its age, and replaces what came before.
+A tap is `POST /api/v1/live-sessions/:id/remote/commands`, whose answer waits for the running device: `{ accepted }`, `409 CONTROLLER_AWAY` when that device holds no stream, `504 CONTROLLER_SILENT` after three seconds without an answer.
+The routes take only the commands a remote has, so ending a session or moving about in it cannot be asked for from there.
+Both streams go through `openStream` (`apps/web/src/data/stream.ts`): the browser's EventSource, a server ping every ten seconds, a new connection after 25 seconds of silence, after the browser gave up, and when the page comes back into view.
+A test build names its household in the stream's query, because an EventSource sends no header.
+The remote page (`Remote.tsx`, `#/remote`) holds no engine and no plan; it counts the view's clock on from the moment it was read.
+The QR code of the remote's address is drawn by `uqr`, the one dependency this adds, bundled into the page (`remote-qr.ts`).
+
 ## Two deployment shapes
 
 The same sources build two shapes, chosen by the Vite mode at build time.

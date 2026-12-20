@@ -49,7 +49,8 @@ export async function createServer({ logger = false, webRoot = resolve('dist/web
   const storeOf = (request: FastifyRequest): Store | undefined => (request as FastifyRequest & { scopedStore?: Store }).scopedStore ?? store;
   if (scopes) {
     app.addHook('onRequest', async request => {
-      const header = request.headers['x-openwod-scope'];
+      // An event stream cannot carry a header (EventSource sends none), so the remote's streams name their scope in the query.
+      const header = request.headers['x-openwod-scope'] ?? (request.query as { scope?: string | string[] } | undefined)?.scope;
       const scope = Array.isArray(header) ? header[0] : header;
       if (!scope || !SCOPE_PATTERN.test(scope)) return;
       let scopedStore = scoped.get(scope);

@@ -127,6 +127,9 @@ In the background the device also sends each checkpoint and, every few seconds, 
 The table `live_sessions` holds the last of each per running session.
 That copy is removed when the session is finished or discarded, and 12 hours after its device last wrote to it.
 It is working state: the JSON export does not carry it and a restore clears it.
+A phone used as a remote for a running session (the Remote button in the training view shows its address as a QR code) is relayed between open connections and never stored.
+It uses event streams under `/api/v1`, so a reverse proxy in front must not buffer responses of type `text/event-stream`; the server asks for that with `X-Accel-Buffering: no`.
+The phone must reach the server by the same address the tablet uses, and on an iPhone a scanned code opens in Safari, where a certificate of your own has to be trusted as on every other device.
 Preferences such as names, theme and sound are the household's and follow every device (DAT-12).
 
 ## Backup
@@ -226,6 +229,8 @@ Do not expose it to the public internet until the login milestone.
 - "Server unreachable" in the app header: the browser cannot reach `/api/v1`.
   The library keeps working from the device's cache and uploads later.
   Check the proxy path and the container health.
+- The remote says the other device is not listening: that device's screen is off, the app is closed there, or it left the training view.
+  Wake it and open the session. Behind a reverse proxy, check that event streams are not buffered.
 - A workout shows "Not yet on the server": it waits in the device's outbox.
   It uploads as soon as the server answers, or shows a conflict notice in the library if someone changed the same workout meanwhile.
 - No sound: use Test sound in settings.
