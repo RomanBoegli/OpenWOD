@@ -35,6 +35,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
       - run: npm ci
       # The static shape must build before anything is published; the static job below builds it again with the voices.
       - run: npm run build:static
@@ -69,6 +70,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
       - run: npm ci
       # Bounded: the apt step inside --with-deps twice hung on a slow Ubuntu mirror until the 40-minute job timeout.
       # A re-run lands on another runner with another mirror, so the step fails fast instead of retrying on the same one.
@@ -229,6 +231,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
       - run: npm ci
       # The voices depend on these three files only (the same ones the Dockerfile's cues stage copies). cues.yml warms the
       # key on main, because a cache saved by one tag is not visible to the next tag but main's caches are.
