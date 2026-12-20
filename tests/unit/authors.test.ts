@@ -4,7 +4,7 @@ import { authorKey, authorOptions, matchesFilter, searchFields, summariseWorkout
 import { rankBySearch } from '../../packages/domain/src/search';
 import { compileSchema } from '../../packages/domain/src/validate';
 import { isEmptyMasterData, MasterDataSchema, mergeMasterData, type MasterData } from '../../packages/domain/src/master-data';
-import { addAuthor, authorRepertoire, authorSpelling, canonicalAuthor, emptyMasterData, mergeAuthors, removeAuthor, restoreAuthor, sanitiseMasterData, unmergeAuthor } from '../../apps/web/src/master-data';
+import { addAuthor, authorRepertoire, authorSpelling, canonicalAuthor, canonicalEquipment, emptyMasterData, mergeAuthors, mergeEquipment, removeAuthor, restoreAuthor, sanitiseMasterData, unmergeAuthor } from '../../apps/web/src/master-data';
 
 const validate = compileSchema<MasterData>(MasterDataSchema);
 const summaries = (data: MasterData) => bundledWorkouts.map(workout => summariseWorkout(workout, { canonicalAuthor: canonicalAuthor(data) }));
@@ -25,6 +25,17 @@ describe('authors as master data (LIB-06)', () => {
     expect(merged.authorAliases).toEqual({ crossfit: 'CrossFit', hyrox: 'HYROX' });
     expect(merged.authors).toEqual(['Coach Ann', 'Bob']);
     expect(merged.hiddenAuthors).toEqual(['openwod']);
+  });
+
+  it('spells a name whose key every object inherits as written, unless it was merged', () => {
+    // authorKey and equipmentKey lower-case, and equipmentKey drops a plural s: all three reach the key "constructor".
+    const data = emptyMasterData();
+    expect(authorSpelling(data)('Constructor')).toBe('Constructor');
+    expect(canonicalAuthor(data)('Constructor')).toBe('Constructor');
+    expect(canonicalEquipment(data.equipmentAliases)('Constructors')).toBe('Constructors');
+    expect(canonicalEquipment(data.equipmentAliases)('Kettlebell')).toBe('Kettlebell');
+    expect(authorSpelling(mergeAuthors(data, ['Constructor'], 'Builder'))('constructor')).toBe('Builder');
+    expect(canonicalEquipment(mergeEquipment(data, ['Constructor'], 'Builder').equipmentAliases)('Constructors')).toBe('Builder');
   });
 
   it('merges, renames, undoes, deletes and restores authors without touching a workout file', () => {

@@ -13,6 +13,9 @@ export type { Movement };
 
 const KEY = 'openwod.master.v1';
 
+/** An alias record's own entry, so a name whose key is "constructor" never finds what every object inherits. */
+const own = (record: Record<string, string>, key: string): string | undefined => Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+
 /** Bundled collections first with your edits applied, then your own. A workout in one of your collections is not shown under a bundled one. */
 export const allCollections = (data: MasterData): Collection[] => {
   const own = data.collections.filter(collection => !builtInCollections.some(item => item.id === collection.id));
@@ -32,7 +35,7 @@ export function loadMasterData(): MasterData {
 // ---- Equipment -----------------------------------------------------------------------------------------------
 
 /** The canonical spelling for an equipment name after merges. */
-export const canonicalEquipment = (aliases: Record<string, string>) => (name: string): string => aliases[equipmentKey(name)] ?? name;
+export const canonicalEquipment = (aliases: Record<string, string>) => (name: string): string => own(aliases, equipmentKey(name)) ?? name;
 
 /** Merge every spelling in `names` into `target`: all of them, including the target's own key, map to the target, in Title Case. */
 export function mergeEquipment(data: MasterData, names: string[], target: string): MasterData {
@@ -59,7 +62,7 @@ export function unmergeEquipment(data: MasterData, key: string): MasterData {
 // ---- Authors ----------------------------------------------------------------------------------------------------
 
 /** The spelling an author takes after merges and renames. */
-export const authorSpelling = (data: MasterData) => (name: string): string => data.authorAliases[authorKey(name)] ?? name.trim();
+export const authorSpelling = (data: MasterData) => (name: string): string => own(data.authorAliases, authorKey(name)) ?? name.trim();
 
 /** The author as the library shows it: the spelling after merges, or nothing for a deleted one. Workout files keep their own text. */
 export const canonicalAuthor = (data: MasterData) => (name: string): string | undefined => {
@@ -217,7 +220,7 @@ export function removeMovementAlias(data: MasterData, spelling: string): MasterD
   const merged = hiddenMovements.map(id => storedMovement(data, id)).find(record => record && movementKey(record.name) === movementKey(spelling));
   if (merged) {
     hiddenMovements = hiddenMovements.filter(id => id !== merged.id);
-    for (const alias of merged.aliases ?? []) if (movementAliases[alias] === target) { delete movementAliases[alias]; undone.push(alias); }
+    for (const alias of merged.aliases ?? []) if (own(movementAliases, alias) === target) { delete movementAliases[alias]; undone.push(alias); }
   }
   return { ...data, movementAliases, hiddenMovements, committed: data.committed.filter(entry => !undone.some(item => entry === `movement:${item}`)) };
 }
