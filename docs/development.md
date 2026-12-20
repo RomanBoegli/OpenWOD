@@ -85,6 +85,7 @@ A new dependency is read before it is added, since no scan sees what a fresh rel
 Download its tarball without installing it (`curl` the `dist.tarball` of `npm view`), compare its hash with the registry's, and read the manifest for dependencies and install scripts and the shipped code for network, file, process and dynamic-code access; compare it with the previous version when the release is recent or follows a long silence.
 Then install it exact with `--ignore-scripts`, check that the lockfile's hash is the one read, and write what was looked at into `docs/validation.md`.
 `uqr` (the QR code of the remote) went in this way in 1.9.0.
+An update that closes an advisory takes the oldest release that fixes it and is a week old, resolved with `npm install --before=<a week ago>`, so the cooldown Dependabot keeps holds for updates made by hand as well; every version that changes in the lockfile is checked the same way.
 
 ## Conventions
 
