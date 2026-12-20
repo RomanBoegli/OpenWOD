@@ -1,6 +1,6 @@
 # Home Workout Player System Requirements and Implementation Plan
 
-Version 1.28 · 20 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
+Version 1.29 · 20 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
 
 Build a self-hosted responsive web application for collecting, composing, sharing, and performing home workouts, especially solo and partner CrossFit-style and HYROX-style sessions. Initial development and UX review take place in desktop Safari and Firefox, including a Safari window occupying approximately half a monitor. The same application adapts to iPad, iPhone, and other narrow viewports. A shared iPad placed approximately two metres away remains an intended workout display. The app combines a reusable workout library with an execution engine, a context-sensitive player, a perimeter timer, and spoken cues.
 
@@ -803,12 +803,12 @@ Tests below define release gates at their applicable milestones. Unit tests use 
 
 # 15 Where things stand
 
-Recorded 20 December 2026, plan version 1.28.
+Recorded 20 December 2026, plan version 1.29.
 All P0 requirements and the 44 acceptance scenarios are implemented with automated tests at their applicable layers, except login (NFR-09, deferred by decision).
 The detailed change history lives in the git log, the release notes under `docs/releases/` and `docs/validation.md`.
 
 **Releases.**
-Every release has its notes in `docs/releases/v<version>.md`, and the current one is 1.9.0.
+Every release has its notes in `docs/releases/v<version>.md`, and the current one is 1.9.1.
 Two tags carry no image: `v1.0.0` failed in validation before any image was built, so 1.1.0 is the first published one, and the workflow of `v1.5.0` stopped in the production smoke test, so 1.5.1 publishes its changes.
 
 **New in 1.7.0:**
@@ -869,6 +869,14 @@ A review of the whole codebase in eight areas (engine and compiler, household se
 - A pair with the same movement hears it once: “Both. Arm Circles.” (AUD-04, issue #18). The voice packs record one more cue, `both`, 18 in all; a pack rendered before lacks it and is completed by `npm run cues:generate`, which renders only what is missing.
 - The browser suite runs what a change reaches. The Check workflow chooses the tests from the changed files and the import graph, starts no browser job for a commit no browser loads, and runs the projects as jobs side by side; the whole suite runs every Monday, on a manual run, and inside every release, which no longer accepts an earlier green Check. The static projects leave out the 44 layout tests the server shape already measures, and the screenshot pass is listed with `SCREENS=1` only: 780 listed tests instead of 1416.
 
+**New in 1.9.1:**
+
+- An EMOM hears “Next.” and sees the next interval (AUD-03, UI-34): before the countdown of every interval, or at once after an early Done, never twice; the stage brings the next interval in once its work is reported done.
+- A movement that comes again unchanged is neither announced nor shown as next, in a timed movement or an interval: 1.9.0 said “Next. Wall Balls.” into more wall balls.
+- A session that has ended is never offered as interrupted (ENG-12): its end is noted at once in `localStorage` (`openwod.ended.v1`), since a page closed in that moment never finishes removing the checkpoint. Found by a Check that failed once in Chromium.
+- Browser tests wait for the screen of the address they went to (`waitsForItsScreen`), the browser install on a runner leaves out package sources it does not need and tries three times, and a release runs what its tagged commit changes since the last green Check of `main` instead of the whole suite.
+- No migration.
+
 **Schema and storage versions today.**
 
 - Workout model `schemaVersion` 2, workout file `formatVersion` 3 (`openwod.workout`), pack `formatVersion` 1, JSON export `formatVersion` 1.
@@ -877,6 +885,7 @@ A review of the whole codebase in eight areas (engine and compiler, household se
 - Editor drafts live in `localStorage` under `openwod.drafts.v2` since 1.5.3, moved once from `openwod.drafts.v1`.
 - The quick timer's numbers live in `localStorage` under `openwod.quick-timer.v1`, in this browser only.
 - The stations' zoom lives in `localStorage` under `openwod.stage-zoom.v1`, in this browser only (UI-33).
+- The sessions that ended on this device without a record, the last twenty, live in `localStorage` under `openwod.ended.v1` since 1.9.1 (ENG-12).
 - A session's checkpoint keeps the block's time of each counted round (the laps of UI-30) as an optional field, so a checkpoint of an earlier build still restores.
 - An image of 1.5.x or older refuses a database migrated to version 4, so going back needs the pre-migration backup the server writes under `/data/backups/`.
 
