@@ -37,7 +37,7 @@ it('names the movement a timed one leads straight into, and nothing where a rest
   expect(nextName(fran.engine)).toBeUndefined();
 });
 
-it('names nothing before a Ready gate, the end of the workout or a block, in an interval or inside a block', () => {
+it('names nothing before a Ready gate, the end of the workout or a block, in a movement ended by Done or inside a block', () => {
   const rule = (workout: Workout) => {
     const { engine, advance } = session(workout);
     const seen: { format: string; timing: string; gate: boolean; last: boolean; block: boolean; named: boolean }[] = [];
@@ -52,7 +52,7 @@ it('names nothing before a Ready gate, the end of the workout or a block, in an 
   for (const id of ['full-body-partner', 'partner-band-weight-upper-body', 'fight-gone-bad', 'partner-emom-16', 'mixed-session']) {
     const seen = rule(bundledWorkout(id));
     expect(seen.length).toBeGreaterThan(0);
-    for (const step of seen) if (step.gate || step.last || step.block || step.timing !== 'timed') expect(step.named, `${id}: ${JSON.stringify(step)}`).toBe(false);
+    for (const step of seen) if (step.gate || step.last || step.block || step.timing === 'manual') expect(step.named, `${id}: ${JSON.stringify(step)}`).toBe(false);
   }
 });
 
@@ -61,4 +61,20 @@ it('brings the next movement in ten seconds before the end, and at half time in 
   expect(earlyLeadMs(20_000)).toBe(10_000);
   expect(earlyLeadMs(14_000)).toBe(7_000);
   expect(earlyLeadMs(6_000)).toBe(3_000);
+});
+
+it('names the next interval of an EMOM that alternates, and nothing where the same stations come again', () => {
+  // Row and Burpees swap every minute: each interval leads into another movement for both.
+  const alternating = session(bundledWorkout('partner-emom-16'));
+  expect(alternating.engine.project().timing).toBe('interval');
+  expect(nextName(alternating.engine)).toBe('Burpees');
+  alternating.advance(60_000);
+  expect(nextName(alternating.engine)).toBe('Row');
+  // The same row every two minutes, the same round of a Tabata, the same 90 seconds again: nothing new to say or show.
+  for (const id of ['row-burpee-clean-jerk-e2mom-40', 'tabata-this', 'row-intervals-8x90']) {
+    const { engine } = session(bundledWorkout(id));
+    const view = engine.project();
+    expect(JSON.stringify(view.nextWork?.assignments), id).toBe(JSON.stringify(view.current.assignments));
+    expect(straightAfter(view), id).toBeUndefined();
+  }
 });

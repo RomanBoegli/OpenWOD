@@ -161,7 +161,7 @@ function planStations(plan: ExecutionPlan): Station[] {
     }
     const lanes = { ...base, assignments: occurrence.assignments };
     // The stations of the next movement under this movement's own actions (UI-34), as they stand before this one ends.
-    const next = timing === 'timed' ? straightAfter({ current: occurrence, ...followUp(plan, index), section, timing }) : undefined;
+    const next = straightAfter({ current: occurrence, ...followUp(plan, index), section, timing });
     if (next) add({ format: plan.sections[next.sectionIndex].format, timing: next.timing, seconds: next.timing === 'manual' ? undefined : Math.round(next.durationMs / 1000), state: {}, assignments: next.assignments, controls: finish, early: true });
     if (timing === 'timed') { add({ ...lanes, controls: finish }); continue; }
     const both = occurrence.completion === 'both', done = reportedIn(timing, both);
@@ -343,13 +343,16 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
   const funNow = useRef({ horn: false, clip: false });
   funNow.current = { horn: funShown, clip: funShown && !stillOnly };
   const active = ['running', 'preparing'].includes(status);
-  // The next movement comes in while a timed one still runs (UI-34): ten seconds before its end the stage shows the stations
-  // of what follows, marked as next, and the Up next line names the movement under way instead. Only where the voice would
-  // say "Next." too (straightAfter), in the focus view, and for whoever has not switched it off. The clock sets the moment.
+  // The next movement comes in while the one under way still has time (UI-34): the stage shows the stations of what
+  // follows, marked as next, and the Up next line names the movement under way instead. Only where the voice would say
+  // "Next." too (straightAfter), in the focus view, and for whoever has not switched it off. In a timed movement the clock
+  // sets the moment, ten seconds before the end; in an interval it is the Done that says the work is over for everyone,
+  // since until then its target and its Done are what the athletes look for.
   const early = preferences.earlyNext && view === 'focus' && !timerOnly && !isPrep && (status === 'running' || status === 'paused') ? straightAfter(projection) : undefined;
   const [earlyIn, setEarlyIn] = useState<string>();
   const earlyAsked = useRef<string>(undefined);
-  const comingIn = early && earlyIn === projection.occurrenceId ? early : undefined;
+  const reported = current.completion === 'both' ? acks.A && acks.B : acks.team;
+  const comingIn = early && (timing === 'interval' ? reported : earlyIn === projection.occurrenceId) ? early : undefined;
   const showing = isRest ? nextWork?.assignments : current.assignments;
   const round = (isRest ? nextWork : current)?.rounds.at(-1) ?? current.rounds.at(-1);
   const bundled = bundledWorkouts.some(item => item.id === workout.id);
@@ -577,7 +580,7 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
   const firstDisplayMs = countUp ? 0 : clockScope === 'cap' ? section.capMs ?? 0 : clockScope === 'elapsed' ? 0 : current.durationMs;
   useEffect(() => subscribeClock((clocks: ClockValues) => {
     // The moment the next movement comes in (UI-34): set once when the clock reaches it, and taken back by a nudge that leaves it.
-    const asked = early && clocks.remainingMs <= earlyLeadMs(clocks.durationMs) ? projection.occurrenceId : undefined;
+    const asked = early && timing === 'timed' && clocks.remainingMs <= earlyLeadMs(clocks.durationMs) ? projection.occurrenceId : undefined;
     if (earlyAsked.current !== asked) { earlyAsked.current = asked; setEarlyIn(asked); }
     if (segmentFills.current.some(Boolean) || overallText.current || clockPercentRef.current) {
       const overall = overallProgress(plan, engine.project(), clocks);
@@ -622,7 +625,7 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
         if (player.current.style.getPropertyValue(name) !== text) player.current.style.setProperty(name, text);
       }
     }
-  }), [subscribeClock, status, terminal, workout.prepMs, firstDisplayMs, clockScope, countUp, amberMs, redMs, isRest, isPrep, early, projection.occurrenceId]);
+  }), [subscribeClock, status, terminal, workout.prepMs, firstDisplayMs, clockScope, countUp, amberMs, redMs, isRest, isPrep, early, timing, projection.occurrenceId]);
 
   // The context list keeps the movement under way in its middle. The row is placed by what it measures on screen against
   // the list, which holds for a zoomed row too (UI-33).
@@ -757,7 +760,7 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
           const number = counter.rounds - all.length + index + 1;
           return <li key={number}><span>Round {number}</span><strong>{displayTime(seconds(at) - seconds(index ? all[index - 1] : 0), 'floor')}</strong><small>{displayTime(seconds(at), 'floor')}</small></li>;
         }).reverse()}</ol>}
-        {timerOnly ? <div className={styles.nextStrip} data-timer /> : comingIn ? <div className={styles.nextStrip} data-now data-kept={several || undefined}><span className={styles.nextLabel}>NOW</span><span data-testid="now-line">{pairNames(current.assignments)}</span></div> : <div className={styles.nextStrip} data-empty={!nextWork} data-kept={several || undefined}><span className={styles.nextLabel}>UP NEXT <Icon name="arrow" size={16} /></span><span>{upNext}</span></div>}
+        {timerOnly ? <div className={styles.nextStrip} data-timer /> : comingIn ? <div className={styles.nextStrip} data-now data-kept={several || undefined}><span className={styles.nextLabel}>{timing === 'interval' ? 'DONE' : 'NOW'}</span><span data-testid="now-line">{pairNames(current.assignments)}</span></div> : <div className={styles.nextStrip} data-empty={!nextWork} data-kept={several || undefined}><span className={styles.nextLabel}>UP NEXT <Icon name="arrow" size={16} /></span><span>{upNext}</span></div>}
       </>}
 
       {view === 'context' && <section className={styles.contextSection} aria-label="Workout context">

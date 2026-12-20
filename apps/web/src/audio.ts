@@ -430,6 +430,7 @@ export class WorkoutAudio {
     if (!keep) this.ringing = undefined;
     for (const timer of this.timers) clearTimeout(timer);
     this.timers = [];
+    this.preview = undefined;
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     this.token = '';
   }
@@ -700,11 +701,36 @@ export class WorkoutAudio {
    * an interval, whose end is not known or not a movement's, and before a block, which has no one movement to name.
    */
   private previewOf(projection: Projection, clocks: ClockValues): Assignment | undefined {
-    if (!this.previewNext || this.nameless || this.mode !== 'voice' || projection.status !== 'running' || projection.clockScope !== 'slot') return undefined;
-    if (projection.current.phase === 'work') return straightAfter(projection)?.assignments;
+    if (!this.previewNext || this.nameless || this.mode !== 'voice' || projection.status !== 'running' || (projection.clockScope !== 'slot' && projection.clockScope !== 'interval')) return undefined;
+    if (projection.current.phase === 'work') return this.nextToSay(projection);
     const next = projection.nextWork;
     if (!next?.assignments || clocks.durationMs < LONG_REST_MS) return undefined;
     return next.sectionIndex !== projection.current.sectionIndex && projection.section.transitionAfter === 'manualReady' ? undefined : next.assignments;
+  }
+
+  /**
+   * What "Next." would name after the work under way: the movement it leads straight into (straightAfter), unless that
+   * is said like the one under way, with another target or load at most, which the voice does not say.
+   */
+  private nextToSay(projection: Projection): Assignment | undefined {
+    const next = straightAfter(projection)?.assignments, now = projection.current.assignments;
+    if (!next || !now) return next;
+    const said = (lane?: Lane) => lane ? movementKey(spokenText(lane)) : '';
+    return said(next.A) === said(now.A) && said(next.B) === said(now.B) ? undefined : next;
+  }
+
+  /** The preview scheduled for the work under way, so that an early Done, which says it at once, can take it back. */
+  private preview?: { occurrenceId: string; at: number; sources: AudioScheduledSourceNode[]; timers: ReturnType<typeof setTimeout>[] };
+  /** The interval whose next movement was already said after its Done: the countdown gets no second one. */
+  private previewSaidIn = '';
+  private cancelPreview() {
+    const preview = this.preview;
+    if (!preview) return;
+    for (const source of preview.sources) { try { source.stop(); } catch { /* Already ended. */ } }
+    for (const timer of preview.timers) clearTimeout(timer);
+    this.sources = this.sources.filter(source => !preview.sources.includes(source));
+    this.timers = this.timers.filter(timer => !preview.timers.includes(timer));
+    this.preview = undefined;
   }
 
   /**
@@ -716,7 +742,7 @@ export class WorkoutAudio {
    */
   private schedulePreview(projection: Projection, clocks: ClockValues, wasPaused: boolean) {
     const assignment = this.previewOf(projection, clocks);
-    if (!assignment || this.context?.state !== 'running') return;
+    if (!assignment || this.context?.state !== 'running' || this.previewSaidIn === `${projection.sessionId}:${projection.occurrenceId}`) return;
     const audioNow = this.context.currentTime;
     const secondsLeft = (clocks.remainingMs + (clocks.holdMs ?? 0)) / 1000;
     const recorded = this.useClips && this.clipsReady;
@@ -727,9 +753,13 @@ export class WorkoutAudio {
     // After the slot's own opening, after a Resume just said, and never in the past.
     const earliest = Math.max(audioNow + ((clocks.holdMs ?? 0) - clocks.slotMs) / 1000 + PREVIEW_CLEAR, audioNow + (wasPaused ? 1.2 : .1));
     if (start < earliest) return;
+    const timersBefore = this.timers.length;
+    this.collecting = [];
     if (names) this.playAll(names, this.playAll(lead, start));
     else if (recorded) this.speakAt(WorkoutAudio.assignmentText(assignment), this.playAll(lead, start));
     else this.speakAt(`Next. ${WorkoutAudio.assignmentText(assignment)}`, start);
+    this.preview = { occurrenceId: projection.occurrenceId, at: start, sources: this.collecting, timers: this.timers.slice(timersBefore) };
+    this.collecting = undefined;
   }
 
   /** A short confirmation when a Done lands; a partial both-done tells the pair who is waiting (device voice only). */
@@ -741,7 +771,13 @@ export class WorkoutAudio {
     if (this.context?.state === 'running') this.beep(this.context.currentTime + .01, .06, 740);
     const partial = (projection.acks.A !== projection.acks.B) && !projection.acks.team;
     if (partial) this.cue(projection.acks.A ? 'a-waiting' : 'b-waiting', projection.acks.A ? 'A done. Waiting for B.' : 'B done. Waiting for A.', (this.context?.currentTime ?? 0) + .15);
-    // An early EMOM Done previews the next interval while there is time to hear it.
-    if (projection.timing === 'interval' && !partial && projection.nextWork?.assignments && clocks.remainingMs > SHORT_REST_MS) this.announce(projection.nextWork.assignments, 'Next.', ['next'], (this.context?.currentTime ?? 0) + .2);
+    // An early EMOM Done previews the next interval at once, while there is time to hear it, in place of the preview
+    // scheduled before the countdown. Where that one has begun already, it stands and nothing is said twice.
+    const next = projection.timing === 'interval' && !partial && this.previewNext && !this.nameless ? this.nextToSay(projection) : undefined;
+    const now = this.context?.currentTime ?? 0;
+    if (!next || clocks.remainingMs <= SHORT_REST_MS || (this.preview && this.preview.at <= now)) return;
+    this.cancelPreview();
+    this.previewSaidIn = `${projection.sessionId}:${projection.occurrenceId}`;
+    this.announce(next, 'Next.', ['next'], now + .2);
   }
 }

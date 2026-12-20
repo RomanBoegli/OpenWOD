@@ -730,3 +730,58 @@ it('AUD-03: the last movement of a block names the next block’s first when tha
     expect(voiced(sources).map(([clip]) => clip)).toEqual(expected);
   }
 });
+
+it('AUD-03: an interval of an EMOM says Next before its countdown, an early Done says it at once instead, and never twice', async () => {
+  const names = ['row', 'burpee'];
+  const resolve = (lane: { name: string }) => ({ Row: 'row', Burpees: 'burpee' } as Record<string, string>)[lane.name];
+  const start = async () => {
+    const run = setup({ clips: true, workout: partnerEmom16 });
+    run.audio.resolveMovement = resolve;
+    await run.audio.unlock(); await run.audio.preload(); await run.audio.prepareNames(names);
+    run.sources.length = 0;
+    run.audio.update(run.engine.project(), run.engine.readClocks()); // The first minute: Row and Burpees, then they swap.
+    return run;
+  };
+  // Nobody taps Done: the preview ends a second before the three, which sounds at 157 on the audio clock.
+  const untouched = await start();
+  expect(voiced(untouched.sources)).toEqual([['next', 144.58], ['a', 146.88], ['burpee', 149.16], ['b', 151.44], ['row', 153.72]]);
+  // Done after twenty seconds: said at once, and the one before the countdown is taken back.
+  const early = await start();
+  early.advance(20_000); early.command('done');
+  early.audio.update(early.engine.project(), early.engine.readClocks());
+  expect(voiced(early.sources).map(([clip]) => clip)).toEqual(['next', 'a', 'burpee', 'b', 'row']);
+  expect(voiced(early.sources)[0]).toEqual(['next', 100.2]);
+  expect(early.sources.filter(source => source.clip === 'next')).toHaveLength(2);
+  // A pause and a resume in the same minute schedule its countdown again, and no second preview.
+  early.advance(5_000); early.command('pause');
+  early.audio.update(early.engine.project(), early.engine.readClocks());
+  early.sources.length = 0; early.context.currentTime = 300;
+  early.command('resume');
+  early.audio.update(early.engine.project(), early.engine.readClocks());
+  expect(voiced(early.sources).map(([clip]) => clip)).toEqual(['resume']);
+  expect(early.sources.filter(source => source.kind === 'beep')).toHaveLength(4);
+  // Done while the scheduled preview is being said: it stands, and nothing is said on top of it.
+  const late = await start();
+  late.advance(47_000); late.context.currentTime = 147; late.command('done');
+  late.audio.update(late.engine.project(), late.engine.readClocks());
+  expect(voiced(late.sources).map(([clip]) => clip)).toEqual(['next', 'a', 'burpee', 'b', 'row']);
+  expect(late.sources.filter(source => source.clip === 'next')).toHaveLength(1);
+});
+
+it('AUD-03: the same movement again is not announced as next: not every minute of an EMOM, not after its Done, and not with another load', async () => {
+  const sameRow = setup({ clips: true, workout: bundledWorkout('row-burpee-clean-jerk-e2mom-40') });
+  sameRow.audio.resolveMovement = () => 'row';
+  await sameRow.audio.unlock(); await sameRow.audio.preload(); await sameRow.audio.prepareNames(['row']);
+  sameRow.sources.length = 0;
+  sameRow.audio.update(sameRow.engine.project(), sameRow.engine.readClocks());
+  sameRow.advance(30_000); sameRow.command('done');
+  sameRow.audio.update(sameRow.engine.project(), sameRow.engine.readClocks());
+  expect(voiced(sameRow.sources)).toEqual([]);
+  expect(sameRow.sources.filter(source => source.kind === 'beep').length).toBeGreaterThan(0); // The countdown and the Done are there.
+  // Swings again with a heavier bell: the stations differ, what is said does not.
+  const heavier = setup({ workout: circuitWith({ 1: { A: { name: 'Kettlebell Swings', load: { value: 16, unit: 'kg' } }, B: { name: 'Row' } }, 2: { A: { name: 'Kettlebell Swings', load: { value: 24, unit: 'kg' } }, B: { name: 'Row' } } }, { restMs: 0 }) });
+  await heavier.audio.unlock(); heavier.spoken.length = 0;
+  heavier.audio.update(heavier.engine.project(), heavier.engine.readClocks());
+  vi.advanceTimersByTime(36_000);
+  expect(heavier.spoken).toEqual([]);
+});

@@ -543,7 +543,7 @@ test.describe('formats', () => {
     await expect(page.getByRole('list', { name: 'Block results' })).toContainText('capped');
   });
 
-  test('EMOM keeps its boundaries whatever is tapped and shows rest after an early Done', async ({ page }) => {
+  test('EMOM keeps its boundaries whatever is tapped and says the work is done after an early Done', async ({ page }) => {
     await page.goto('/#/wod/partner-emom-16/play'); await ready(page);
     await page.getByRole('button', { name: 'Start workout', exact: true }).click();
     await advance(page, 10_000);
@@ -553,7 +553,8 @@ test.describe('formats', () => {
     await expect(page.getByTestId('movement-A')).toHaveText('Row');
     await advance(page, 20_000);
     await page.getByTestId('done').click();
-    await expect(page.getByRole('region', { name: 'Athlete A station' }).getByText('DONE · REST')).toBeVisible();
+    // The next minute swaps the stations, so they come in at once (UI-34) and the line under them says what is done.
+    await expect(page.getByTestId('now-line').locator('xpath=..')).toHaveText('DONERow / Burpees');
     await expect(page.getByTestId('done')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Next interval' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Restart interval' })).toBeDisabled();
@@ -892,4 +893,55 @@ test.describe('the next movement comes in early (UI-34)', () => {
     await expect(tags(page)).toHaveCount(0);
     await expect(upNext(page)).toBeVisible();
   });
+
+  test('an EMOM brings the next interval in once its work is reported done, not before, and never the same stations again', async ({ page }) => {
+    const start = async (id: string) => {
+      await page.goto(`/#/wod/${id}/play`); await ready(page);
+      await page.getByRole('button', { name: 'Start workout', exact: true }).click();
+      await advance(page, 10_000);
+      await expect(page.getByRole('status')).toHaveText('Interval');
+    };
+    // Row and Burpees swap every minute.
+    await start('partner-emom-16');
+    await expect(page.getByTestId('movement-A')).toHaveText('Row');
+    await advance(page, 20_000);
+    await expect(page.getByTestId('primary-timer')).toHaveText('00:40');
+    await expect(tags(page)).toHaveCount(0);
+    const before = await clockBox(page);
+    await page.getByTestId('done').click();
+    // The work is over for both: the stage shows the next minute's stations, and the line says what was done.
+    await expect(page.getByTestId('movement-A')).toHaveText('Burpees');
+    await expect(page.getByTestId('movement-B')).toHaveText('Row');
+    await expect(heading(page, 'COMING UP NEXT')).toBeVisible();
+    await expect(tags(page)).toHaveCount(2);
+    await expect(nowLine(page)).toHaveText('Row / Burpees');
+    await expect(nowLine(page).locator('xpath=..')).toContainText('DONE');
+    await expect(page.getByRole('status')).toHaveText('Interval');
+    await expect(page.getByTestId('done')).toHaveCount(0);
+    expect(await clockBox(page)).toEqual(before);
+    expect(await overflow(page)).toBeLessThanOrEqual(1);
+    // The next minute starts with those stations, and without a Done it keeps them to its end.
+    await advance(page, 40_000);
+    await expect(page.getByTestId('primary-timer')).toHaveText('01:00');
+    await expect(page.getByTestId('movement-A')).toHaveText('Burpees');
+    await expect(heading(page, 'YOUR STATIONS')).toBeVisible();
+    await expect(tags(page)).toHaveCount(0);
+    await advance(page, 55_000);
+    await expect(page.getByTestId('primary-timer')).toHaveText('00:05');
+    await expect(page.getByTestId('movement-A')).toHaveText('Burpees');
+    await expect(tags(page)).toHaveCount(0);
+    await expect(upNext(page)).toBeVisible();
+    expect(await clockBox(page)).toEqual(before);
+
+    // The same row every two minutes: Done shows the rest, and the stage has nothing new to bring in.
+    await start('row-burpee-clean-jerk-e2mom-40');
+    await expect(page.getByTestId('movement-A')).toHaveText('Row, Burpees, C&J');
+    await advance(page, 30_000);
+    await page.getByTestId('done').click();
+    await expect(page.getByRole('region', { name: 'Station' })).toContainText('DONE · REST');
+    await expect(page.getByTestId('movement-A')).toHaveText('Row, Burpees, C&J');
+    await expect(tags(page)).toHaveCount(0);
+    await expect(upNext(page)).toBeVisible();
+  });
 });
+
