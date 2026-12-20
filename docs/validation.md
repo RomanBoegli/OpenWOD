@@ -412,9 +412,9 @@ Not recorded in this round: the whole browser suite, which is left to the Check 
 A local run of all six projects was stopped at about 1260 of 1398 tests with 826 passed, 423 skipped and 9 failed, and its failures were not looked into: four of them took about seven minutes each at the same moment, which is the machine standing still, and five were Firefox timeouts of 30 seconds shortly before, in the training view (the block card of UI-24), the quick timer, recovery and settings.
 Also not recorded: the production smoke against the static build and the image, which the release workflow runs; the restore rehearsal, since Docker was not running on this machine; and a session on a physical device, the editor on an iPad and an iPhone included.
 
-## Release 1.9.0, in preparation, 20 December 2026
+## Release 1.9.0, 20 December 2026
 
-Version 1.9.0 is open: this records its first feature, a phone as a remote for a running session (ENG-16, issue #4), and grows with the release.
+Version 1.9.0: a phone as a remote for a running session (ENG-16, issue #4), the next movement said before the countdown and shown early, with a pair's shared movement said once (issues #18, #19 and #20), signed releases, the dependency updates, and a browser suite that runs what a change reaches.
 
 | Check | Result |
 | --- | --- |
@@ -443,6 +443,7 @@ Version 1.9.0 is open: this records its first feature, a phone as a remote for a
 | The player area after it | `player.spec.ts`, `remote.spec.ts`, `recovery.spec.ts`, `handover.spec.ts`, `tabs.spec.ts` and `quick-timer.spec.ts` in Firefox and WebKit: 192 passed; the same area in static WebKit: 48 passed. The room and early-stage scenarios four times each under four workers in WebKit: 64 passed. A first run of the 192 had one failure, the frame at 390 by 844 with every part of the progress on and off, in WebKit; its message was not kept, it passed alone, 30 times under five workers and in the second run of the 192, and nothing of this change touches a workout with rests of 10 s, which it plays. It stays unexplained. |
 | Layout, looked at | Screenshots in WebKit at 360, 390, 768 and 1024 px, a pair and a solo station, before, during and after: the stations keep their size and place, the Next tag sits on the middle of each lane's upper edge clear of the heading, and the NOW line stands where Up next stood. Light theme only. |
 | Screen and voice together | `hyrox-doubles-circuit` recorded in Firefox against the static production build with the stage logged beside the sound: 10 s before the end of the three-minute run the stage shows SkiErg under COMING UP NEXT and the line reads NOW Run Together; `next`, `a`, `ski`, `b`, `sled-push` play from 7.3 s to 4.1 s before the boundary, the “three” beeps 1.08 s after the last of them, and at the boundary the heading returns to YOUR STATIONS with the same station. The following 45 s station, which ends in 15 s of rest, brings nothing in and says nothing, and the rest names both movements at its start. |
+| Before the tag | On the release commit: 435 unit tests in 43 files with the type check, the schema check and the registry check; `npm run build` and `npm run build:static` pass their production checks and carry version 1.9.0. The last Check on GitHub, of `ed6e3ea`, is green; the commits after it (the three features, two README changes and the release commit) have not run there. |
 
-Not recorded: the whole browser suite in six projects, left to the Check workflow by decision; Chromium, which does not run headless on this machine.
+Not recorded: the whole browser suite in six projects and the production smoke, left to the Check and release workflows by decision, which run all of it for the tag; Chromium, which does not run headless on this machine; the restore rehearsal, since Docker was not running on this machine, in a release without a migration.
 Not recorded and not replaceable by a test: how the voices sound, whether the early stage reads from two metres, and a real phone and tablet. The new items of `docs/device-checklist.md` (scan, tap, lock either screen, pause past the auto-lock) are open, as is the behaviour behind a reverse proxy.

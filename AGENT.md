@@ -800,12 +800,12 @@ Tests below define release gates at their applicable milestones. Unit tests use 
 
 # 15 Where things stand
 
-Recorded 20 December 2026, plan version 1.27.
-All P0 requirements and the 42 acceptance scenarios are implemented with automated tests at their applicable layers, except login (NFR-09, deferred by decision).
+Recorded 20 December 2026, plan version 1.28.
+All P0 requirements and the 44 acceptance scenarios are implemented with automated tests at their applicable layers, except login (NFR-09, deferred by decision).
 The detailed change history lives in the git log, the release notes under `docs/releases/` and `docs/validation.md`.
 
 **Releases.**
-Every release has its notes in `docs/releases/v<version>.md`, and the current one is 1.9.0, in preparation: its notes grow with each feature until it is tagged.
+Every release has its notes in `docs/releases/v<version>.md`, and the current one is 1.9.0.
 Two tags carry no image: `v1.0.0` failed in validation before any image was built, so 1.1.0 is the first published one, and the workflow of `v1.5.0` stopped in the production smoke test, so 1.5.1 publishes its changes.
 
 **New in 1.7.0:**
