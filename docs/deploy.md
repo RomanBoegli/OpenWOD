@@ -189,6 +189,19 @@ Schema version 4 adds the table `live_sessions` for the hand-over between device
 A running player is not interrupted by a redeploy: its assets are content-hashed and already loaded, and the session is checkpointed on the device.
 Still, finish the session first when you can.
 
+## Verify a release
+
+From 1.9.0 on, every release is signed by the workflow that built it, through GitHub, with no key of anyone's involved.
+With the [GitHub CLI](https://cli.github.com/), check that an image was built by this repository's release workflow before pulling it:
+
+```sh
+gh attestation verify oci://ghcr.io/romanboegli/openwod:v1.9.0 --owner RomanBoegli
+```
+
+The static site's zip verifies the same way, `gh attestation verify openwod-static-v1.9.0.zip --owner RomanBoegli`, and the GitHub Release itself with `gh release verify v1.9.0 --repo RomanBoegli/OpenWOD`.
+Releases are immutable: once published, a release's tag and zip cannot be changed.
+Each release's notes end with these three commands for its own version.
+
 ## Rollback
 
 Rolling back is choosing the previous image.

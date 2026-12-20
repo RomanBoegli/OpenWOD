@@ -132,9 +132,9 @@ The jobs run in this order:
 | `validate` | Checks the tag against `package.json` and the release notes, builds the static shape once. |
 | `check` | The whole Check workflow: type check, unit tests, both builds, and every browser project side by side. |
 | `image` | Builds amd64 and arm64 natively, smoke-tests each candidate container in three engines, pushes the candidates. |
-| `manifest` | Publishes the multi-architecture manifest, refuses an existing tag, and hands its digest to the release job. |
+| `manifest` | Publishes the multi-architecture manifest under the version tag, refuses an existing tag, signs the digest (a build provenance attestation stored beside the image), then moves `latest`, and hands the digest to the release job. |
 | `static` | Renders the voices (or restores them from the cache), builds with `OPENWOD_REQUIRE_CUES=1`, smoke-tests `vite preview` in three engines, zips `openwod-static-<tag>.zip` and uploads the Pages artifact. |
-| `release` | Tags only: creates the GitHub Release with `docs/releases/<tag>.md` as the body plus an image digest line, attaches the zip, refuses an existing release. |
+| `release` | Tags only: signs the zip, creates the GitHub Release as a draft with `docs/releases/<tag>.md` as the body plus an image digest line and the verify commands, attaches the zip, then publishes it; refuses an existing release. |
 | `pages` | Tags only: deploys to GitHub Pages, waits until the live site serves the new entry script, and checks that the script carries the tag's version. |
 
 `manifest` waits for the static site as well as both images, and `release` and `pages` wait for `manifest`, so nothing is published, `latest` included, unless the image and the static site passed.
@@ -145,6 +145,7 @@ Once per repository, before the first tag that publishes the static site:
 - Settings → Pages → Build and deployment → Source: **GitHub Actions**.
 - Settings → Environments → `github-pages`: allow deployments from tags matching `v*` (by default only the default branch may deploy).
 - Settings → Actions → General → Workflow permissions can stay at **Read repository contents and packages permissions**: every job that writes (packages, the GitHub Release, Pages) asks for that permission in its own `permissions` block.
+- Settings → General → Releases → **Enable release immutability**, so a published release keeps its tag and assets and GitHub attests it. The release job attaches the zip to a draft before publishing for that reason.
 - Optionally dispatch the **Cues** workflow once, so the first tag finds the voices in the cache instead of rendering them inside the release.
 
 1. Pick the version, `vX.Y.Z`, and put `X.Y.Z` in `package.json`, `package-lock.json` (both `version` fields), `CITATION.cff` (with the release date), the image tag of `.env.example` and of the README's Docker example, and the `ARG VERSION` default of the `Dockerfile`.

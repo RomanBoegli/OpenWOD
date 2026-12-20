@@ -11,6 +11,11 @@ Report it privately under [Security → Report a vulnerability](https://github.c
 Name the version, the shape (static site or container), and the steps that show the problem.
 The fix and the advisory are prepared in that private thread and published with the release that carries the fix.
 
+## Verifying a release
+
+From 1.9.0 on, the image, the static site's zip and the GitHub Release are signed by the release workflow through GitHub, and releases cannot be changed once published.
+[Verify a release](docs/deploy.md#verify-a-release) in the deploy guide shows the commands.
+
 ## Known limits
 
 The household server has no login yet ([#21](https://github.com/RomanBoegli/OpenWOD/issues/21)).
