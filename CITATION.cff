@@ -8,7 +8,7 @@ authors:
 repository-code: https://github.com/RomanBoegli/OpenWOD
 url: https://github.com/RomanBoegli/OpenWOD
 license: GPL-3.0
-version: 1.8.2
+version: 1.9.0
 date-released: "2026-12-20"
 keywords:
   - workout timer

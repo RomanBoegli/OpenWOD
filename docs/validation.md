@@ -411,3 +411,21 @@ Version 1.8.2: the editor's movement list stays inside its card, with Work and D
 Not recorded in this round: the whole browser suite, which is left to the Check workflow on GitHub by decision.
 A local run of all six projects was stopped at about 1260 of 1398 tests with 826 passed, 423 skipped and 9 failed, and its failures were not looked into: four of them took about seven minutes each at the same moment, which is the machine standing still, and five were Firefox timeouts of 30 seconds shortly before, in the training view (the block card of UI-24), the quick timer, recovery and settings.
 Also not recorded: the production smoke against the static build and the image, which the release workflow runs; the restore rehearsal, since Docker was not running on this machine; and a session on a physical device, the editor on an iPad and an iPhone included.
+
+## Release 1.9.0, in preparation, 20 December 2026
+
+Version 1.9.0 is open: this records its first feature, a phone as a remote for a running session (ENG-16, issue #4), and grows with the release.
+
+| Check | Result |
+| --- | --- |
+| The new dependency | `uqr` 0.1.3 draws the QR code. Before it was added: the tarball was downloaded without installing, its hash matched the registry's, and its eight files are a licence, a readme, a manifest and one module in two formats with its types. The manifest has no dependencies and no install script. The module's 739 lines were read in full: a QR encoder (segments, Reed-Solomon, masking) and four renderers, with no network, file, process, timer, global or dynamic-code access and no obfuscated text. Its difference to 0.1.2 of 2023 is a build target, two regular expressions, renamed variables and escaped SVG attributes. It carries no provenance attestation. Installed with scripts off as an exact development dependency; the installed file is byte for byte the one read, and the lockfile pins its hash. |
+| Unit tests and repository check | 413 passed in 41 files, with the type check, the schema check and the registry check. 22 are new: the relay (state, watchers, commands, refusals, a hand-over, closing), its routes over a listening server with real event streams, the stream that reconnects, the running device's link, and the helpers. |
+| Browser scenarios, the remote | `remote.spec.ts`, five scenarios with two and three devices (AT-42), in Firefox and WebKit: passed, and passed three times each with four workers together with `handover.spec.ts`, `tabs.spec.ts` and `recovery.spec.ts`, 90 runs, none failed. The static scenario in `static/strings.spec.ts` passed in static Firefox and WebKit. |
+| Browser scenarios, the player | `player.spec.ts` once in WebKit, since every server-shape session now holds an event stream: 75 passed. |
+| The code scans | The dialog's QR code, as a screenshot of the code alone and of the whole dialog, decoded with the system's QR detector (Core Image) to the address shown under it. |
+| Layout | The remote page at 390 px with a pair's both-done step, a solo For Time, an AMRAP with its counter and a you-go-I-go: no sideways scroll, looked at as screenshots. The training view's top row with the new button at 360, 390 and 768 px: inside its frame. |
+| Production builds | `npm run build` and `npm run build:static` pass their production checks and carry version 1.9.0. |
+| Production server | The built server with an in-memory database: the remote's stream answers `text/event-stream` with `X-Accel-Buffering: no` and its first `state` event at once, stays open, and the server stops within 1.5 s of SIGTERM with a stream open. |
+
+Not recorded: the whole browser suite in six projects, left to the Check workflow by decision; Chromium, which does not run headless on this machine.
+Not recorded and not replaceable by a test: a real phone and tablet. The new items of `docs/device-checklist.md` (scan, tap, lock either screen, pause past the auto-lock) are open, as is the behaviour behind a reverse proxy.
