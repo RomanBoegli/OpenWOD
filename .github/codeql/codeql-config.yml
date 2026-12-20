@@ -1,0 +1,8 @@
+name: OpenWOD
+queries:
+  - uses: security-extended
+# The tests drive the app through test-only hooks, and the generated files are rebuilt from workouts/ and checked by
+# `npm run check`: findings there say nothing about what ships.
+paths-ignore:
+  - tests
+  - packages/domain/src/generated

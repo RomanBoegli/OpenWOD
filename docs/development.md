@@ -71,6 +71,17 @@ For the static site CI renders the same packs with the same two scripts on the r
 A cache saved by a tag is not visible to the next tag, so the **Cues** workflow (`.github/workflows/cues.yml`) renders and saves them on `main` whenever one of those four files changes, or when it is dispatched by hand.
 `OPENWOD_REQUIRE_CUES=1 npm run build:static` fails unless all five packs are in the build.
 
+## Security scanning
+
+The **CodeQL** workflow (`.github/workflows/codeql.yml`) analyses JavaScript and TypeScript, the workflows and the voice script on every push to `main`, every pull request and every Monday, with the `security-extended` queries and without `tests/` and the generated files (`.github/codeql/codeql-config.yml`).
+The **Security** workflow (`.github/workflows/security.yml`) runs zizmor over `.github/` when it changes, on pull requests and weekly; reviews the dependencies a pull request adds, failing it on a high or critical advisory; and scans the published `latest` image with Trivy every Monday or when dispatched.
+Every finding lands under Security → Code scanning, where it is fixed or dismissed with a reason; none of these scans fails a push to `main`.
+Dependabot (`.github/dependabot.yml`) proposes npm and Actions updates every Monday, minor and patch releases grouped into one pull request per kind, and only once a release is a week old. Security updates open at once.
+Its branches run the Check workflow through their pull request alone.
+The Dockerfile's base image is not in Dependabot's reach, because its `FROM` lines read `NODE_IMAGE`: it moves by hand with `.nvmrc` and the `node` package, and the image scan reports when it should.
+Every action is pinned to a full commit with its version in a comment, so a moved tag cannot change what a workflow runs. Dependabot updates both together.
+A checkout keeps no token on disk (`persist-credentials: false`), so a dependency's install script cannot read one.
+
 ## Conventions
 
 Formats stay a bounded set of shared behaviours (timed, interval, manual, cap) rather than one implementation per workout type.
@@ -104,7 +115,7 @@ Once per repository, before the first tag that publishes the static site:
 
 - Settings → Pages → Build and deployment → Source: **GitHub Actions**.
 - Settings → Environments → `github-pages`: allow deployments from tags matching `v*` (by default only the default branch may deploy).
-- Settings → Actions → General → Workflow permissions: allow `contents: write`, which the release job needs to create the GitHub Release.
+- Settings → Actions → General → Workflow permissions can stay at **Read repository contents and packages permissions**: every job that writes (packages, the GitHub Release, Pages) asks for that permission in its own `permissions` block.
 - Optionally dispatch the **Cues** workflow once, so the first tag finds the voices in the cache instead of rendering them inside the release.
 
 1. Pick the version, `vX.Y.Z`, and put `X.Y.Z` in `package.json`, `package-lock.json` (both `version` fields), `CITATION.cff` (with the release date), the image tag of `.env.example` and of the README's Docker example, and the `ARG VERSION` default of the `Dockerfile`.

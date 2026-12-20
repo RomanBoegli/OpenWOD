@@ -1,0 +1,47 @@
+# Version updates once a week, grouped so one pull request carries a week's minor and patch releases and the Check
+# workflow runs the browser suite once for them. Major releases come one per pull request.
+# Security updates are separate: they open as soon as an advisory lands, whatever the schedule and the cooldown say.
+# The base image of the Dockerfile is not listed: its FROM lines read the NODE_IMAGE argument, which Dependabot does not
+# resolve. It moves with .nvmrc and the `node` package by hand, and the weekly image scan in security.yml watches it.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/Zurich
+    # A release has to be a week old before it is proposed, so a hijacked version is usually pulled before it arrives.
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      production:
+        dependency-type: production
+        update-types: [minor, patch]
+      development:
+        dependency-type: development
+        update-types: [minor, patch]
+    ignore:
+      # Node itself moves with .nvmrc and the Dockerfile's base image, in one deliberate change.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
+    commit-message:
+      prefix: deps
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/Zurich
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
