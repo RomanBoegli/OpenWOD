@@ -45,6 +45,8 @@ npm run test:e2e:static # the static projects alone
 Browser tests drive the player through an injected clock (`window.__openwodTest`) that exists only in test builds, so a 20-minute workout runs in seconds.
 The Playwright configuration starts the API with `DATABASE_PATH=:memory:` and test scopes enabled, and every test sends its own `X-OpenWOD-Scope` header, so parallel workers never share data and a reload within a test keeps its own.
 The `api` fixture talks to the same scope for seeding and assertions.
+Every `page.goto` of a test waits until the app has drawn the screen of the address it went to (`waitsForItsScreen` in `tests/e2e/fixtures.ts`, against a mark the test build writes): a change of the address alone is finished for the browser before the screen has changed, and an assertion right after it could be answered by the screen that is leaving. A page a test opens in a context of its own is wrapped with the same function.
+Do not edit a source file while a browser run is under way: the development server reloads the pages of the tests in it.
 The static projects (`static-chromium`, `static-firefox`, `static-webkit`) run against a `static-test` dev server on port 5175 with no API behind it.
 They rerun the player, editor, settings, tabs, library, recovery and quick-timer specs, without the tests tagged `@layout` (pure geometry, which the server shape measures in three engines and `static/session-layout.spec.ts` in the static one), and add `tests/e2e/static/` (library, cards, packs, history, backup, migration, strings, settings, session layout, time fields), and `serverOnly()` from `e2e/fixtures.ts` skips a test that needs the API.
 `tests/unit/local-backend.test.ts` runs the shared household suite against IndexedDB through `fake-indexeddb`.
@@ -168,6 +170,7 @@ Once per repository, before the first tag that publishes the static site:
    The browser suite does not gate the release, but the smoke tests do: every candidate image and the static site are tested in Chromium, Firefox and WebKit before anything is published.
    When one architecture's job fails or times out, re-run the failed jobs of that run: the other architecture's candidate is already pushed, and the manifest job runs once both image jobs have passed.
    The browser install of the image and static jobs is bounded to ten minutes because the apt mirror of a runner can stall.
+   On a runner `npm run browsers:install -- --with-deps` first leaves out the package sources the runner's image lists for Microsoft's tools, which no browser needs, and tries the install up to three times: the `v1.9.0` tag stopped in the Check on a 403 from that server.
    When it hits the bound, re-run the failed jobs and the job lands on another runner. Re-running all jobs would build the images again for nothing, and once a manifest is published it refuses to publish the same tag twice.
    When both candidates are already pushed and only the manifest is missing, it can be published from any machine logged into GHCR with a token that may write packages, with the same `docker buildx imagetools create` command the manifest job runs.
    The job summary of the manifest step prints the digest, and the pages job's summary names the live URL.

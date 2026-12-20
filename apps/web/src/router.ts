@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { QUICK_TIMER_ID } from '../../../packages/domain/src/library';
 
 export const SETTINGS_SECTIONS = ['general', 'player', 'equipment', 'movements', 'authors', 'collections', 'logbook'] as const;
@@ -51,11 +51,16 @@ export const settingsHref = (section: SettingsSection) => section === 'general' 
 export const draftHref = (id: string) => `#/draft/${encodeURIComponent(id)}`;
 
 export function useRoute() {
-  const [route, setRoute] = useState(() => parseRoute(window.location.hash));
+  const read = () => ({ hash: window.location.hash, route: parseRoute(window.location.hash) });
+  const [{ hash, route }, setState] = useState(read);
   useEffect(() => {
-    const update = () => setRoute(parseRoute(window.location.hash));
+    const update = () => setState(read());
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);
+  // A test build says which address the screen in the document was drawn for. A change of the address alone is done for
+  // the browser at once, while the screen follows a moment later: a browser test waits for this mark (tests/e2e/fixtures.ts),
+  // so nothing it looks for can be found on the screen that is about to leave.
+  useLayoutEffect(() => { if (__OPENWOD_TEST__) document.documentElement.dataset.route = hash; }, [hash]);
   return { route };
 }

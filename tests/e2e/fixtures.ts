@@ -1,4 +1,4 @@
-import { test as base, expect, type TestInfo } from '@playwright/test';
+import { test as base, expect, type Page, type TestInfo } from '@playwright/test';
 
 /**
  * Every browser test gets its own household: the test build sends an X-OpenWOD-Scope header with each API call and
@@ -39,11 +39,33 @@ export function apiFor(testInfo: TestInfo = base.info()): Api {
   };
 }
 
+/**
+ * Makes every `goto` of a page wait until the app has drawn the screen of the address it went to. A change of the part
+ * after the # is finished for the browser at once, before the app has replaced the screen, so an assertion that follows it
+ * directly could be answered by the screen that is leaving: several matches where one was meant, or the right words in the
+ * wrong place. The test build marks the address its screen was drawn for (useRoute), and that mark is waited for here.
+ * A page that never draws (a crash a test provokes) goes on after five seconds with a line in the output, and the test's
+ * own assertions speak.
+ * Pages of a context a test opens itself are wrapped by calling this on them.
+ */
+export function waitsForItsScreen<T extends Page>(page: T): T {
+  const goto = page.goto.bind(page);
+  page.goto = async (url, options) => {
+    const response = await goto(url, options);
+    // An empty page a test visits to get a fresh document has no app to wait for.
+    if (/^(about|data|blob):/.test(url)) return response;
+    await page.waitForFunction(() => document.documentElement.dataset.route === window.location.hash, undefined, { timeout: 5000 }).catch(() => console.warn(`The app did not draw the screen of ${url} within five seconds of the navigation.`));
+    return response;
+  };
+  return page;
+}
+
 export const test = base.extend<{ api: Api; staticProject: boolean }>({
   context: async ({ context }, use, testInfo) => {
     if (!isStaticProject(testInfo)) await context.addInitScript(value => { window.__openwodScope = value; }, scopeOf(testInfo));
     await use(context);
   },
+  page: async ({ page }, use) => { await use(waitsForItsScreen(page)); },
   api: async ({}, use, testInfo) => { await use(apiFor(testInfo)); },
   staticProject: async ({}, use, testInfo) => { await use(isStaticProject(testInfo)); },
 });

@@ -1,5 +1,5 @@
 import type { Browser, Page } from '@playwright/test';
-import { expect, serverOnly, test, type Api } from './fixtures';
+import { expect, serverOnly, test, type Api, waitsForItsScreen } from './fixtures';
 import { advance, ready } from './helpers';
 
 const IPAD = 'Mozilla/5.0 (iPad; CPU OS 17_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.7 Mobile/15E148 Safari/604.1';
@@ -23,7 +23,7 @@ const noSideways = (page: Page) => page.evaluate(() => document.documentElement.
 async function device(browser: Browser, page: Page, api: Api, userAgent: string, viewport?: { width: number; height: number }) {
   const context = await browser.newContext({ baseURL: new URL(page.url()).origin, userAgent, ...(viewport ? { viewport } : {}) });
   await context.addInitScript(value => { window.__openwodScope = value; }, api.scope);
-  return { context, page: await context.newPage() };
+  return { context, page: waitsForItsScreen(await context.newPage()) };
 }
 const phoneOf = (browser: Browser, page: Page, api: Api) => device(browser, page, api, IPHONE, { width: 390, height: 844 });
 

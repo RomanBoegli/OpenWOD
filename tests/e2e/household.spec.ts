@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures';
+import { expect, test, waitsForItsScreen } from './fixtures';
 import { bundledWorkout } from '../../packages/domain/src/bundled';
 import type { Workout } from '../../packages/domain/src/schema';
 import { advance, PLAYER, ready } from './helpers';
@@ -211,7 +211,7 @@ test.describe('household server', () => {
     const other = await browser.newContext({ baseURL: new URL(page.url()).origin });
     try {
       await other.addInitScript(value => { window.__openwodScope = value; }, api.scope);
-      const phone = await other.newPage();
+      const phone = waitsForItsScreen(await other.newPage());
       await phone.goto('/#/settings');
       await expect(phone.locator('html')).toHaveAttribute('data-theme', 'dark');
       await phone.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Light' }).check();

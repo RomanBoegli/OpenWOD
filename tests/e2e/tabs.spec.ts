@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures';
+import { expect, test, waitsForItsScreen } from './fixtures';
 import { advance, PLAYER, ready } from './helpers';
 
 test.describe('one tab per session (ENG-14)', () => {
@@ -7,7 +7,7 @@ test.describe('one tab per session (ENG-14)', () => {
     await page.getByRole('button', { name: 'Start workout', exact: true }).click();
     await advance(page, 25_000);
     await page.evaluate(() => window.__openwodTest!.flushCheckpoints());
-    const second = await context.newPage();
+    const second = waitsForItsScreen(await context.newPage());
     await second.goto(PLAYER);
     const busy = second.getByRole('region', { name: 'Session in another tab' });
     await expect(busy).toContainText('running in another tab');
@@ -37,7 +37,7 @@ test.describe('one tab per session (ENG-14)', () => {
     await page.getByRole('button', { name: 'Start workout', exact: true }).click();
     await advance(page, 25_000);
     await page.evaluate(() => window.__openwodTest!.flushCheckpoints());
-    const second = await context.newPage();
+    const second = waitsForItsScreen(await context.newPage());
     await second.goto('/');
     const running = second.getByRole('status', { name: 'Session in another tab' });
     await expect(running).toContainText('Running in another tab');

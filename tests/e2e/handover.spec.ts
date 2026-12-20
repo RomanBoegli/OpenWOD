@@ -1,5 +1,5 @@
 import type { Browser, Page } from '@playwright/test';
-import { expect, serverOnly, test, type Api } from './fixtures';
+import { expect, serverOnly, test, type Api, waitsForItsScreen } from './fixtures';
 import { advance, PLAYER, ready } from './helpers';
 
 const IPAD = 'Mozilla/5.0 (iPad; CPU OS 17_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.7 Mobile/15E148 Safari/604.1';
@@ -28,7 +28,7 @@ const checkpoints = (page: Page) => page.evaluate(() => new Promise<number>((res
 async function secondDevice(browser: Browser, page: Page, api: Api) {
   const context = await browser.newContext({ baseURL: new URL(page.url()).origin, userAgent: MAC });
   await context.addInitScript(value => { window.__openwodScope = value; }, api.scope);
-  return { context, mac: await context.newPage() };
+  return { context, mac: waitsForItsScreen(await context.newPage()) };
 }
 
 /** Starts the partner circuit on the first device and plays it into round 1, 25 seconds before the end of a slot. */

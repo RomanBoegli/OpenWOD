@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '../fixtures';
+import { expect, test, waitsForItsScreen } from '../fixtures';
 import { fact, ownFile } from '../helpers';
 
 test.describe('static backup', () => {
@@ -22,7 +22,7 @@ test.describe('static backup', () => {
     // Another browser profile: its own empty library until the file comes back.
     const fresh = await browser.newContext({ baseURL: testInfo.project.use.baseURL });
     try {
-      const other = await fresh.newPage();
+      const other = waitsForItsScreen(await fresh.newPage());
       await other.goto('/#/settings/general');
       const otherCard = other.getByRole('region', { name: 'This browser' });
       await expect(fact(otherCard, 'Saved workouts')).toHaveText('0');

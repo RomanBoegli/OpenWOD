@@ -447,3 +447,15 @@ Version 1.9.0: a phone as a remote for a running session (ENG-16, issue #4), the
 
 Not recorded: the whole browser suite in six projects and the production smoke, left to the Check and release workflows by decision, which run all of it for the tag; Chromium, which does not run headless on this machine; the restore rehearsal, since Docker was not running on this machine, in a release without a migration.
 Not recorded and not replaceable by a test: how the voices sound, whether the early stage reads from two metres, and a real phone and tablet. The new items of `docs/device-checklist.md` (scan, tap, lock either screen, pause past the auto-lock) are open, as is the behaviour behind a reverse proxy.
+
+## After 1.9.0: fewer runs that fail by chance, 20 December 2026
+
+The `v1.9.0` tag was published by its first run after one job was run again: every job is green, the image for both architectures, the static site, the signed zip, the GitHub Release and Pages. The job that failed, `browser (chromium)` of the Check the release calls, never reached a test.
+
+| Check | Result |
+| --- | --- |
+| What failed | `playwright install --with-deps` refreshes every package list of the runner, and Microsoft's server, which the runner's image lists for its own tools, answered 403: `apt-get update` failed and with it the job. The static Chromium job installed the same browser eleven seconds earlier. |
+| The install | `scripts/install-browsers.mjs`, on a GitHub runner with `--with-deps` only: the package sources that name `packages.microsoft.com` are left out first, and the install is tried up to three times, twenty seconds apart. Run here against a stand-in source folder with a failing install: the Microsoft source was removed, the Ubuntu one kept, and the install tried three times before it gave up. Not run: on a runner, which the next push shows. |
+| Navigation in tests | Today's flaky settings scenario looked for the editor's chip while the library was still on screen. `page.goto` now waits for the screen of the address it went to, for every test at once. With it: the static shape in WebKit and Firefox (220 passed, 2 skipped), eleven server-shape specs in both engines (158 passed), and the editor and player specs (194 passed); no wait ran out. A first run showed one test that visits `about:blank` between pages, where no app draws: such addresses are not waited for. The gap itself did not show on this machine, with or without the wait, in 50 navigations each. |
+| The layout test that failed once | `the frame holds with every part of the progress on and with every part off`, 120 runs in both engines under eight workers: all passed. An earlier such run had four failures, all pages reloaded by the development server because a source file was edited while it ran. The single failure during the work on #20 stays unexplained. |
+
