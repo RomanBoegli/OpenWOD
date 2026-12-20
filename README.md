@@ -49,6 +49,7 @@ Pick a session from the library, press Start, and put the phone down.
 
 - [x] Proper **CrossFit and HYROX timers** with voice cues and beeps for work, rest and the countdown
 - [x] Train **alone or with a partner**, with the timer telling each of you who is up
+- [x] **Know what comes next**: the voice names the next movement before the countdown, and the screen shows it at full size ten seconds before the switch
 - [x] **More than 50 ready-made workouts**, from Fran and Murph to HYROX sessions and partner circuits, each with a **difficulty rating**
 - [x] **More than 600 movements** to pick from, each announced by name in the recorded voice
 - [x] **Scaled loads** for every weighted movement: light, medium and heavy, with women's weights alongside
