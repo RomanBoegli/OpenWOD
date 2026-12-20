@@ -191,7 +191,7 @@ export function Editor({ mode, workoutId, initial, importedFrom, catalogue, diff
       const women = amount !== '' && parkedWomen.current?.at === at ? parkedWomen.current.amount : '';
       updateLane(s, path, i, role, current => { const next = withLoad(current, loadMode, true, { [level]: amount }); return women === '' ? next : withWomen(next, level, women); });
     };
-    return <td key={role} className={styles.laneCell} data-solo={!pair || undefined}>
+    return <div key={role} className={styles.laneCell}>
       <MovementPicker value={value} label={label} catalogue={catalogue} invalid={Boolean(issueFor(`${pathOf(s, path, i)}.${role}`))} onChange={change => updateLane(s, path, i, role, change)} onAdd={name => addToCatalogue([name])[0]} />
       <div className={styles.laneGrid}>
         <div className={styles.group}>
@@ -227,7 +227,7 @@ export function Editor({ mode, workoutId, initial, importedFrom, catalogue, diff
           <input className={styles.notes} aria-label={`${label} notes`} value={value.notes ?? ''} maxLength={500} onChange={event => updateLane(s, path, i, role, current => ({ ...current, notes: event.target.value }))} />
         </div>
       </div>
-    </td>;
+    </div>;
   };
 
   /**
@@ -241,7 +241,7 @@ export function Editor({ mode, workoutId, initial, importedFrom, catalogue, diff
     const choice = TIMED_MOVEMENT_FORMATS.includes(section.format);
     const work = !manual || choice;
     const doneBy = pair && (section.format === 'forTime' || section.format === 'strength' || section.format === 'emom');
-    const span = 1 + (pair && !ygig ? 1 : 0) + (work ? 1 : 0) + (doneBy ? 1 : 0);
+    const span = pair && !ygig ? 2 : 1;
     const place = placeOf(path);
     const roundsWord = section.format === 'strength' ? 'sets' : 'rounds';
     const tools = (noun: string, item: BuilderItem, i: number) => <td><div className={styles.toolbar}>
@@ -273,22 +273,36 @@ export function Editor({ mode, workoutId, initial, importedFrom, catalogue, diff
           {tools('group', item, i)}
         </tr>;
       }
+      // One cell holds the lanes and, under them, what holds for the whole movement: as columns of their own, Work and Done by made the table wider than its card.
       return <tr key={i}>{number}
-        {laneCell(s, path, i, 'A', item)}
-        {pair && !ygig && laneCell(s, path, i, 'B', item)}
-        {work && <td>
-          {choice && <select aria-label={`${label} movement ${i + 1} work`} value={item.timed ? 'timed' : 'done'} onChange={event => updateSlot(s, path, i, event.target.value === 'timed' ? { timed: true, durationMs: item.durationMs >= 1000 ? item.durationMs : 30_000 } : { timed: undefined })}><option value="done">Until Done</option><option value="timed">Timed</option></select>}
-          {(!manual || item.timed) && <DurationField label="" id={`s${s}-${path.map(g => `${g}-`).join('')}slot${i}-duration`} value={item.durationMs} min={1000} onChange={durationMs => updateSlot(s, path, i, { durationMs })} />}
-        </td>}
-        {doneBy && <td>{!item.timed && <select aria-label={`${label} movement ${i + 1} completion`} value={item.completion ?? 'team'} onChange={event => updateSlot(s, path, i, { completion: event.target.value as BuilderSlot['completion'] })}><option value="team">One Done</option><option value="both">Both tap Done</option></select>}</td>}
+        <td colSpan={span}>
+          <div className={styles.lanes}>
+            {laneCell(s, path, i, 'A', item)}
+            {pair && !ygig && laneCell(s, path, i, 'B', item)}
+          </div>
+          {(work || (doneBy && !item.timed)) && <div className={styles.wholeLine}>
+            {work && <div className={styles.group}>
+              <span className={styles.caption}>Work</span>
+              <div className={styles.wholePair}>
+                {choice && <select aria-label={`${label} movement ${i + 1} work`} value={item.timed ? 'timed' : 'done'} onChange={event => updateSlot(s, path, i, event.target.value === 'timed' ? { timed: true, durationMs: item.durationMs >= 1000 ? item.durationMs : 30_000 } : { timed: undefined })}><option value="done">Until Done</option><option value="timed">Timed</option></select>}
+                {(!manual || item.timed) && <DurationField label="" id={`s${s}-${path.map(g => `${g}-`).join('')}slot${i}-duration`} value={item.durationMs} min={1000} onChange={durationMs => updateSlot(s, path, i, { durationMs })} />}
+              </div>
+            </div>}
+            {doneBy && !item.timed && <div className={styles.group}>
+              <span className={styles.caption}>Done by</span>
+              <select aria-label={`${label} movement ${i + 1} completion`} value={item.completion ?? 'team'} onChange={event => updateSlot(s, path, i, { completion: event.target.value as BuilderSlot['completion'] })}><option value="team">One Done</option><option value="both">Both tap Done</option></select>
+            </div>}
+          </div>}
+        </td>
         {tools('movement', item, i)}
       </tr>;
     });
     return <>
-      <table className={styles.slots}>
-        <thead><tr><th scope="col">#</th><th scope="col">{ygig ? 'Work unit (both athletes)' : pair ? 'Athlete A' : 'Movement'}</th>{pair && !ygig && <th scope="col">Athlete B</th>}{work && <th scope="col">Work</th>}{doneBy && <th scope="col">Done by</th>}<th scope="col"><span className={styles.srOnly}>Actions</span></th></tr></thead>
+      {/* The list measures its own width (a container): a card too narrow for its lanes stacks them, whatever the window. */}
+      <div className={styles.slotsBox}><table className={styles.slots} data-lanes={span}>
+        <thead><tr><th scope="col">#</th><th scope="col" className={styles.laneHead}>{ygig ? 'Work unit (both athletes)' : pair ? 'Athlete A' : 'Movement'}</th>{pair && !ygig && <th scope="col" className={styles.laneHead}>Athlete B</th>}<th scope="col"><span className={styles.srOnly}>Actions</span></th></tr></thead>
         <tbody>{rows}</tbody>
-      </table>
+      </table></div>
       <div className={styles.addRow}>
         <button type="button" className={shared.quietButton} aria-label={path.length ? `Add movement to${place}` : undefined} onClick={() => addItem(s, path, emptySlot(draft.participants))}><Icon name="arrow" size={15} />Add movement</button>
         {!list && <button type="button" className={shared.quietButton} aria-label={path.length ? `Add rest to${place}` : undefined} onClick={() => addItem(s, path, emptyRest())}><Icon name="pause" size={15} />Add rest</button>}

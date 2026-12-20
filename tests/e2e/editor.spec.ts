@@ -373,6 +373,37 @@ test.describe('editor fields', () => {
     await expect(page).toHaveURL(/#\/wod\/refused-once$/);
   });
 
+  test('a pair’s movements stay inside their card at every width, with the row’s buttons in reach and every target and load select wide enough for its word', async ({ page }) => {
+    await page.goto('/#/new'); await page.getByRole('heading', { level: 1, name: 'Build a workout' }).waitFor();
+    // The widest list there is: two lanes with targets and levelled loads, a movement ended by both athletes, and a group with a list of its own.
+    await page.getByLabel('Block 1 format').selectOption('forTime');
+    await typeMovement(page.getByLabel('Block 1 movement 1 athlete A', { exact: true }), 'Dumbbell Rows');
+    await typeMovement(page.getByLabel('Block 1 movement 1 athlete B', { exact: true }), 'Donkey Kicks');
+    for (const role of ['A', 'B']) await page.getByLabel(`Block 1 movement 1 athlete ${role} target kind`).selectOption('km');
+    await page.getByLabel('Block 1 movement 1 athlete A load unit').selectOption('percent');
+    await page.getByRole('checkbox', { name: 'Levels' }).check();
+    await page.getByLabel('Block 1 movement 1 completion').selectOption('both');
+    await page.getByRole('button', { name: 'Add group' }).click();
+    await expect(page.getByLabel('Block 1 group 2 movement 1 athlete A', { exact: true })).toBeVisible();
+    /** Everything of the lists that reaches past the inner edge of its card, and every target or load select too narrow to show its word. */
+    const faults = () => page.evaluate(() => {
+      const card = document.querySelector('ol[aria-label=Blocks] > li')!;
+      const style = getComputedStyle(card);
+      const edge = card.getBoundingClientRect().right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth) + .5;
+      const name = (node: Element) => node.getAttribute('aria-label') ?? node.tagName;
+      return [
+        ...[...card.querySelectorAll('table, table button, table input, table select')].filter(node => node.getBoundingClientRect().right > edge).map(node => `outside the card: ${name(node)}`),
+        ...[...card.querySelectorAll('select[aria-label$="target kind"], select[aria-label$="load unit"]')].filter(node => node.getBoundingClientRect().width < 100).map(node => `too narrow: ${name(node)}`),
+      ];
+    });
+    // A wide desktop, a laptop, an iPad on its side and upright, and a phone on its side.
+    for (const width of [1600, 1280, 1024, 768, 700]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(faults, `at ${width} px`).toEqual([]);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `at ${width} px`).toBe(true);
+    }
+  });
+
   test('on a phone every form control is 16 px, so iOS does not zoom the page on focus, and the editor fits the width', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const path of ['/#/wod/fran/edit', '/#/wod/full-body-partner/edit', '/', '/#/settings', '/#/settings/player', '/#/settings/movements']) {

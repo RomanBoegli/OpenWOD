@@ -49,26 +49,37 @@
 .status { margin: 0; font-size: 11px; color: var(--ink-3); }
 .saveActions { display: grid; gap: 6px; }
 @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } .summary { position: static; } }
-@media (max-width: 620px) { .card { padding: 16px 14px; } .slots, .slots thead, .slots tbody, .slots tr, .slots td { display: block; } .slots thead { display: none; } .slots tr { padding: 10px 0; border-bottom: 1px solid var(--line-2); } .slots td { border: 0; padding: 4px 0; } .slots td:first-child { padding-top: 4px; } .slots td .field { width: 100%; } .laneGrid { grid-template-columns: 1fr; } .laneCell { min-width: 0; } }
+@media (max-width: 620px) { .card { padding: 16px 14px; } }
 .formatHelp { margin: 2px 0 6px; font-size: 12px; color: var(--ink-3); line-height: 1.6; }
-.laneCell { min-width: 260px; }
+/* A list measures itself: its layout follows the width of the card it stands in, not the width of the window. */
+.slotsBox { container-type: inline-size; }
+/* The lanes take the width the list has to give. Two share one cell in halves that line up with their column heads, and leave the actions a column one button wide; one lane leaves them a row. */
+.slots[data-lanes="2"] .laneHead { width: 50%; }
+.slots[data-lanes="1"] .laneHead { width: 100%; }
+.slots[data-lanes="1"] .toolbar { flex-wrap: nowrap; }
+.lanes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.slots[data-lanes="2"] .lanes { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.laneCell { min-width: 0; }
 /* One movement: picker on top, then a small labelled grid of target, load (a men/women table under it) and notes. */
-.laneGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 12px; margin-top: 8px; }
-@media (min-width: 1400px) { .laneGrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
-/* A solo movement has the row to itself (UI-29): its target and its load stand side by side from tablet width. */
-@media (min-width: 760px) { .laneCell[data-solo] .laneGrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+/* Target and load stand side by side (UI-29) where each has 190 px, so a select always shows its word; in a narrower lane they stack. Never more than two columns. */
+.laneGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(190px, calc(50% - 6px))), 1fr)); gap: 8px 12px; margin-top: 8px; }
+/* What holds for the whole movement, both athletes alike: how its work ends and who ends it, in a line under the lanes. */
+.wholeLine { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.wholePair { display: flex; align-items: center; gap: 4px; }
+.slots td .wholeLine select { width: auto; }
+.slots td .wholeLine .field { width: 84px; }
 .group { display: grid; gap: 4px; min-width: 0; align-content: start; }
 .full { grid-column: 1 / -1; }
 .caption { font-size: 9px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--ink-3); }
 /* Kind select left, amount right: fixed columns so the select never collapses when an amount appears. */
 .pairRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: center; }
 .pairRow:has(input) { grid-template-columns: minmax(0, 1fr) 84px; }
-.laneGrid select, .laneGrid input { min-height: 36px !important; padding: 5px 8px !important; font-size: 12px !important; width: 100%; min-width: 0; border: 1px solid var(--line-2); border-radius: 8px; background: var(--input-bg); color: var(--ink); }
-.laneGrid select:focus-visible, .laneGrid input:focus-visible { outline-width: 2px; outline-offset: 1px; }
+.laneGrid select, .laneGrid input, .wholeLine select, .wholeLine input { min-height: 36px !important; padding: 5px 8px !important; font-size: 12px !important; width: 100%; min-width: 0; border: 1px solid var(--line-2); border-radius: 8px; background: var(--input-bg); color: var(--ink); }
+.laneGrid select:focus-visible, .laneGrid input:focus-visible, .wholeLine select:focus-visible, .wholeLine input:focus-visible { outline-width: 2px; outline-offset: 1px; }
 .laneGrid .notes { margin: 0 !important; min-height: 34px !important; color: var(--ink-2); }
 .inlineCheck { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--ink-2); white-space: nowrap; }
 .inlineCheck input { width: 16px !important; min-width: 16px; height: 16px; min-height: 0 !important; padding: 0 !important; accent-color: var(--accent-fill); margin: 0; }
-.loadTable { grid-column: 1 / -1; display: grid; grid-template-columns: 52px repeat(3, minmax(56px, 1fr)); gap: 4px 6px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); }
+.loadTable { grid-column: 1 / -1; display: grid; grid-template-columns: 52px repeat(3, minmax(48px, 1fr)); gap: 4px 6px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); }
 .loadTable[data-single] { grid-template-columns: 52px minmax(80px, 1fr); }
 .rowLabel { font-size: 11px; font-weight: 600; color: var(--ink-2); }
 /* The badge sits above its word, so a narrow column (a tablet, a phone) never squeezes one into the other. */
@@ -94,7 +105,10 @@
 .nested { display: grid; gap: 2px; padding: 2px 0 6px 12px; border-left: 3px solid var(--accent-border); }
 .nested > .row .field { width: auto; margin: 8px 0; }
 .nested > .row .field input { min-height: 40px; }
+.slots td .check input { width: 18px; height: 18px; min-height: 0; padding: 0; }
 .addRow { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
-@media (max-width: 620px) { .nested { padding-left: 8px; } .slots .restRow td:first-child { padding-top: 4px; } }
+/* A list too narrow for its lanes side by side (two need 580 px, one 480) stacks: number, lanes, actions, one under the other. The same rules twice, one width each. */
+@container (max-width: 579px) { .slots[data-lanes="2"], .slots[data-lanes="2"] thead, .slots[data-lanes="2"] tbody, .slots[data-lanes="2"] tr, .slots[data-lanes="2"] td { display: block; } .slots[data-lanes="2"] thead { display: none; } .slots[data-lanes="2"] tr { padding: 10px 0; border-bottom: 1px solid var(--line-2); } .slots[data-lanes="2"] td { border: 0; padding: 4px 0; } .slots[data-lanes="2"] td:first-child { padding-top: 4px; } .slots[data-lanes="2"] .lanes { grid-template-columns: minmax(0, 1fr); } .slots[data-lanes="2"] .nested { padding-left: 8px; } }
+@container (max-width: 479px) { .slots[data-lanes="1"], .slots[data-lanes="1"] thead, .slots[data-lanes="1"] tbody, .slots[data-lanes="1"] tr, .slots[data-lanes="1"] td { display: block; } .slots[data-lanes="1"] thead { display: none; } .slots[data-lanes="1"] tr { padding: 10px 0; border-bottom: 1px solid var(--line-2); } .slots[data-lanes="1"] td { border: 0; padding: 4px 0; } .slots[data-lanes="1"] td:first-child { padding-top: 4px; } .slots[data-lanes="1"] .nested { padding-left: 8px; } }
 /* Phones: every form control at 16 px. Below that iOS Safari zooms the page when a field takes the focus. */
-@media (max-width: 620px) { .field input, .field select, .field textarea, .slots td input, .slots td select, .slots td .notes { font-size: 16px; } .laneGrid select, .laneGrid input { font-size: 16px !important; } }
+@media (max-width: 620px) { .field input, .field select, .field textarea, .slots td input, .slots td select, .slots td .notes { font-size: 16px; } .laneGrid select, .laneGrid input, .wholeLine select, .wholeLine input { font-size: 16px !important; } }
