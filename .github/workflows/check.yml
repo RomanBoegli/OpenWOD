@@ -4,8 +4,10 @@ name: Check
 # A push or a pull request runs the browser tests its changes reach (scripts/e2e.ts plan): nothing for documentation, one
 # or two areas for a leaf file, everything for a shared file or in doubt. The comparison is with the last green Check of
 # the branch, so what a failed or cancelled run left untested is still in the next one's list.
-# Everything runs every Monday, when started by hand, and inside the Release image workflow, which calls this for every
-# tag: no release leans on a run that tested a part. Tags themselves do not trigger it.
+# Everything runs every Monday and when started by hand. Tags themselves do not trigger it: the Release image workflow
+# calls it for every tag and asks for what the tagged commit changes since the last green Check of the default branch. For
+# a commit that only sets the version and writes the notes that is nothing, and the release leans on that run and on the
+# ones before it, each of which tested what its own push changed.
 on:
   push:
     # Dependabot's branches are checked through their pull request alone, so its updates do not run the suite twice.
@@ -74,7 +76,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           SCOPE: ${{ inputs.scope }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
-          BRANCH: ${{ github.ref_name }}
+          # A tag is no branch and has no Check of its own: a release is compared with the default branch's last green one.
+          BRANCH: ${{ github.ref_type == 'tag' && github.event.repository.default_branch || github.ref_name }}
         run: |
           if [ "$BROWSER_SUITE" != "true" ]; then
             echo "matrix=[]" >> "$GITHUB_OUTPUT"

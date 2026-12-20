@@ -36,7 +36,7 @@ function changes(base: string, to: string): { files: string[]; versionOnly: Set<
 
 function describe(selection: Selection, title: string): string {
   const rows = selection.choices.map(choice => `| \`${choice.file}\` | ${choice.runs} | ${choice.why} |`);
-  return [`### ${title}`, '', ...(rows.length ? ['| Changed | Runs | Why |', '| --- | --- | --- |', ...rows] : ['No list of changes: the whole suite.']), ''].join('\n');
+  return [`### ${title}`, '', ...(rows.length ? ['| Changed | Runs | Why |', '| --- | --- | --- |', ...rows] : [selection.everything ? 'No list of changes: the whole suite.' : 'No file has changed since that run.']), ''].join('\n');
 }
 
 async function plan(args: string[]) {

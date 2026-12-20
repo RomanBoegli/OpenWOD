@@ -29,8 +29,11 @@ jobs:
       - run: npm ci
       # The static shape must build before anything is published; the static job below builds it again with the voices.
       - run: npm run build:static
-  # Every release runs the whole Check itself, the browser suite in every project: a push runs only the tests its changes
-  # reach, so a green Check of this commit from before says too little to publish on.
+  # Every release runs the Check itself: the type check, the unit tests and both builds always, and of the browser suite
+  # what the tagged commit changes since the last green Check of the default branch. A release commit that only sets the
+  # version and writes the notes changes nothing a browser loads, so no browser job starts and the release leans on the
+  # runs before it; one that carries code runs what that code reaches, and everything when in doubt. The smoke tests of
+  # the image and of the static site, in three engines, follow in any case.
   check:
     needs: validate
     permissions:
@@ -39,10 +42,10 @@ jobs:
       actions: read
     uses: ./.github/workflows/check.yml
     with:
-      scope: full
+      scope: changed
   image:
     needs: [validate, check]
-    # Nothing is built for publishing unless the whole Check passed.
+    # Nothing is built for publishing unless the Check passed.
     if: always() && needs.validate.result == 'success' && needs.check.result == 'success'
     timeout-minutes: 40
     permissions:
@@ -234,7 +237,7 @@ jobs:
   # Runs for a manual dispatch too (build and smoke only); the release and pages jobs below publish for tags alone.
   static:
     needs: [validate, check]
-    # Same gate as the image jobs: the whole Check passed.
+    # Same gate as the image jobs: the Check passed.
     if: always() && needs.validate.result == 'success' && needs.check.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 40

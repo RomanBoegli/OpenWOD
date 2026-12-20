@@ -71,8 +71,8 @@ Doubt runs everything, and so does anything that goes wrong while choosing.
 The **Check** workflow uses the same selection (`scripts/e2e.ts plan`).
 Its `check` job runs the type check, the unit tests and both builds; beside it, `plan` chooses the browser tests and one `browser` job per project runs them, the three engines in the server shape and Chromium in the static one, side by side.
 A push or a pull request is compared with the last green Check of its branch, so what a failed run left untested stays in the next one's list, and a commit that changes nothing a browser loads starts no browser job.
-The whole suite runs every Monday, when the workflow is started by hand, and for every release.
-What this gives up: a change that breaks a spec of an area its files do not reach shows on Monday or at the tag, not at the push.
+The whole suite runs every Monday and when the workflow is started by hand. A release runs what its tagged commit changes since the last green Check of `main` (see Cutting a release).
+What this gives up: a change that breaks a spec of an area its files do not reach shows on Monday, not at the push and, since 1.9.1, not at the tag either.
 
 The frozen traces under `tests/unit/traces/` pin the compiled timing of the eight original timed sessions in `workouts/`.
 A change there is a change in behaviour and must be deliberate.
@@ -123,7 +123,10 @@ In the server shape browser storage is a cache, in the static shape it is the li
 
 The **Release image** workflow (`.github/workflows/release.yml`) publishes everything when a `v*` tag is pushed: the image, the static site on GitHub Pages and the GitHub Release.
 The workflow refuses a tag whose version is not the one in `package.json`, and a tag without release notes.
-It runs the whole **Check** workflow itself, the browser suite in every project: a push tests only what its changes reach, so a green Check of the same commit from before is not what a release leans on.
+It runs the **Check** workflow itself: the type check, the unit tests and both builds always, and of the browser suite what the tagged commit changes since the last green Check of `main`.
+A release commit that only sets the version and writes the notes changes nothing a browser loads, so no browser job starts and the release leans on the runs before it, each of which tested what its own push changed; a release commit that carries code runs what that code reaches.
+So push the work first, wait for its Check to be green, and tag the release commit on top: a tag pushed together with untested code runs those tests inside the release, where a failure costs a release run.
+The smoke tests of the image and of the static site follow in any case, and the whole suite runs every Monday.
 The browser suite can be paused with the `BROWSER_SUITE` switch at the top of the Check workflow, which keeps lint, typecheck, unit tests and both builds running.
 Tags do not trigger the Check workflow on their own.
 
