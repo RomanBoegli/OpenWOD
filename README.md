@@ -61,6 +61,7 @@ Pick a session from the library, press Start, and put the phone down.
 - [x] Optionally **self-host** it, so every device at home shares the same library and settings
 - [x] **Carry on on another device**: with the household server, a session started on the tablet continues on the laptop with one tap
 - [x] **Your phone as a remote**: with the household server, scan a code and tap Done, Switch or Pause from the floor while the session stays on the tablet
+- [x] **Signed releases**: every image and download is signed by GitHub, so you can check that what you run is what was built here
 - [x] **No account, no cloud, no tracking**
 
 > [!NOTE]
@@ -105,6 +106,7 @@ APP_IMAGE=ghcr.io/romanboegli/openwod:v1.9.0 HTTP_PORT=8080 docker compose up -d
 Open `http://<host>:8080`.
 In Portainer, create a stack from this repository with the Compose path `compose.yaml` and set `APP_IMAGE` as a stack variable.
 The tag `latest` follows the newest release, for a stack that upgrades by re-pulling.
+Every release is signed by the workflow that built it, and one `gh` command checks an image before you pull it, see [Verify a release](docs/deploy.md#verify-a-release).
 The settings, HTTPS with your own certificate, backup and restore, upgrades and rollback are described in [docs/deploy.md](docs/deploy.md).
 
 > [!IMPORTANT]
@@ -216,7 +218,7 @@ The bundled workouts, their sources and the load convention are documented in [w
 | Tool | Version | Needed for |
 | --- | --- | --- |
 | Node.js | `24` (pinned in `.nvmrc`), with `npm` | Everything. The server uses the built-in `node:sqlite` module. |
-| Playwright browsers | as installed by `npx playwright install` | Browser tests. |
+| Playwright browsers | as installed by `npm run browsers:install` | Browser tests. |
 | Docker | with `docker compose` (Compose v2) | Building and running the image. |
 | `uv`, or `python3` with `piper-tts==1.8.0`, and `ffmpeg` | | Rendering the recorded voices locally. The Docker build and the release workflow render them on their own. |
 
@@ -238,7 +240,10 @@ Run `npm run cues:generate` once to render the five voices into `apps/web/public
 | Command | Purpose |
 | --- | --- |
 | `npm run check` | Typecheck, schema and workout bundle drift checks, unit tests. |
+| `npm run browsers:install` | Installs the Playwright browsers into `.cache/ms-playwright`, where the tests look for them. |
 | `npm run test:e2e` | Browser tests in both shapes. Select engines with `--project=firefox --project=webkit`, or the static shape with `--project=static-webkit`. |
+| `npm run test:e2e:changed` | Only the browser tests that the uncommitted changes reach, in WebKit and both shapes; `--engines=all` adds Firefox. |
+| `npm run test:e2e:area -- <area>` | Whole areas of the suite: `player`, `editor`, `library`, `settings` or `household`. |
 | `npm run build` | Production build of the web app and the server. |
 | `npm run build:static` | The static site into `dist/static`, with relative paths. |
 | `npm run preview:static` | Serves `dist/static` on port `4173`. |
@@ -270,8 +275,9 @@ workouts/        The bundled workouts, one folder per collection
 ### Releasing
 
 A pushed `v*` tag runs the Release image workflow.
-It reuses the green Check of the tagged commit, builds and smoke-tests the `amd64` and `arm64` images, and publishes the multi-architecture image.
-It also builds and smoke-tests the static site, creates the GitHub Release from `docs/releases/<tag>.md` with the static zip attached, and deploys the site to GitHub Pages.
+It runs the whole Check, browser suite included, builds and smoke-tests the `amd64` and `arm64` images, and publishes and signs the multi-architecture image.
+It also builds and smoke-tests the static site, creates the GitHub Release from `docs/releases/<tag>.md` with the signed static zip attached, and deploys the site to GitHub Pages.
+A published release is immutable: its tag and zip cannot be changed afterwards.
 The version bump, the one-time repository settings and the complete procedure are in [docs/development.md](docs/development.md#cutting-a-release).
 
 ### Further reading
@@ -279,6 +285,7 @@ The version bump, the one-time repository settings and the complete procedure ar
 - [docs/architecture.md](docs/architecture.md): design decisions behind the engine, the formats, the catalogue and the two deployment shapes.
 - [docs/development.md](docs/development.md): repository layout, test strategy and the voice pipeline.
 - [docs/validation.md](docs/validation.md): what has been verified for each release.
+- [SECURITY.md](SECURITY.md): reporting a vulnerability, verifying a release, and the scans that run on every change.
 - [docs/plans/](docs/plans/): designs of planned features.
 
 To reset a working copy, run `rm -rf node_modules .cache .data dist test-results` and `docker compose -f deploy/compose.dev.yaml down -v`.
