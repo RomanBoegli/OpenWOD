@@ -49,11 +49,13 @@ export interface Preferences {
   onlyMyEquipment: boolean;
   /** The party horn and the Just do it clip, one tap away in the training view (UI-31, UI-32). On unless someone switched them off. */
   funButtons: boolean;
+  /** The voice names the next movement before the countdown of a timed movement and of a long rest (AUD-03). On unless someone switched it off. */
+  announceNext: boolean;
   /** The knobs of the projected difficulty, so the ratings can be calibrated to the person reading them. */
   difficulty: DifficultyCalibration;
 }
 
-export const defaultPreferences: Preferences = { theme: 'auto', names: { A: 'Athlete A', B: 'Athlete B' }, soundMode: 'voice', cueSource: 'clips', volume: .7, beepVolume: .7, beepTone: 'classic', view: 'focus', wash: true, cuePack: '', loadsFor: { A: 'men', B: 'men' }, loadUnit: 'kg', perimeterWidth: 6, washGain: 30, amberMs: 10_000, redMs: 3000, markColors: { first: { dark: '', light: '' }, second: { dark: '', light: '' } }, pauseColor: { dark: '', light: '' }, accent: { dark: '', light: '' }, restColor: { dark: '', light: '' }, background: DEFAULT_BACKGROUND, progress: { bar: true, barPercent: true, clockPercent: false, donut: true }, nudgeSeconds: 10, myEquipment: [], onlyMyEquipment: false, funButtons: true, difficulty: DEFAULT_CALIBRATION };
+export const defaultPreferences: Preferences = { theme: 'auto', names: { A: 'Athlete A', B: 'Athlete B' }, soundMode: 'voice', cueSource: 'clips', volume: .7, beepVolume: .7, beepTone: 'classic', view: 'focus', wash: true, cuePack: '', loadsFor: { A: 'men', B: 'men' }, loadUnit: 'kg', perimeterWidth: 6, washGain: 30, amberMs: 10_000, redMs: 3000, markColors: { first: { dark: '', light: '' }, second: { dark: '', light: '' } }, pauseColor: { dark: '', light: '' }, accent: { dark: '', light: '' }, restColor: { dark: '', light: '' }, background: DEFAULT_BACKGROUND, progress: { bar: true, barPercent: true, clockPercent: false, donut: true }, nudgeSeconds: 10, myEquipment: [], onlyMyEquipment: false, funButtons: true, announceNext: true, difficulty: DEFAULT_CALIBRATION };
 
 const KEY = 'openwod.preferences.v1';
 export const PREFERENCES_KEY = KEY;
@@ -123,6 +125,7 @@ export function normalisePreferences(value: unknown): Preferences {
       myEquipment: Array.isArray(stored.myEquipment) ? stored.myEquipment.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 60).map(item => equipmentName(item.slice(0, 80))) : [],
       onlyMyEquipment: stored.onlyMyEquipment === true,
       funButtons: stored.funButtons !== false,
+      announceNext: stored.announceNext !== false,
       difficulty: normaliseCalibration(stored.difficulty),
     };
   } catch { return structuredClone(defaultPreferences); }

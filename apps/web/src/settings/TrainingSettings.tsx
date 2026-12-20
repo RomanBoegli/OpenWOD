@@ -98,6 +98,7 @@ function SoundSettings({ preferences, onPreferencesChange, clipsReady, packs, au
       {/* The list above names the voices this build carries, so the note names none and counts none. */}
       <small className={shared.fieldNote}>The recorded voices are rendered offline with Piper and ship with the app. The chosen voice says Go, Rest, the countdown, who is up and every bundled movement. Your own movements are read by the device’s best English voice. Choosing a voice plays it.</small>
     </div>
+    <Switch checked={preferences.announceNext} onChange={announceNext => update({ announceNext })} label="Say the next movement" hint="“Next. Kettlebell Rows.” before the countdown, when a timed movement leads straight into the next one, and once more at the end of a rest of 30 seconds or longer." />
     <div className={styles.twoUp}>
       <label className={styles.field}>Voice volume<input type="range" min="0" max="1" step="0.1" value={preferences.volume} onChange={event => update({ volume: Number(event.target.value) })} /></label>
       <label className={styles.field}>Beep volume<input type="range" min="0" max="1" step="0.1" value={preferences.beepVolume} onChange={event => update({ beepVolume: Number(event.target.value) })} /></label>

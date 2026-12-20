@@ -75,6 +75,7 @@ export default function App() {
   audio.beepVolume = preferences.beepVolume;
   audio.tone = preferences.beepTone;
   audio.fun = preferences.funButtons;
+  audio.previewNext = preferences.announceNext;
 
   useTheme(preferences.theme, preferences.accent, preferences.restColor, preferences.background);
   useEffect(() => { void audio.listPacks(); }, [audio]);

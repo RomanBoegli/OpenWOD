@@ -44,6 +44,18 @@ const RECORDED_TEXT = new Map<string, string>();
 for (const record of seedMovements) RECORDED_TEXT.set(movementKey(record.name), record.id);
 for (const record of seedMovements) if (record.spokenName && !RECORDED_TEXT.has(movementKey(record.spokenName))) RECORDED_TEXT.set(movementKey(record.spokenName), record.id);
 type Assignment = { A: Lane; B?: Lane };
+/** One clip of an announcement and the pause after it, in seconds. */
+type Spoken = { buffer: AudioBuffer; gap: number };
+/** A rest this short carries no names: they would run into its countdown (AUD-04). */
+const SHORT_REST_MS = 5000;
+/** A rest from this length on says its names a second time, before its countdown (AUD-03). */
+const LONG_REST_MS = 30_000;
+/** The preview of what comes next ends this long before the "three" of the countdown, in seconds. */
+const PREVIEW_GAP = 1;
+/** A slot's first seconds belong to its own boundary word and names: a preview that would start in them is left out. */
+const PREVIEW_CLEAR = 2;
+/** The device voice cannot be measured ahead, so its preview starts at a fixed lead before the "three": one movement, or two. */
+const PREVIEW_SPEECH = { one: 4, two: 6 };
 /** What is said of a lane: its spoken name where it has one, else the name as written. */
 const spokenText = (lane: Lane): string => lane.spokenName ?? lane.name;
 const COUNTDOWN: Record<1 | 2 | 3, CueName> = { 1: 'one', 2: 'two', 3: 'three' };
@@ -90,6 +102,8 @@ export class WorkoutAudio {
   beepVolume = .7;
   /** A quick timer has no movement to name (UI-30): the lead words play, and no name follows them. */
   nameless = false;
+  /** Whether the next movement is said before the countdown of a timed movement and of a long rest (AUD-03); a setting, on by default. */
+  previewNext = true;
   /** Whether the fun buttons are switched on (AUD-11): then the party horn loads with the session's sound, ready for its first tap. */
   fun = false;
   private party?: AudioBuffer;
@@ -477,28 +491,42 @@ export class WorkoutAudio {
    */
   private announce(assignment: Assignment, leadText: string, leadClips: CueName[] = [], at = this.context?.currentTime ?? 0): 'clips' | 'mixed' | 'speech' {
     if (this.nameless) {
-      if (this.useClips && this.clipsReady) { let time = at; for (const name of leadClips) time = this.play(this.clips.get(name)!, time) + .1; return 'clips'; }
+      if (this.useClips && this.clipsReady) { this.playAll(this.leadOf(leadClips), at); return 'clips'; }
       if (leadText) this.speakAt(leadText, at);
       return 'speech';
     }
     if (this.useClips && this.clipsReady) {
-      let time = at;
-      for (const name of leadClips) time = this.play(this.clips.get(name)!, time) + .1;
-      const sequence: AudioBuffer[] = [];
-      const lanes: [CueName | undefined, Lane][] = !assignment.B ? [[undefined, assignment.A]] : WorkoutAudio.shared(assignment) ? [['both', assignment.A]] : [['a', assignment.A], ['b', assignment.B]];
-      const complete = lanes.every(([athlete, lane]) => {
-        const buffer = this.names.get(this.nameKey(lane));
-        if (!buffer) return false;
-        if (athlete) sequence.push(this.clips.get(athlete)!);
-        sequence.push(buffer);
-        return true;
-      });
-      if (complete) { for (const buffer of sequence) time = this.play(buffer, time) + .08; return 'clips'; }
+      const names = this.namesOf(assignment);
+      const time = this.playAll(this.leadOf(leadClips), at);
+      if (names) { this.playAll(names, time); return 'clips'; }
       this.speakAt(WorkoutAudio.assignmentText(assignment), time);
       return 'mixed';
     }
     this.speakAt(`${leadText} ${WorkoutAudio.assignmentText(assignment)}`.trim(), at);
     return 'speech';
+  }
+
+  /** The lead words of an announcement as clips, each with the pause after it. */
+  private leadOf(leadClips: CueName[]): Spoken[] { return leadClips.map(name => ({ buffer: this.clips.get(name)!, gap: .1 })); }
+
+  /** Who does what as clips ("A", the movement, "B", the movement, or "Both" and the movement), or nothing when the pack lacks one of the names. */
+  private namesOf(assignment: Assignment): Spoken[] | undefined {
+    const lanes: [CueName | undefined, Lane][] = !assignment.B ? [[undefined, assignment.A]] : WorkoutAudio.shared(assignment) ? [['both', assignment.A]] : [['a', assignment.A], ['b', assignment.B]];
+    const sequence: Spoken[] = [];
+    for (const [athlete, lane] of lanes) {
+      const buffer = this.names.get(this.nameKey(lane));
+      if (!buffer) return undefined;
+      if (athlete) sequence.push({ buffer: this.clips.get(athlete)!, gap: .08 });
+      sequence.push({ buffer, gap: .08 });
+    }
+    return sequence;
+  }
+
+  /** Plays clips one after the other from `at` and returns the instant the next one would start. */
+  private playAll(sequence: Spoken[], at: number): number {
+    let time = at;
+    for (const { buffer, gap } of sequence) time = this.play(buffer, time) + gap;
+    return time;
   }
 
   /** What the tests announce: a pair's stations, as a session says them. */
@@ -607,12 +635,13 @@ export class WorkoutAudio {
       else this.speak(`Switch. ${projection.turn!.athlete}.`);
     }
     const scheduled = this.scheduleBoundary(projection, clocks, clips);
+    this.schedulePreview(projection, clocks, wasPaused);
     const cueId = `${projection.sessionId}:${projection.occurrenceId}`;
     if (this.spoken.has(cueId)) return;
     this.spoken.add(cueId);
     const sameOccurrence = previous?.occurrenceId === this.lastEnded.occurrenceId;
     const assignment = projection.status === 'preparing' ? projection.current.assignments : projection.current.phase !== 'work' ? projection.nextWork?.assignments : undefined;
-    if (assignment && (clocks.remainingMs > 5000 || projection.clockScope === 'elapsed')) {
+    if (assignment && (clocks.remainingMs > SHORT_REST_MS || projection.clockScope === 'elapsed')) {
       const lead = projection.status === 'preparing' ? 'get-ready' : 'rest';
       // A boundary still ringing goes first; when it already said the lead word, the names follow it without a second one.
       this.announce(assignment, ringing?.word === lead ? '' : lead === 'get-ready' ? 'Get ready.' : 'Rest.', ringing?.word === lead ? [] : [lead], ringing ? ringing.end + .1 : audioNow);
@@ -665,6 +694,46 @@ export class WorkoutAudio {
     return true;
   }
 
+  /**
+   * What the preview before the countdown names (AUD-03), if this slot has one. A timed movement names what follows it
+   * straight away, or after a rest too short to carry the names itself; a long rest says again what it said at its start.
+   * Nothing is named where nothing follows by itself (the end of the workout, a Ready gate), in a movement ended by Done or
+   * an interval, whose end is not known or not a movement's, and before a block, which has no one movement to name.
+   */
+  private previewOf(projection: Projection, clocks: ClockValues): Assignment | undefined {
+    if (!this.previewNext || this.nameless || this.mode !== 'voice' || projection.status !== 'running' || projection.clockScope !== 'slot') return undefined;
+    const next = projection.nextWork;
+    if (!next?.assignments) return undefined;
+    if (next.sectionIndex !== projection.current.sectionIndex && projection.section.transitionAfter === 'manualReady') return undefined;
+    if (projection.current.phase === 'work') return projection.restBeforeNextMs <= SHORT_REST_MS ? next.assignments : undefined;
+    return clocks.durationMs >= LONG_REST_MS ? next.assignments : undefined;
+  }
+
+  /**
+   * Schedules "Next." and who does what so that it ends a second before the "three" (AUD-03). It is the lowest of the
+   * spoken cues (AUD-05): it never moves the countdown, and where the slot leaves no room for it after its own first
+   * seconds, or its start has passed (a late resume, a nudge), it is left out rather than said late. Recorded clips are
+   * measured, so the gap is exact; the device voice starts at a fixed lead, and its spoken countdown cuts off what is left.
+   * Called with every reschedule, so a pause, a nudge or a recovery places it anew like the countdown.
+   */
+  private schedulePreview(projection: Projection, clocks: ClockValues, wasPaused: boolean) {
+    const assignment = this.previewOf(projection, clocks);
+    if (!assignment || this.context?.state !== 'running') return;
+    const audioNow = this.context.currentTime;
+    const secondsLeft = (clocks.remainingMs + (clocks.holdMs ?? 0)) / 1000;
+    const recorded = this.useClips && this.clipsReady;
+    const names = recorded ? this.namesOf(assignment) : undefined;
+    const lead = recorded ? this.leadOf(['next']) : [];
+    const length = names ? [...lead, ...names].reduce((sum, { buffer, gap }) => sum + (buffer.duration || .6) + gap, 0) : PREVIEW_SPEECH[assignment.B && !WorkoutAudio.shared(assignment) ? 'two' : 'one'];
+    const start = audioNow + secondsLeft - 3 - PREVIEW_GAP - length;
+    // After the slot's own opening, after a Resume just said, and never in the past.
+    const earliest = Math.max(audioNow + ((clocks.holdMs ?? 0) - clocks.slotMs) / 1000 + PREVIEW_CLEAR, audioNow + (wasPaused ? 1.2 : .1));
+    if (start < earliest) return;
+    if (names) this.playAll(names, this.playAll(lead, start));
+    else if (recorded) this.speakAt(WorkoutAudio.assignmentText(assignment), this.playAll(lead, start));
+    else this.speakAt(`Next. ${WorkoutAudio.assignmentText(assignment)}`, start);
+  }
+
   /** A short confirmation when a Done lands; a partial both-done tells the pair who is waiting (device voice only). */
   private acknowledgementCue(projection: Projection, clocks: ClockValues) {
     const acks = `${projection.acks.A}${projection.acks.B}${projection.acks.team}`;
@@ -675,6 +744,6 @@ export class WorkoutAudio {
     const partial = (projection.acks.A !== projection.acks.B) && !projection.acks.team;
     if (partial) this.cue(projection.acks.A ? 'a-waiting' : 'b-waiting', projection.acks.A ? 'A done. Waiting for B.' : 'B done. Waiting for A.', (this.context?.currentTime ?? 0) + .15);
     // An early EMOM Done previews the next interval while there is time to hear it.
-    if (projection.timing === 'interval' && !partial && projection.nextWork?.assignments && clocks.remainingMs > 5000) this.announce(projection.nextWork.assignments, 'Next.', ['next'], (this.context?.currentTime ?? 0) + .2);
+    if (projection.timing === 'interval' && !partial && projection.nextWork?.assignments && clocks.remainingMs > SHORT_REST_MS) this.announce(projection.nextWork.assignments, 'Next.', ['next'], (this.context?.currentTime ?? 0) + .2);
   }
 }

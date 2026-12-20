@@ -336,6 +336,17 @@ test.describe('workout view settings', () => {
     await expect(tryOut).toHaveCount(0);
   });
 
+  test('the voice says the next movement unless that is switched off, and the choice is kept (AUD-03)', async ({ page }) => {
+    await settingsAt(page, '/#/settings/player');
+    const say = page.getByRole('region', { name: 'Sound and voice' }).getByRole('switch', { name: /^Say the next movement/ });
+    const kept = () => page.evaluate(() => (JSON.parse(localStorage.getItem('openwod.preferences.v1') ?? '{}') as { announceNext?: boolean }).announceNext);
+    await expect(say).toBeChecked();
+    await say.uncheck();
+    await expect.poll(kept).toBe(false);
+    await page.reload(); await page.getByRole('heading', { level: 1, name: 'Make it yours' }).waitFor();
+    await expect(say).not.toBeChecked();
+  });
+
   test('AT-38, AT-39: the fun buttons are there unless switched off, load the horn and the clip at their first use, by tap or by key, and never touch the clock', async ({ page, browserName }) => {
     const horn = page.getByRole('button', { name: 'Party horn' }), speech = page.getByRole('button', { name: 'Just do it' });
     const timer = page.getByTestId('primary-timer');

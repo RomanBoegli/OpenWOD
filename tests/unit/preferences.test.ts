@@ -19,6 +19,12 @@ describe('preferences', () => {
     expect(normalisePreferences({ funButtons: true }).funButtons).toBe(true);
     expect(normalisePreferences({ funButtons: false }).funButtons).toBe(false);
   });
+  it('keeps the announcement of the next movement on unless it was switched off (AUD-03)', () => {
+    expect(defaultPreferences.announceNext).toBe(true);
+    expect(normalisePreferences({}).announceNext).toBe(true);
+    expect(normalisePreferences({ announceNext: 0 }).announceNext).toBe(true);
+    expect(normalisePreferences({ announceNext: false }).announceNext).toBe(false);
+  });
   it('accepts every offered beep tone, both recorded horns included, and falls back on an unknown one', () => {
     for (const [tone] of BEEP_TONES) expect(normalisePreferences({ beepTone: tone }).beepTone).toBe(tone);
     // The truck horn keeps the value it was stored under before there was a second horn.

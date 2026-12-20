@@ -557,11 +557,17 @@ it('keeps the voice chosen last when the one chosen before it finishes loading l
   expect(clips.every(name => name.startsWith('american-'))).toBe(true);
 });
 
-/** The partner circuit with some of its four stations rewritten, by slot number. */
-function circuitWith(lanes: Record<number, { A: object; B: object }>): Workout {
+/**
+ * The partner circuit with some of its four stations rewritten, by slot number, and with another rest between its
+ * stations (10 s as bundled), another length of each station (40 s) or another number of rounds (5).
+ */
+function circuitWith(lanes: Record<number, { A: object; B?: object }>, { restMs = 10_000, slotMs = 40_000, rounds = 5 } = {}): Workout {
   const workout = structuredClone(partnerCircuit) as Workout;
-  const slots = (workout.sections[0].body as unknown as { body: { children: { assignments: object }[] } }).body.children;
-  for (const [slot, assignments] of Object.entries(lanes)) slots[Number(slot) - 1].assignments = structuredClone(assignments);
+  const circuit = workout.sections[0].body as unknown as { count: number; body: { betweenChildrenRestMs: number; children: { durationMs: number; assignments: object }[] } };
+  circuit.count = rounds;
+  circuit.body.betweenChildrenRestMs = restMs;
+  for (const slot of circuit.body.children) slot.durationMs = slotMs;
+  for (const [slot, assignments] of Object.entries(lanes)) circuit.body.children[Number(slot) - 1].assignments = structuredClone(assignments);
   return workout;
 }
 
@@ -594,4 +600,133 @@ it('AUD-04: with a recorded voice the Both clip and one name clip stand for the 
   audio.update(engine.project(), engine.readClocks());
   expect(clips()).toEqual(['rest', 'both', key]);
   expect(spoken).toEqual([]);
+});
+
+/** The clips of the voice in the order they start, each with its start on the audio clock; the countdown's numbers and words left out. */
+const voiced = (sources: Source[]) => sources.filter(source => source.kind === 'clip' && !source.cancelled && !['three', 'two', 'one', 'go', 'rest'].includes(source.clip!)).sort((a, b) => a.at! - b.at!).map(source => [source.clip, Math.round(source.at! * 100) / 100]);
+const resolveCircuit = (lane: { name: string }) => ({ 'Kettlebell Swings': 'kettlebell-swing', Row: 'row', Burpees: 'burpee', 'Air Squats': 'air-squat' } as Record<string, string>)[lane.name];
+
+it('AUD-03: a timed movement followed straight away by the next says Next and who does what, ending a second before the three', async () => {
+  const { audio, sources, spoken, engine, advance } = setup({ clips: true, workout: circuitWith({}, { restMs: 0 }) });
+  audio.resolveMovement = resolveCircuit;
+  await audio.unlock(); await audio.preload();
+  await audio.prepareNames(['kettlebell-swing', 'row', 'burpee', 'air-squat']);
+  sources.length = 0;
+  audio.update(engine.project(), engine.readClocks()); // Station 1 of 40 s; the audio clock reads 100, the three sounds at 137.
+  // Five clips of 2.2 s in this fixture: Next and its pause, then A, the movement, B, the movement, .08 s apart.
+  expect(voiced(sources)).toEqual([['next', 124.58], ['a', 126.88], ['kettlebell-swing', 129.16], ['b', 131.44], ['row', 133.72]]);
+  expect(133.72 + 2.2 + .08).toBeCloseTo(137 - 1);
+  // The countdown and the boundary stand where they stood.
+  expect(sources.filter(source => source.kind === 'beep').map(source => source.at)).toEqual([137, 138, 139, 140]);
+  expect(spoken).toEqual([]);
+  // The last station of the last round: nothing follows by itself, so nothing is named.
+  for (let slot = 1; slot < 4; slot++) advance(40_000);
+  for (let round = 1; round < 5; round++) { advance(60_000); for (let slot = 0; slot < 4; slot++) advance(40_000); }
+  expect(engine.project().nextWork).toBeUndefined();
+  sources.length = 0;
+  audio.update(engine.project(), engine.readClocks());
+  expect(voiced(sources)).toEqual([]);
+});
+
+it('AUD-03: the rest decides who names the next movement: a short one leaves it to the movement before, a longer one says it itself, a long one twice', async () => {
+  const names = ['kettlebell-swing', 'row', 'burpee', 'air-squat'];
+  // A rest of 5 s cannot carry the names: the movement before it does, and the rest keeps to its word.
+  const short = setup({ clips: true, workout: circuitWith({}, { restMs: 5000 }) });
+  short.audio.resolveMovement = resolveCircuit;
+  await short.audio.unlock(); await short.audio.preload(); await short.audio.prepareNames(names);
+  short.sources.length = 0;
+  short.audio.update(short.engine.project(), short.engine.readClocks());
+  expect(voiced(short.sources).map(([clip]) => clip)).toEqual(['next', 'a', 'kettlebell-swing', 'b', 'row']);
+  short.advance(40_000); short.sources.length = 0;
+  short.audio.update(short.engine.project(), short.engine.readClocks());
+  expect(voiced(short.sources)).toEqual([]);
+  // A rest of 10 s says the names at its start, as before, and the movement before it says nothing.
+  const usual = setup({ clips: true });
+  usual.audio.resolveMovement = resolveCircuit;
+  await usual.audio.unlock(); await usual.audio.preload(); await usual.audio.prepareNames(names);
+  usual.sources.length = 0;
+  usual.audio.update(usual.engine.project(), usual.engine.readClocks());
+  expect(voiced(usual.sources)).toEqual([]);
+  // The minute between two rounds: the names at its start, and again before its countdown.
+  for (let step = 0; step < 7; step++) usual.advance(step % 2 ? 10_000 : 40_000);
+  expect(usual.engine.project().current.phase).toBe('roundRest');
+  usual.sources.length = 0;
+  usual.audio.update(usual.engine.project(), usual.engine.readClocks());
+  const said = voiced(usual.sources);
+  expect(said.map(([clip]) => clip)).toEqual(['a', 'row', 'b', 'kettlebell-swing', 'next', 'a', 'row', 'b', 'kettlebell-swing']);
+  expect(said[4]).toEqual(['next', 144.58]); // 60 s of rest from 100: the three at 157.
+});
+
+it('AUD-03: a preview that does not fit is left out, a pause places it anew, and one whose start has passed is never said late', async () => {
+  // Stations of 14 s: after the station's first two seconds, 11.42 s of clips no longer end a second before the three.
+  const tight = setup({ clips: true, workout: circuitWith({}, { restMs: 0, slotMs: 14_000 }) });
+  tight.audio.resolveMovement = resolveCircuit;
+  await tight.audio.unlock(); await tight.audio.preload(); await tight.audio.prepareNames(['kettlebell-swing', 'row']);
+  tight.sources.length = 0;
+  tight.audio.update(tight.engine.project(), tight.engine.readClocks());
+  expect(voiced(tight.sources)).toEqual([]);
+  expect(tight.sources.filter(source => source.kind === 'beep')).toHaveLength(4);
+
+  const { audio, sources, context, engine, command, advance } = setup({ clips: true, workout: circuitWith({}, { restMs: 0 }) });
+  audio.resolveMovement = resolveCircuit;
+  await audio.unlock(); await audio.preload(); await audio.prepareNames(['kettlebell-swing', 'row']);
+  audio.update(engine.project(), engine.readClocks());
+  advance(17_000); command('pause');
+  audio.update(engine.project(), engine.readClocks());
+  expect(sources.filter(source => source.clip === 'next').every(source => source.cancelled)).toBe(true);
+  sources.length = 0; context.currentTime = 500;
+  command('resume');
+  audio.update(engine.project(), engine.readClocks());
+  expect(voiced(sources).filter(([clip]) => clip !== 'resume')[0]).toEqual(['next', 507.58]); // 23 s left from 500: the three at 520.
+  // Paused again in the middle of the preview and resumed: its start has passed, so it stays away.
+  advance(12_000); command('pause');
+  audio.update(engine.project(), engine.readClocks());
+  sources.length = 0; context.currentTime = 600;
+  command('resume');
+  audio.update(engine.project(), engine.readClocks());
+  expect(voiced(sources).map(([clip]) => clip)).toEqual(['resume']);
+  expect(sources.filter(source => source.kind === 'beep').map(source => source.at)).toEqual([608, 609, 610, 611]);
+});
+
+it('AUD-03: the device voice says the preview at a fixed lead, once for a pair with the same movement, and the setting switches it off', async () => {
+  const lanes = { A: { name: 'Arm Circles' }, B: { name: 'Arm Circles' } };
+  const { audio, spoken, engine } = setup({ workout: circuitWith({ 2: lanes }, { restMs: 0 }) });
+  await audio.unlock(); spoken.length = 0;
+  audio.update(engine.project(), engine.readClocks());
+  vi.advanceTimersByTime(31_900); // One movement for both: four seconds of lead before the gap and the three, 8 s before the end.
+  expect(spoken).toEqual([]);
+  vi.advanceTimersByTime(200);
+  expect(spoken).toEqual(['Next. Both, Arm Circles.']);
+
+  const pair = setup({ workout: circuitWith({}, { restMs: 0 }) });
+  await pair.audio.unlock(); pair.spoken.length = 0;
+  pair.audio.update(pair.engine.project(), pair.engine.readClocks());
+  vi.advanceTimersByTime(30_100); // Two movements: 10 s before the end.
+  expect(pair.spoken).toEqual(['Next. A, Kettlebell Swings. B, Row.']);
+
+  const off = setup({ workout: circuitWith({}, { restMs: 0 }) });
+  off.audio.previewNext = false;
+  await off.audio.unlock(); off.spoken.length = 0;
+  off.audio.update(off.engine.project(), off.engine.readClocks());
+  vi.advanceTimersByTime(36_000);
+  expect(off.spoken).toEqual([]);
+});
+
+it('AUD-03: the last movement of a block names the next block’s first when that starts by itself, and nothing before a Ready gate', async () => {
+  const twoBlocks = (transitionAfter: 'manualReady' | 'automatic') => {
+    const workout = circuitWith({}, { restMs: 0, rounds: 1 });
+    workout.sections.push(JSON.parse(JSON.stringify(workout.sections[0]).replaceAll('"id":"', '"id":"second-')));
+    workout.sections[0].transitionAfter = transitionAfter;
+    return workout;
+  };
+  for (const [transitionAfter, expected] of [['automatic', ['next', 'a', 'row', 'b', 'kettlebell-swing']], ['manualReady', []]] as const) {
+    const { audio, sources, engine, advance } = setup({ clips: true, workout: twoBlocks(transitionAfter) });
+    audio.resolveMovement = resolveCircuit;
+    await audio.unlock(); await audio.preload(); await audio.prepareNames(['kettlebell-swing', 'row']);
+    for (let slot = 1; slot < 4; slot++) advance(40_000);
+    expect(engine.project().nextWork?.sectionIndex).toBe(1);
+    sources.length = 0;
+    audio.update(engine.project(), engine.readClocks());
+    expect(voiced(sources).map(([clip]) => clip)).toEqual(expected);
+  }
 });
