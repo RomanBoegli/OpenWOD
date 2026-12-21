@@ -20,7 +20,7 @@ const own = (id: string, revision = 1): Workout => ({ ...bundledWorkout('fran'),
 const clean = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 /** The synchronous Store behind the suite's asynchronous API: a throw becomes a rejection. */
-const METHODS = ['listWorkouts', 'getWorkout', 'putWorkout', 'archiveWorkout', 'getMasterData', 'putMasterData', 'putSession', 'listSessions', 'getSession', 'correctSession', 'deleteSession', 'importDevice', 'importPack', 'exportAll', 'restore'] as const;
+const METHODS = ['listWorkouts', 'getWorkout', 'putWorkout', 'archiveWorkout', 'getMasterData', 'putMasterData', 'putSession', 'listSessions', 'assignSessions', 'getSession', 'correctSession', 'deleteSession', 'importDevice', 'importPack', 'exportAll', 'restore'] as const;
 const asAsync = (store: Store): HouseholdApi => ({
   ...Object.fromEntries(METHODS.map(name => [name, async (...args: unknown[]) => (store[name] as (...values: unknown[]) => unknown).apply(store, args)])),
   // The store answers the athletes with the accounts linked to them; the suite reads the athletes.

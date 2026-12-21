@@ -1,7 +1,7 @@
 import type { Workout } from '../../../../packages/domain/src/schema';
 import { compileWorkout } from '../../../../packages/domain/src/compiler';
 import { WorkoutEngine, type EngineSnapshot, type Status } from '../../../../packages/engine/src';
-import type { SessionRecord } from '../../../../packages/engine/src/records';
+import type { SessionAthletes, SessionRecord } from '../../../../packages/engine/src/records';
 import { idbGetAll, idbPut, transaction } from './idb';
 import { outboxEvents, sessionItemId, type OutboxItem } from './outbox';
 
@@ -21,6 +21,11 @@ export interface Checkpoint {
   status: Status;
   savedAt: string;
   startedAt?: string;
+  /**
+   * Who trains (ENG-17): fixed when the session started and kept with it through a reload, a recovery and a hand-over.
+   * Absent while nobody is picked, and on a checkpoint a page from before 1.10.0 wrote.
+   */
+  athletes?: SessionAthletes;
   /**
    * On a session taken over from another device that has not been resumed here yet (ENG-15): that device's name and,
    * on this device's clock, when it last saved. The player asks before continuing and says where the session comes from.

@@ -2,7 +2,7 @@ import type { MasterData } from '../../domain/src/master-data';
 import type { PackCollection } from '../../domain/src/pack';
 import type { Workout } from '../../domain/src/schema';
 import type { EngineSnapshot, Status } from '../../engine/src';
-import type { SessionCorrection, SessionRecord } from '../../engine/src/records';
+import type { SessionAthletes, SessionCorrection, SessionRecord } from '../../engine/src/records';
 import type { Athlete } from './athletes';
 
 /**
@@ -41,6 +41,14 @@ export interface ExportDocument {
 export interface ExportSummary { workouts: number; archived: number; sessions: number; corrections: number; athletes: number; masterRevision: number; exportedAt: string }
 /** `pruned` counts the oldest sessions beyond a session limit, `deleted` the sessions a tombstone kept out (DAT-14). */
 export interface RestoreReport extends ExportSummary { pruned?: number; deleted?: number }
+/** Which sessions a list holds: one workout's, one athlete's, or with `none` the ones nobody is assigned to (DAT-16). */
+export interface SessionQuery { limit?: number; before?: string; beforeId?: string; workoutId?: string; athleteId?: string }
+export const UNASSIGNED = 'none';
+/** Who to assign to sessions already logged: an athlete's id per lane, and nobody for a lane left out or null. */
+export interface SessionAssignment { A?: string | null; B?: string | null }
+/** What an assignment did: `assigned` sessions now name these athletes, `missing` ids were not stored. */
+export interface AssignReport { assigned: number; missing: number }
+export const ASSIGN_LIMIT = 200;
 
 // ---- Hand-over (ENG-15) ------------------------------------------------------------------------------------
 // The wire shapes of `/api/v1/live-sessions`: a running session's device sends its checkpoints and progress records
@@ -48,7 +56,7 @@ export interface RestoreReport extends ExportSummary { pruned?: number; deleted?
 // household core, an export or a restore, and the static shape has nobody to hand over to.
 
 /** A session checkpoint as the player writes it on its device (apps/web/src/data/checkpoints.ts); the server never looks into the snapshot. */
-export interface LiveCheckpoint { sessionId: string; workoutId: string; workoutRevision: number; workout: Workout; snapshot: EngineSnapshot; revision: number; status: Status; savedAt: string; startedAt?: string }
+export interface LiveCheckpoint { sessionId: string; workoutId: string; workoutRevision: number; workout: Workout; snapshot: EngineSnapshot; revision: number; status: Status; savedAt: string; startedAt?: string; /** Who trains (ENG-17): fixed when the session started, and handed over with it. Absent from a page loaded before 1.10.0. */ athletes?: SessionAthletes }
 /** The clock offsets since a checkpoint, valid only on top of the checkpoint revision they name. */
 export interface LiveProgress { sessionId: string; checkpointRevision: number; phaseMs: number; activeMs: number; sectionMs: number; savedAt: string }
 /** The device that controls a live session. `generation` counts the hand-overs, starting at 1. */

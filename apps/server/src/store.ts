@@ -4,11 +4,13 @@ import { DatabaseSync } from 'node:sqlite';
 import type { MasterData } from '../../../packages/domain/src/master-data';
 import type { Workout } from '../../../packages/domain/src/schema';
 import type { SectionResult, Status } from '../../../packages/engine/src';
-import type { SessionCorrection, SessionRecord } from '../../../packages/engine/src/records';
+import type { BlockSignature } from '../../../packages/domain/src/signature';
+import type { SessionAthletes, SessionCorrection, SessionRecord } from '../../../packages/engine/src/records';
 import type { Athlete, AthleteLink, AthleteList, AthleteOp } from '../../../packages/household/src/athletes';
 import { Household, type HouseholdTables } from '../../../packages/household/src/core';
 import { EXPORT_VERSION, parseExportDocument } from '../../../packages/household/src/export';
 import { PERMISSIONS, type Account, type Member, type Permission } from '../../../packages/household/src/types';
+import { UNASSIGNED, type AssignReport, type SessionAssignment, type SessionQuery } from '../../../packages/household/src/types';
 import type { DeviceImport, DeviceImportReport, ExportDocument, LiveCheckpoint, LiveProgress, LiveSession, LiveSessionAck, LiveSessionClaim, LiveSessionItem, LiveSessionList, LiveSessionPut, MasterRow, PackImport, PackImportReport, RestoreReport, SessionListItem, StoredSession, StoredWorkout } from '../../../packages/household/src/types';
 import { hashPassword, RENEW_AFTER_MS, SIGN_IN_SECONDS, TOUCH_AFTER_MS, verifyPassword } from './auth';
 import { backupTo, isMemory, migrate, openDatabase, schemaVersion } from './db';
@@ -17,7 +19,7 @@ import { ApiError, NotFoundError } from './errors';
 export type { LiveSessionClaim, LiveSessionPut, PackDecision } from '../../../packages/household/src/types';
 
 interface WorkoutRow { id: string; revision: number; sharing_origin: 'local' | 'imported'; document: string; created_at: string; updated_at: string; archived_at: string | null }
-interface SessionRow { id: string; workout_id: string; workout_revision: number; title: string; workout_document: string; started_at: string; finished_at: string; outcome: SessionRecord['outcome']; interrupted: number; modified: number; completion: number; active_ms: number; results: string; events: string; device_id: string; received_at: string; revision: number }
+interface SessionRow { id: string; workout_id: string; workout_revision: number; title: string; workout_document: string; started_at: string; finished_at: string; outcome: SessionRecord['outcome']; interrupted: number; modified: number; completion: number; active_ms: number; results: string; events: string; device_id: string; received_at: string; revision: number; athletes: string | null; athlete_a: string | null; athlete_b: string | null; signatures: string | null }
 interface AthleteRow { id: string; name: string; document: string; archived_at: string | null; created_at: string; updated_at: string }
 /** A live session without its checkpoint, which is only read when a device asks for the bodies. */
 interface LiveRow { id: string; workout_id: string; title: string; status: Status; active_ms: number; device_id: string; device_label: string; generation: number; revision: number; progress: string | null; saved_at: string; updated_at: string }
@@ -41,7 +43,8 @@ class SqliteTables implements HouseholdTables {
     const record: SessionRecord & { receivedAt: string } = {
       id: row.id, workoutId: row.workout_id, workoutRevision: row.workout_revision, title: row.title, startedAt: row.started_at, finishedAt: row.finished_at,
       outcome: row.outcome, interrupted: row.interrupted === 1, modified: row.modified === 1, completion: row.completion, activeMs: row.active_ms,
-      results: JSON.parse(row.results) as SectionResult[], events: full ? JSON.parse(row.events) as SessionRecord['events'] : [], deviceId: row.device_id, revision: row.revision, receivedAt: row.received_at,
+      results: JSON.parse(row.results) as SectionResult[], events: full ? JSON.parse(row.events) as SessionRecord['events'] : [], deviceId: row.device_id,
+      ...(row.athletes ? { athletes: JSON.parse(row.athletes) as SessionAthletes } : {}), ...(row.signatures ? { signatures: JSON.parse(row.signatures) as BlockSignature[] } : {}), revision: row.revision, receivedAt: row.received_at,
     };
     if (full) {
       record.workout = JSON.parse(row.workout_document) as Workout;
@@ -89,13 +92,15 @@ class SqliteTables implements HouseholdTables {
 
   /** Writes the record and appends the corrections not yet stored; each correction row keeps the scores it set (the next one's previous, or the current). */
   putSession(session: StoredSession): void {
-    this.db.prepare(`INSERT INTO sessions (id, workout_id, workout_revision, title, workout_document, started_at, finished_at, outcome, interrupted, modified, completion, active_ms, results, events, device_id, received_at, revision)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    this.db.prepare(`INSERT INTO sessions (id, workout_id, workout_revision, title, workout_document, started_at, finished_at, outcome, interrupted, modified, completion, active_ms, results, events, device_id, received_at, revision, athletes, athlete_a, athlete_b, signatures)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET workout_id = excluded.workout_id, workout_revision = excluded.workout_revision, title = excluded.title, workout_document = excluded.workout_document, started_at = excluded.started_at,
         finished_at = excluded.finished_at, outcome = excluded.outcome, interrupted = excluded.interrupted, modified = excluded.modified, completion = excluded.completion, active_ms = excluded.active_ms,
-        results = excluded.results, events = excluded.events, device_id = excluded.device_id, received_at = excluded.received_at, revision = excluded.revision`).run(
+        results = excluded.results, events = excluded.events, device_id = excluded.device_id, received_at = excluded.received_at, revision = excluded.revision,
+        athletes = excluded.athletes, athlete_a = excluded.athlete_a, athlete_b = excluded.athlete_b, signatures = excluded.signatures`).run(
       session.id, session.workoutId, session.workoutRevision, session.title, JSON.stringify(session.workout), session.startedAt, session.finishedAt, session.outcome,
       session.interrupted ? 1 : 0, session.modified ? 1 : 0, session.completion, session.activeMs, JSON.stringify(session.results), JSON.stringify(session.events), session.deviceId, session.receivedAt, session.revision,
+      ...this.athleteColumns(session.athletes), session.signatures ? JSON.stringify(session.signatures) : null,
     );
     const stored = (this.db.prepare('SELECT COUNT(*) AS n FROM session_corrections WHERE session_id = ?').get(session.id) as { n: number }).n;
     const insert = this.db.prepare('INSERT INTO session_corrections (session_id, corrected_at, previous_results, results, note) VALUES (?, ?, ?, ?, ?)');
@@ -106,10 +111,20 @@ class SqliteTables implements HouseholdTables {
     });
   }
 
-  listSessions({ limit, before, beforeId, workoutId }: { limit: number; before?: string; beforeId?: string; workoutId?: string }): SessionListItem[] {
+  /** Who trained as the row keeps it: the JSON as stored, and each lane's id in a column of its own, to filter by. */
+  private athleteColumns(athletes: SessionAthletes | undefined): [string | null, string | null, string | null] {
+    return [athletes ? JSON.stringify(athletes) : null, athletes?.A?.id ?? null, athletes?.B?.id ?? null];
+  }
+
+  setSessionAthletes(id: string, athletes: SessionAthletes | undefined): void {
+    this.db.prepare('UPDATE sessions SET athletes = ?, athlete_a = ?, athlete_b = ? WHERE id = ?').run(...this.athleteColumns(athletes), id);
+  }
+
+  listSessions({ limit, before, beforeId, workoutId, athleteId }: SessionQuery & { limit: number }): SessionListItem[] {
     // The page after a row continues behind it in the list's own order (finished_at DESC, id), so rows that tie on time are never skipped.
-    const where = [before ? (beforeId ? '(finished_at < ? OR (finished_at = ? AND id > ?))' : 'finished_at < ?') : '', workoutId ? 'workout_id = ?' : ''].filter(Boolean);
-    const params = [...(before ? (beforeId ? [before, before, beforeId] : [before]) : []), ...(workoutId ? [workoutId] : [])];
+    const who = athleteId === UNASSIGNED ? 'athlete_a IS NULL AND athlete_b IS NULL' : athleteId ? '(athlete_a = ? OR athlete_b = ?)' : '';
+    const where = [before ? (beforeId ? '(finished_at < ? OR (finished_at = ? AND id > ?))' : 'finished_at < ?') : '', workoutId ? 'workout_id = ?' : '', who].filter(Boolean);
+    const params = [...(before ? (beforeId ? [before, before, beforeId] : [before]) : []), ...(workoutId ? [workoutId] : []), ...(athleteId && athleteId !== UNASSIGNED ? [athleteId, athleteId] : [])];
     const rows = this.db.prepare(`SELECT * FROM sessions ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY finished_at DESC, id LIMIT ?`).all(...params, limit) as unknown as SessionRow[];
     return rows.map(row => { const { events: _events, workout: _workout, ...item } = this.rowToSession(row, false); return item; });
   }
@@ -235,7 +250,8 @@ export class Store {
       return stored;
     });
   }
-  listSessions(query: { limit?: number; before?: string; beforeId?: string; workoutId?: string } = {}): SessionListItem[] { return this.transaction(() => this.core.listSessions(query)); }
+  listSessions(query: SessionQuery = {}): SessionListItem[] { return this.transaction(() => this.core.listSessions(query)); }
+  assignSessions(ids: string[], assignment: SessionAssignment): AssignReport { return this.transaction(() => this.core.assignSessions(ids, assignment)); }
   getSession(id: string): StoredSession | undefined { return this.transaction(() => this.core.getSession(id)); }
   correctSession(id: string, results: SectionResult[], note: string | undefined, expectedRevision: number | undefined): { revision: number } { return this.transaction(() => this.core.correctSession(id, results, note, expectedRevision)); }
   /** Deletes a session with its corrections and keeps a tombstone of the id (DAT-14); a live row of that id goes with it. */

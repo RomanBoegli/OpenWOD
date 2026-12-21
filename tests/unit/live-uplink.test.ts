@@ -29,6 +29,15 @@ function harness(options: { keepaliveBytes?: number } = {}) {
 }
 
 describe('live uplink (ENG-15)', () => {
+  it('sends who trains with the checkpoint, and nothing of it for a checkpoint that names nobody (ENG-17)', async () => {
+    const { uplink, sends } = harness();
+    const athletes = { A: { id: 'a1', name: 'Anna' }, B: { id: 'b1', name: 'Ben' } };
+    expect(await uplink.write({ checkpoint: checkpointOf(3, { athletes, handover: { from: 'iPad', savedAt: at(1) } }) })).toBe('sent');
+    expect(sends[0].body.checkpoint).toEqual(checkpointOf(3, { athletes }));
+    expect(await uplink.write({ checkpoint: checkpointOf(4) })).toBe('sent');
+    expect(sends[1].body.checkpoint).not.toHaveProperty('athletes');
+  });
+
   it('sends a checkpoint again after a sign-in, instead of giving up on it as refused (NFR-09)', async () => {
     const { uplink, failures, carried } = harness();
     failures.push(new ApiError(401, 'UNAUTHENTICATED', 'Sign in to the household server.'));

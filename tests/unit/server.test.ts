@@ -171,6 +171,12 @@ describe('server', () => {
       expect(full).toMatchObject(listed[0]);
       expect(full.checkpoint).toEqual(JSON.parse(JSON.stringify(checkpoint)));
       expect(full.progress).toEqual(progress);
+      // A checkpoint says who trains since 1.10.0 (ENG-17); the one above, as a page from before writes it, is taken as well.
+      const lineup = { ...checkpoint, sessionId: 'live-lineup', athletes: { A: { id: 'a1', name: 'Anna' }, B: { id: 'b1', name: 'Ben' } } };
+      expect((await call('PUT', '/live-sessions/live-lineup', { ...ipad, checkpoint: lineup })).statusCode).toBe(201);
+      expect((await call('POST', '/live-sessions/live-lineup/claim', mac)).json().checkpoint.athletes).toEqual(lineup.athletes);
+      expect((await call('PUT', '/live-sessions/live-odd', { ...ipad, checkpoint: { ...lineup, sessionId: 'live-odd', athletes: { C: { id: 'c1', name: 'Cy' } } } })).statusCode).toBe(400);
+      expect((await call('DELETE', '/live-sessions/live-lineup')).statusCode).toBe(204);
       // Validation: the workout like a session upload's, the ids against the path, the shapes strictly.
       const invalid = await call('PUT', '/live-sessions/live-2', { ...ipad, checkpoint: { ...checkpoint, sessionId: 'live-2', workout: { nonsense: true } } });
       expect(invalid.statusCode).toBe(400);

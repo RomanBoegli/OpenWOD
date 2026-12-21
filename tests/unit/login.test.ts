@@ -191,7 +191,7 @@ describe('who may call what (API-04)', () => {
         'GET /live-sessions': 'member', 'GET /live-sessions/:id': 'member', 'PUT /live-sessions/:id': 'member', 'POST /live-sessions/:id/claim': 'member', 'DELETE /live-sessions/:id': 'member',
         'GET /remote/stream': 'member', 'GET /live-sessions/:id/remote/host': 'member', 'PUT /live-sessions/:id/remote/view': 'member', 'POST /live-sessions/:id/remote/commands': 'member',
         'PUT /workouts/:id': 'library', 'DELETE /workouts/:id': 'library', 'PUT /master-data': 'library', 'POST /import/pack': 'library',
-        'DELETE /sessions/:id': 'logbook', 'PATCH /sessions/:id/results': 'logbook',
+        'DELETE /sessions/:id': 'logbook', 'PATCH /sessions/:id/results': 'logbook', 'PUT /sessions/:id/athletes': 'logbook', 'POST /sessions/athletes': 'logbook',
         'PUT /settings': 'settings',
         'GET /export': 'backup', 'GET /backup': 'backup',
         'POST /import/restore': 'admin', 'POST /import/device': 'admin',
@@ -513,6 +513,32 @@ describe('athletes under a login (LIB-10, API-05)', () => {
       expect((await kim.call('PUT', '/athletes/a1', { name: 'Again' })).statusCode).toBe(403);
       const lee = await admin.call('POST', '/accounts', { name: 'Lee', username: 'lee', password: 'lee-password', athleteId: 'a1' });
       expect(lee.json()).toMatchObject({ athleteId: 'a1' });
+    } finally { await close(); }
+  });
+
+  it('leaves assigning athletes to logged sessions to accounts that may fix the logbook', async () => {
+    const { admin, member, close } = await household();
+    try {
+      await admin.call('POST', '/athletes', { id: 'a1', name: 'Anna' });
+      const { device: kim } = await member('kim', []);
+      const { device: lee } = await member('lee', ['logbook']);
+      // Everybody logs a session with who trained, and reads one athlete's sessions.
+      expect((await kim.call('PUT', '/sessions/s1', playedSession('s1', own('mine')))).statusCode).toBe(201);
+      expect((await kim.call('PUT', '/sessions/s2', { ...playedSession('s2', own('mine')), athletes: { A: { id: 'a1', name: 'Anna' } } })).statusCode).toBe(201);
+      expect((await kim.call('GET', '/sessions?athleteId=a1')).json().sessions.map((item: { id: string }) => item.id)).toEqual(['s2']);
+      expect((await kim.call('GET', '/sessions?athleteId=none')).json().sessions.map((item: { id: string }) => item.id)).toEqual(['s1']);
+      for (const answer of [await kim.call('PUT', '/sessions/s1/athletes', { A: 'a1' }), await kim.call('POST', '/sessions/athletes', { ids: ['s1'], A: 'a1' })]) {
+        expect(answer.statusCode).toBe(403);
+        expect(answer.json()).toMatchObject({ error: { code: 'FORBIDDEN', permission: 'logbook' } });
+      }
+      expect((await lee.call('PUT', '/sessions/s1/athletes', { A: 'a1' })).json()).toEqual({ assigned: 1, missing: 0 });
+      expect((await lee.call('PUT', '/sessions/gone/athletes', { A: 'a1' })).statusCode).toBe(404);
+      expect((await lee.call('PUT', '/sessions/s1/athletes', { A: 'a1', C: 'x' })).statusCode).toBe(400);
+      expect((await lee.call('POST', '/sessions/athletes', { ids: ['s1', 's2', 'gone'], A: null })).json()).toEqual({ assigned: 2, missing: 1 });
+      expect((await lee.call('POST', '/sessions/athletes', { ids: [], A: 'a1' })).statusCode).toBe(400);
+      expect((await lee.call('POST', '/sessions/athletes', { ids: ['s1'], A: 'nobody' })).json()).toMatchObject({ error: { code: 'UNKNOWN_ATHLETE' } });
+      const listed = (await kim.call('GET', '/sessions?athleteId=none')).json().sessions as { id: string; revision: number }[];
+      expect(listed.map(item => [item.id, item.revision]).sort()).toEqual([['s1', 1], ['s2', 1]]);
     } finally { await close(); }
   });
 

@@ -4,7 +4,7 @@ import type { Workout } from '../../../../packages/domain/src/schema';
 import type { SectionResult } from '../../../../packages/engine/src';
 import type { SessionRecord } from '../../../../packages/engine/src/records';
 import type { Athlete, AthleteList, AthleteOp } from '../../../../packages/household/src/athletes';
-import type { DeviceImportReport, ExportDocument, PackDecision, PackImportReport, RestoreReport, SessionListItem, StoredWorkout } from '../../../../packages/household/src/types';
+import type { AssignReport, DeviceImportReport, ExportDocument, PackDecision, PackImportReport, RestoreReport, SessionAssignment, SessionListItem, SessionQuery, StoredWorkout } from '../../../../packages/household/src/types';
 import { localBackend } from './local-backend';
 import { DATA_MODE } from './mode';
 import { remote } from './remote';
@@ -35,7 +35,10 @@ export interface Backend {
   /** One repeatable operation on an athlete (packages/household/src/athletes.ts); answers the athlete after it. */
   athleteOp(operation: AthleteOp): Promise<Athlete>;
   /** Newest first; the next page starts behind the last row with `before` (its finishedAt) and `beforeId` (its id). */
-  listSessions(query?: { limit?: number; before?: string; beforeId?: string; workoutId?: string }): Promise<SessionListItem[]>;
+  /** `workoutId` and `athleteId` narrow the list: one workout's sessions, one athlete's, or with `none` the unassigned ones (DAT-16). */
+  listSessions(query?: SessionQuery): Promise<SessionListItem[]>;
+  /** Says who trained in up to 200 sessions already logged, by the athletes' ids (DAT-16). The last assignment stands. */
+  assignSessions(ids: string[], assignment: SessionAssignment): Promise<AssignReport>;
   getSession(id: string): Promise<SessionRecord & { receivedAt: string }>;
   putSession(record: SessionRecord): Promise<{ id: string; stored: 'created' | 'existing' }>;
   correctSession(id: string, results: SectionResult[], note: string | undefined, ifMatch: number): Promise<{ revision: number }>;

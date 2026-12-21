@@ -4,7 +4,7 @@ import type { Workout } from '../../../../packages/domain/src/schema';
 import type { SectionResult } from '../../../../packages/engine/src';
 import type { SessionRecord } from '../../../../packages/engine/src/records';
 import type { Athlete, AthleteList, AthleteOp } from '../../../../packages/household/src/athletes';
-import type { DeviceImportReport, ExportDocument, PackDecision, PackImportReport, RestoreReport, SessionListItem, StoredWorkout } from '../../../../packages/household/src/types';
+import type { AssignReport, DeviceImportReport, ExportDocument, PackDecision, PackImportReport, RestoreReport, SessionAssignment, SessionListItem, SessionQuery, StoredWorkout } from '../../../../packages/household/src/types';
 import type { Backend, Ready } from './backend';
 import { request } from './client';
 
@@ -38,15 +38,19 @@ export const remote = {
   putMasterData: (document: MasterData, ifMatch: number) => request<{ revision: number; updatedAt: string }>('PUT', '/master-data', { body: { document }, ifMatch }),
   listAthletes: () => request<Partial<AthleteList>>('GET', '/athletes').then(result => ({ athletes: result.athletes ?? [], links: result.links ?? {} })),
   athleteOp: athleteCall,
-  listSessions: (query: { limit?: number; before?: string; beforeId?: string; workoutId?: string } = {}) => {
+  listSessions: (query: SessionQuery = {}) => {
     const params = new URLSearchParams();
     if (query.limit) params.set('limit', String(query.limit));
     if (query.before) params.set('before', query.before);
     if (query.before && query.beforeId) params.set('beforeId', query.beforeId);
     if (query.workoutId) params.set('workoutId', query.workoutId);
+    if (query.athleteId) params.set('athleteId', query.athleteId);
     const suffix = params.toString();
     return request<{ sessions: SessionListItem[] }>('GET', `/sessions${suffix ? `?${suffix}` : ''}`).then(result => result.sessions);
   },
+  assignSessions: (ids: string[], assignment: SessionAssignment) => ids.length === 1
+    ? request<AssignReport>('PUT', `/sessions/${encodeURIComponent(ids[0])}/athletes`, { body: assignment })
+    : request<AssignReport>('POST', '/sessions/athletes', { body: { ids, ...assignment }, timeoutMs: 30_000 }),
   getSession: (id: string) => request<SessionRecord & { receivedAt: string }>('GET', `/sessions/${encodeURIComponent(id)}`),
   putSession: (record: SessionRecord) => request<{ id: string; stored: 'created' | 'existing' }>('PUT', `/sessions/${encodeURIComponent(record.id)}`, { body: record, timeoutMs: 20_000 }),
   correctSession: (id: string, results: SectionResult[], note: string | undefined, ifMatch: number) => request<{ revision: number }>('PATCH', `/sessions/${encodeURIComponent(id)}/results`, { body: { results, ...(note ? { note } : {}) }, ifMatch }),

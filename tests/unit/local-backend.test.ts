@@ -2,9 +2,11 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { bundledWorkout } from '../../packages/domain/src/bundled';
+import { emptyMasterData } from '../../packages/domain/src/master-data';
 import type { Workout } from '../../packages/domain/src/schema';
+import { blockSignatures } from '../../packages/domain/src/signature';
 import { ApiError } from '../../apps/web/src/data/client';
-import { closeIdb, idbGet, IDB_NAME, IDB_VERSION, openDatabase } from '../../apps/web/src/data/idb';
+import { closeIdb, idbGet, idbPut, IDB_NAME, IDB_VERSION, openDatabase } from '../../apps/web/src/data/idb';
 import { createLocalBackend } from '../../apps/web/src/data/local-backend';
 import { classifyFailure } from '../../apps/web/src/data/outbox';
 import { describeHouseholdSemantics, type HouseholdApi } from './helpers/household-suite';
@@ -24,6 +26,7 @@ const asHousehold = (backend: LocalBackend): HouseholdApi => ({
   putMasterData: (document, expectedRevision) => backend.putMasterData(document, expectedRevision ?? 0),
   putSession: record => backend.putSession(record).then(result => result.stored),
   listSessions: query => backend.listSessions(query),
+  assignSessions: (ids, assignment) => backend.assignSessions(ids, assignment),
   getSession: id => backend.getSession(id).catch(missing),
   correctSession: (id, results, note, expectedRevision) => backend.correctSession(id, results, note, expectedRevision ?? 0),
   // The backend answers like the server's 204; whether a row was there is read before.
@@ -117,6 +120,24 @@ describe('local backend: IndexedDB specifics', () => {
     expect(invalid).toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
     expect(classifyFailure(invalid)).toBe('rejected');
     expect((await backend.listWorkouts()).map(item => item.id)).toEqual(['a']);
+  });
+
+  it('signs the blocks of a session stored before 1.10.0 when it is listed, and keeps the athletes beside the master data', async () => {
+    const backend = createLocalBackend();
+    const fran = bundledWorkout('fran');
+    // A session as 1.9 stored it, or as a page from before the upgrade still stores it: no athletes, no signatures.
+    await idbPut('sessions', { ...playedSession('old', fran), revision: 1, receivedAt: '2026-10-26T11:00:00.000Z', corrections: [] });
+    expect((await backend.listSessions())[0]).toMatchObject({ id: 'old', signatures: blockSignatures(fran) });
+    expect((await backend.listSessions({ athleteId: 'none' })).map(item => item.id)).toEqual(['old']);
+    // The athletes are one more row of the master store: a write of the master data leaves them, and they leave it.
+    await backend.athleteOp({ type: 'create', id: 'a1', name: 'Anna' });
+    await backend.putMasterData({ ...emptyMasterData(), hiddenMovements: ['thruster'] }, 0);
+    await backend.athleteOp({ type: 'rename', id: 'a1', name: 'Anne' });
+    expect((await backend.listAthletes()).athletes.map(athlete => athlete.name)).toEqual(['Anne']);
+    expect(await backend.getMasterData()).toMatchObject({ revision: 1, document: { hiddenMovements: ['thruster'] } });
+    expect((await idbGet<{ id: number; revision: number }>('master', 1))?.revision).toBe(1);
+    expect(await backend.assignSessions(['old'], { A: 'a1' })).toEqual({ assigned: 1, missing: 0 });
+    expect((await backend.getSession('old')).athletes).toEqual({ A: { id: 'a1', name: 'Anne' } });
   });
 
   it('writes nothing of an import that fails halfway', async () => {

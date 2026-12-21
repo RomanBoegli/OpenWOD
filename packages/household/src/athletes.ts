@@ -1,6 +1,7 @@
 import { Type, type TProperties } from '@sinclair/typebox';
 import type { Sex } from '../../domain/src/prescription';
 import { LOAD_LEVELS, type LoadLevel } from '../../domain/src/schema';
+import type { SessionAthlete, SessionAthletes } from '../../engine/src/records';
 import { compileSchema, issuesOf } from '../../domain/src/validate';
 import { HouseholdError, NotFoundError } from './errors';
 
@@ -32,11 +33,6 @@ export interface Athlete {
 export interface AthleteLink { accountId: string; name: string }
 /** GET /api/v1/athletes: every athlete, archived ones included, and on a server with a login who is linked to whom. */
 export interface AthleteList { athletes: Athlete[]; links: Record<string, AthleteLink> }
-/** An athlete as a session names them: the id, and the name they had when it started. */
-export interface SessionAthlete { id: string; name: string }
-/** Who trained in a session, by lane. A solo session has lane A only, and an unassigned one neither. */
-export type SessionAthletes = { A?: SessionAthlete; B?: SessionAthlete };
-
 export const ATHLETE_LIMIT = 100;
 export const ATHLETE_NAME_MAX = 40;
 export const LEVEL_LIMIT = 500;
@@ -72,12 +68,6 @@ const AthleteOpSchema = Type.Union([
   op('create', { name, loads: Type.Optional(loads) }), op('rename', { name }), op('loads', { loads }), op('archive', {}), op('restore', {}),
   op('setLevel', { key, ...movement, level: LevelSchema.properties.level }), op('clearLevel', { key }), op('addMax', { max: MaxSchema }), op('removeMax', { maxId: id }),
 ]);
-/** An athlete as a session carries them. The name is clipped where it is stored, so a long one is no reason to refuse an upload. */
-export const SessionAthletesSchema = Type.Object({
-  A: Type.Optional(Type.Object({ id, name: Type.String({ minLength: 1, maxLength: 200 }) }, { additionalProperties: false })),
-  B: Type.Optional(Type.Object({ id, name: Type.String({ minLength: 1, maxLength: 200 }) }, { additionalProperties: false })),
-}, { additionalProperties: false });
-
 let validate: ReturnType<typeof compileSchema> | undefined;
 /** Checks an operation as every backend takes it, and returns it with its name trimmed. A refusal names the field. */
 export function parseAthleteOp(value: unknown): AthleteOp {

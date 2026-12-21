@@ -3,6 +3,7 @@ import { bundledWorkout } from '../../../packages/domain/src/bundled';
 import { compileWorkout } from '../../../packages/domain/src/compiler';
 import { emptyMasterData } from '../../../packages/domain/src/master-data';
 import { normaliseForComparison } from '../../../packages/domain/src/pack';
+import { blockSignatures } from '../../../packages/domain/src/signature';
 import type { Workout } from '../../../packages/domain/src/schema';
 import type { Athlete, AthleteOp } from '../../../packages/household/src/athletes';
 import type { Household } from '../../../packages/household/src/core';
@@ -12,7 +13,7 @@ import { playedSession } from './session';
 import { QUICK_TIMER_ID } from '../../../packages/domain/src/library';
 import { DEFAULT_QUICK_TIMER, quickTimerWorkout } from '../../../packages/domain/src/quick-timer';
 
-type Methods = 'listWorkouts' | 'getWorkout' | 'putWorkout' | 'archiveWorkout' | 'getMasterData' | 'putMasterData' | 'putSession' | 'listSessions' | 'getSession' | 'correctSession' | 'deleteSession' | 'importDevice' | 'importPack';
+type Methods = 'listWorkouts' | 'getWorkout' | 'putWorkout' | 'archiveWorkout' | 'getMasterData' | 'putMasterData' | 'putSession' | 'listSessions' | 'assignSessions' | 'getSession' | 'correctSession' | 'deleteSession' | 'importDevice' | 'importPack';
 type Async<T> = { [K in keyof T]: T[K] extends (...args: infer A) => infer R ? (...args: A) => Promise<Awaited<R>> : never };
 /** The household as any backend offers it: the core's methods, asynchronous, plus the export and a validating restore. */
 export type HouseholdApi = Async<Pick<Household, Methods>> & { listAthletes(): Promise<Athlete[]>; athleteOp(operation: AthleteOp): Promise<Athlete>; exportAll(): Promise<ExportDocument>; restore(document: unknown): Promise<RestoreReport> };
@@ -330,6 +331,93 @@ export function describeHouseholdSemantics(name: string, open: OpenHousehold) {
       });
       await expect(source.restore({ ...exported, athletes: [...exported.athletes!, exported.athletes![0]] })).rejects.toMatchObject({ status: 400, code: 'VALIDATION_FAILED', path: '/athletes/2/id' });
       await expect(source.restore({ ...exported, athletes: [{ ...exported.athletes![0], loads: 'both' }] })).rejects.toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+    }));
+  });
+
+  describe(`${name}: who trained (ENG-17, DAT-16)`, () => {
+    const anna = { id: 'a1', name: 'Anna' }, ben = { id: 'b1', name: 'Ben' };
+    const pair = (id: string): Workout => ({ ...bundledWorkout('full-body-partner'), id });
+    const at = (minute: number) => `2026-12-01T10:${String(minute).padStart(2, '0')}:00.000Z`;
+
+    it('keeps who trained as the device fixed it, tidied and never refused, and signs the scored blocks', () => using(open, async household => {
+      const fran = bundledWorkout('fran');
+      // A solo workout has lane A only, a lane cannot name the athlete of the other, a long name is clipped, and an id nobody knows is kept.
+      await household.putSession({ ...playedSession('solo', fran), athletes: { A: anna, B: ben } });
+      await household.putSession({ ...playedSession('twice', pair('p1')), athletes: { A: anna, B: { id: 'a1', name: 'Anna again' } } });
+      await household.putSession({ ...playedSession('long', pair('p1')), athletes: { A: { id: 'stranger', name: `  ${'x'.repeat(80)}  ` }, B: ben } });
+      await household.putSession({ ...playedSession('empty', fran), athletes: {} });
+      await household.putSession(playedSession('old', fran));
+      const stored = async (id: string) => (await household.getSession(id))!;
+      expect((await stored('solo')).athletes).toEqual({ A: anna });
+      expect((await stored('twice')).athletes).toEqual({ A: anna });
+      expect((await stored('long')).athletes).toEqual({ A: { id: 'stranger', name: 'x'.repeat(40) }, B: ben });
+      expect(await stored('empty')).not.toHaveProperty('athletes');
+      expect(await stored('old')).not.toHaveProperty('athletes');
+      // Whatever an upload says about its blocks, the household signs them from the snapshot.
+      await household.putSession({ ...playedSession('claimed', fran), signatures: [{ sectionId: 'x', signature: 'made-up' }] });
+      expect((await stored('claimed')).signatures).toEqual(blockSignatures(fran));
+      const listed = await household.listSessions();
+      expect(listed.find(item => item.id === 'solo')).toMatchObject({ athletes: { A: anna }, signatures: blockSignatures(fran) });
+      expect(listed.find(item => item.id === 'long')?.signatures).toEqual(blockSignatures(pair('p1')));
+    }));
+
+    it('lists the sessions of one athlete, on either lane, or the ones that name nobody', () => using(open, async household => {
+      const fran = bundledWorkout('fran'), cindy = bundledWorkout('cindy');
+      await household.putSession({ ...playedSession('s1', fran), finishedAt: at(1), athletes: { A: anna } });
+      await household.putSession({ ...playedSession('s2', pair('p1')), finishedAt: at(2), athletes: { A: ben, B: anna } });
+      await household.putSession({ ...playedSession('s3', cindy), finishedAt: at(3) });
+      await household.putSession({ ...playedSession('s4', fran), finishedAt: at(4), athletes: { A: ben } });
+      await household.putSession({ ...playedSession('s5', fran), finishedAt: at(5), athletes: { A: anna } });
+      const ids = async (query: Parameters<HouseholdApi['listSessions']>[0]) => (await household.listSessions(query)).map(item => item.id);
+      expect(await ids({ athleteId: 'a1' })).toEqual(['s5', 's2', 's1']);
+      expect(await ids({ athleteId: 'b1' })).toEqual(['s4', 's2']);
+      expect(await ids({ athleteId: 'none' })).toEqual(['s3']);
+      expect(await ids({ athleteId: 'nobody-known' })).toEqual([]);
+      expect(await ids({ athleteId: 'a1', workoutId: 'fran' })).toEqual(['s5', 's1']);
+      // A page of an athlete's sessions continues behind its last row like any other.
+      expect(await ids({ athleteId: 'a1', limit: 2 })).toEqual(['s5', 's2']);
+      expect(await ids({ athleteId: 'a1', limit: 2, before: at(2), beforeId: 's2' })).toEqual(['s1']);
+    }));
+
+    it('assigns athletes to sessions already logged, by id and as they are called now, without marking them corrected', () => using(open, async household => {
+      await household.athleteOp({ type: 'create', id: 'a1', name: 'Anna' });
+      await household.athleteOp({ type: 'create', id: 'b1', name: 'Ben' });
+      const fran = playedSession('solo', bundledWorkout('fran'));
+      await household.putSession(fran);
+      await household.putSession(playedSession('pair', pair('p1')));
+      await household.putSession({ ...playedSession('theirs', pair('p1')), athletes: { A: { id: 'x', name: 'X' } } });
+      expect(await household.assignSessions(['solo', 'pair', 'gone', 'pair'], { A: 'a1', B: 'b1' })).toEqual({ assigned: 2, missing: 1 });
+      const solo = (await household.getSession('solo'))!;
+      expect(solo.athletes).toEqual({ A: anna });
+      expect(solo).toMatchObject({ revision: 1, corrections: [], results: fran.results, signatures: blockSignatures(bundledWorkout('fran')) });
+      expect(solo.events).toHaveLength(fran.events.length);
+      expect((await household.getSession('pair'))?.athletes).toEqual({ A: anna, B: ben });
+      expect((await household.listSessions({ athleteId: 'b1' })).map(item => item.id)).toEqual(['pair']);
+      // The last assignment stands, a lane left out or null names nobody, and a renamed athlete is assigned by the new name.
+      await household.athleteOp({ type: 'rename', id: 'b1', name: 'Benjamin' });
+      expect(await household.assignSessions(['pair'], { A: 'b1', B: null })).toEqual({ assigned: 1, missing: 0 });
+      expect((await household.getSession('pair'))?.athletes).toEqual({ A: { id: 'b1', name: 'Benjamin' } });
+      expect(await household.assignSessions(['theirs'], {})).toEqual({ assigned: 1, missing: 0 });
+      expect(await household.getSession('theirs')).not.toHaveProperty('athletes');
+      expect((await household.listSessions({ athleteId: 'none' })).map(item => item.id)).toEqual(['theirs']);
+      await expect(household.assignSessions(['pair'], { A: 'nobody' })).rejects.toMatchObject({ status: 400, code: 'UNKNOWN_ATHLETE', path: '/A' });
+      await expect(household.assignSessions(Array.from({ length: 201 }, (_, index) => `s${index}`), { A: 'a1' })).rejects.toMatchObject({ status: 400 });
+      // A score correction afterwards keeps who trained.
+      await household.correctSession('solo', fran.results, undefined, 1);
+      expect((await household.getSession('solo'))?.athletes).toEqual({ A: anna });
+    }));
+
+    it('carries who trained through the export and a restore, and signs the blocks again there', () => using(open, async source => {
+      await source.athleteOp({ type: 'create', id: 'a1', name: 'Anna' });
+      await source.putSession({ ...playedSession('s1', bundledWorkout('fran')), athletes: { A: anna } });
+      const exported = clean(await source.exportAll());
+      expect(exported.sessions[0]).toMatchObject({ athletes: { A: anna }, signatures: blockSignatures(bundledWorkout('fran')) });
+      await using(open, async target => {
+        exported.sessions[0].signatures = [{ sectionId: 'x', signature: 'stale' }];
+        await target.restore(exported);
+        expect(await target.getSession('s1')).toMatchObject({ athletes: { A: anna }, signatures: blockSignatures(bundledWorkout('fran')) });
+        expect((await target.listSessions({ athleteId: 'a1' })).map(item => item.id)).toEqual(['s1']);
+      });
     }));
   });
 

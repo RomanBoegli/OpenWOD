@@ -8,9 +8,10 @@ import { compileWorkout } from '../../../packages/domain/src/compiler';
 import { MasterDataSchema, sanitiseMasterData, type MasterData } from '../../../packages/domain/src/master-data';
 import type { Workout } from '../../../packages/domain/src/schema';
 import { assertBounded, compileSchema, issuesOf, parseWorkout, WorkoutValidationError } from '../../../packages/domain/src/validate';
-import { roundSessionTimes, SectionResultSchema, SessionRecordSchema, type SessionRecord } from '../../../packages/engine/src/records';
+import { roundSessionTimes, SectionResultSchema, SessionAthletesSchema, SessionRecordSchema, type SessionRecord } from '../../../packages/engine/src/records';
 import type { AthleteOp } from '../../../packages/household/src/athletes';
 import { MAX_RESTORE_BYTES } from '../../../packages/household/src/export';
+import { ASSIGN_LIMIT, type SessionAssignment } from '../../../packages/household/src/types';
 import type { AccessRoutes } from './access';
 import { ApiError, NotFoundError } from './errors';
 import { registerRemoteRoutes } from './remote';
@@ -24,6 +25,10 @@ const SESSION_ID_MAX = 120;
 const SETTINGS_BYTES = 64 * 1024;
 const SettingsBody = Type.Object({ document: Type.Record(Type.String({ maxLength: 60 }), Type.Unknown()) }, { additionalProperties: false });
 const DocumentBody = Type.Object({ document: Type.Unknown() }, { additionalProperties: false });
+/** Who to assign (DAT-16): an athlete's id per lane, null or nothing for nobody. */
+const LANE = Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 120 }), Type.Null()]));
+const AssignBody = Type.Object({ A: LANE, B: LANE }, { additionalProperties: false });
+const AssignManyBody = Type.Object({ ids: Type.Array(Type.String({ minLength: 1, maxLength: SESSION_ID_MAX }), { minItems: 1, maxItems: ASSIGN_LIMIT }), A: LANE, B: LANE }, { additionalProperties: false });
 const CorrectionBody = Type.Object({ results: Type.Array(SectionResultSchema, { maxItems: 100 }), note: Type.Optional(Type.String({ maxLength: 500 })) }, { additionalProperties: false });
 /**
  * Pre-1.0 device records: no events, flags or snapshot. The server fills them in. Those builds wrote their times with
@@ -58,6 +63,8 @@ const LiveDevice = { deviceId: Type.String({ minLength: 1, maxLength: 80 }), dev
 const LiveCheckpointSchema = Type.Object({
   sessionId: LIVE_ID, workoutId: Type.String({ minLength: 1, maxLength: 120 }), workoutRevision: Type.Integer({ minimum: 1 }), workout: Type.Unknown(), snapshot: Type.Object({}, { additionalProperties: true }),
   revision: Type.Integer({ minimum: 0 }), status: Type.Union([Type.Literal('preparing'), Type.Literal('running'), Type.Literal('paused'), Type.Literal('awaitingReady')]), savedAt: STAMP, startedAt: Type.Optional(STAMP),
+  // Who trains (ENG-17), since 1.10.0. Named here because the schema refuses what it does not know: a field left out would break every hand-over.
+  athletes: Type.Optional(SessionAthletesSchema),
 }, { additionalProperties: false });
 const LiveProgressSchema = Type.Object({ sessionId: LIVE_ID, checkpointRevision: Type.Integer({ minimum: 0 }), phaseMs: Type.Number({ minimum: 0 }), activeMs: Type.Number({ minimum: 0 }), sectionMs: Type.Number({ minimum: 0 }), savedAt: STAMP }, { additionalProperties: false });
 const LiveSessionBody = Type.Object({ ...LiveDevice, checkpoint: Type.Optional(LiveCheckpointSchema), progress: Type.Optional(LiveProgressSchema) }, { additionalProperties: false });
@@ -71,6 +78,8 @@ const validators = {
   correction: compileSchema<{ results: SessionRecord['results']; note?: string }>(CorrectionBody),
   deviceImport: compileSchema<{ deviceId: string; workouts: unknown[]; masterData: unknown; sessions: (Partial<SessionRecord> & { id: string; workoutId: string; title: string; startedAt: string; finishedAt: string; outcome: SessionRecord['outcome']; completion: number; activeMs: number; results: SessionRecord['results'] })[] }>(DeviceImportBody),
   packImport: compileSchema<{ workouts: unknown[]; collections: { title: string; description?: string; workoutIds: string[] }[]; decisions: Record<string, PackDecision> }>(PackImportBody),
+  assign: compileSchema<SessionAssignment>(AssignBody),
+  assignMany: compileSchema<SessionAssignment & { ids: string[] }>(AssignManyBody),
   liveSession: compileSchema<LiveSessionPut>(LiveSessionBody),
   liveClaim: compileSchema<LiveSessionClaim>(LiveClaimBody),
 };
@@ -199,9 +208,24 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version, access 
   });
   app.delete<{ Params: { id: string; maxId: string } }>('/api/v1/athletes/:id/maxes/:maxId', member, async request => athleteOp(request, { type: 'removeMax', id: request.params.id, maxId: request.params.maxId }));
 
-  app.get<{ Querystring: { limit?: string | string[]; before?: string | string[]; beforeId?: string | string[]; workoutId?: string | string[] } }>('/api/v1/sessions', member, async request => {
+  /** `athleteId` keeps the sessions one athlete trained in, on either lane, and `none` the ones nobody is assigned to (DAT-16). */
+  app.get<{ Querystring: { limit?: string | string[]; before?: string | string[]; beforeId?: string | string[]; workoutId?: string | string[]; athleteId?: string | string[] } }>('/api/v1/sessions', member, async request => {
     const limit = Number(queryValue(request.query.limit));
-    return { sessions: need(request).listSessions({ limit: Number.isFinite(limit) && limit > 0 ? limit : undefined, before: queryValue(request.query.before), beforeId: queryValue(request.query.beforeId), workoutId: queryValue(request.query.workoutId) }) };
+    return { sessions: need(request).listSessions({ limit: Number.isFinite(limit) && limit > 0 ? limit : undefined, before: queryValue(request.query.before), beforeId: queryValue(request.query.beforeId), workoutId: queryValue(request.query.workoutId), athleteId: queryValue(request.query.athleteId) }) };
+  });
+  /**
+   * Says who trained in sessions already logged (DAT-16), one or up to 200 by id. The last assignment stands: there is
+   * no expected revision and no history, and the session does not read as corrected. Registered ahead of `sessions/:id`
+   * in spirit only: `athletes` is no session id a device ever makes, and the method differs.
+   */
+  app.post('/api/v1/sessions/athletes', { ...logbook, bodyLimit: 64 * 1024 }, async request => {
+    const { ids, ...assignment } = body(validators.assignMany, request.body, 'assignment');
+    return need(request).assignSessions(ids, assignment);
+  });
+  app.put<{ Params: { id: string } }>('/api/v1/sessions/:id/athletes', { ...logbook, bodyLimit: 4096 }, async request => {
+    const report = need(request).assignSessions([request.params.id], body(validators.assign, request.body, 'assignment'));
+    if (report.missing) throw new NotFoundError(`Session "${request.params.id}"`);
+    return report;
   });
   app.get<{ Params: { id: string } }>('/api/v1/sessions/:id', member, async request => {
     const session = need(request).getSession(request.params.id);

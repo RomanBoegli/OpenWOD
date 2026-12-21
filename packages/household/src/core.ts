@@ -6,10 +6,11 @@ import type { Workout } from '../../domain/src/schema';
 import { parseWorkout } from '../../domain/src/validate';
 import type { SectionResult } from '../../engine/src';
 import { CORRECTION_LIMIT, type SessionRecord } from '../../engine/src/records';
-import { applyAthleteOp, ATHLETE_LIMIT, parseAthleteOp, sortAthletes, type Athlete, type AthleteOp } from './athletes';
+import { blockSignatures } from '../../domain/src/signature';
+import { applyAthleteOp, ATHLETE_LIMIT, parseAthleteOp, sanitiseSessionAthletes, sortAthletes, type Athlete, type AthleteOp } from './athletes';
 import { ConflictError, HouseholdError, NotFoundError } from './errors';
 import { EXPORT_FORMAT, EXPORT_VERSION, summariseExport } from './export';
-import type { DeviceImport, DeviceImportReport, ExportDocument, MasterRow, PackImport, PackImportReport, RestoreReport, SessionListItem, StoredSession, StoredWorkout } from './types';
+import { ASSIGN_LIMIT, type AssignReport, type DeviceImport, type DeviceImportReport, type ExportDocument, type MasterRow, type PackImport, type PackImportReport, type RestoreReport, type SessionAssignment, type SessionListItem, type SessionQuery, type StoredSession, type StoredWorkout } from './types';
 
 /**
  * The storage a household lives in, reduced to the rows the semantics need. Every call is synchronous, so a backend
@@ -30,9 +31,12 @@ export interface HouseholdTables {
   putSession(session: StoredSession): void;
   /** Newest first by `finishedAt` (then id), at most `limit`, without the events, snapshot and corrections. */
   /** `before` alone is strict; with `beforeId` the sessions finished at `before` itself follow when their id sorts after it. */
-  listSessions(query: { limit: number; before?: string; beforeId?: string; workoutId?: string }): SessionListItem[];
+  /** `athleteId` keeps the sessions that athlete trained in, on either lane, and `none` (UNASSIGNED) the ones that name nobody. */
+  listSessions(query: SessionQuery & { limit: number }): SessionListItem[];
   /** Every session in full, newest first. */
   allSessions(): StoredSession[];
+  /** Writes who trained in a stored session and nothing else of it: no revision, no correction. */
+  setSessionAthletes(id: string, athletes: StoredSession['athletes']): void;
   /** Removes the session and its score corrections; nothing happens when it is not stored. */
   deleteSession(id: string): void;
   /** True when the session id was deleted once (a tombstone), so an upload of it is acknowledged and never stored again. */
@@ -54,6 +58,9 @@ const sortKeys = (value: unknown): unknown => Array.isArray(value) ? value.map(s
 const bundledIds = new Set(bundledWorkouts.map(workout => workout.id));
 /** The page size listSessions serves: 50 by default, clamped to 1 … 200. A backend that reads ahead uses the same number. */
 export const sessionPageSize = (limit = 50) => Math.max(1, Math.min(200, Math.floor(limit)));
+/** A list query as the tables take it: the clamped page size, and only the filters that were given. */
+export const sessionQuery = ({ limit, before, beforeId, workoutId, athleteId }: SessionQuery): SessionQuery & { limit: number } =>
+  ({ limit: sessionPageSize(limit), ...(before ? { before, ...(beforeId ? { beforeId } : {}) } : {}), ...(workoutId ? { workoutId } : {}), ...(athleteId ? { athleteId } : {}) });
 const newestFirst = (a: StoredSession, b: StoredSession) => a.finishedAt < b.finishedAt ? 1 : a.finishedAt > b.finishedAt ? -1 : a.id.localeCompare(b.id);
 
 /**
@@ -140,20 +147,48 @@ export class Household {
 
   /**
    * Idempotent by id (DAT-03): a repeated upload of the same session is acknowledged, never duplicated. A deleted
-   * session's id is acknowledged the same way and stays deleted (DAT-14).
+   * session's id is acknowledged the same way and stays deleted (DAT-14). Who trained is taken as the device fixed it
+   * at the start, tidied and never refused (ENG-17), and the scored blocks are signed from the snapshot at hand (DAT-16).
    */
   putSession(record: SessionRecord & { workout: Workout }): 'created' | 'existing' {
     if (this.tables.hasSession(record.id) || this.tables.isDeletedSession(record.id)) return 'existing';
+    const athletes = sanitiseSessionAthletes(record.athletes, record.workout.participants);
     this.tables.putSession({
       id: record.id, workoutId: record.workoutId, workoutRevision: record.workoutRevision, title: record.title, startedAt: record.startedAt, finishedAt: record.finishedAt,
       outcome: record.outcome, interrupted: record.interrupted, modified: record.modified, completion: record.completion, activeMs: record.activeMs,
-      results: record.results, events: record.events, deviceId: record.deviceId, revision: 1, receivedAt: this.now().toISOString(), workout: record.workout, corrections: [],
+      results: record.results, events: record.events, deviceId: record.deviceId, ...(athletes ? { athletes } : {}), signatures: blockSignatures(record.workout),
+      revision: 1, receivedAt: this.now().toISOString(), workout: record.workout, corrections: [],
     });
     return 'created';
   }
 
-  listSessions({ limit, before, beforeId, workoutId }: { limit?: number; before?: string; beforeId?: string; workoutId?: string } = {}): SessionListItem[] {
-    return this.tables.listSessions({ limit: sessionPageSize(limit), ...(before ? { before, ...(beforeId ? { beforeId } : {}) } : {}), ...(workoutId ? { workoutId } : {}) });
+  listSessions({ limit, before, beforeId, workoutId, athleteId }: SessionQuery = {}): SessionListItem[] {
+    return this.tables.listSessions(sessionQuery({ limit, before, beforeId, workoutId, athleteId }));
+  }
+
+  /**
+   * Says who trained in sessions already logged (DAT-16): the athletes named by id, as they are called now, on up to
+   * 200 sessions at once. The last assignment stands. It is no score correction: the revision stays, and nothing of it
+   * is kept as history. A solo session takes lane A only, and an id that is not stored is counted as missing.
+   */
+  assignSessions(ids: string[], assignment: SessionAssignment): AssignReport {
+    if (ids.length > ASSIGN_LIMIT) throw new HouseholdError(400, 'VALIDATION_FAILED', `Up to ${ASSIGN_LIMIT} sessions are assigned at once.`, '/ids');
+    const lane = (role: 'A' | 'B') => {
+      const id = assignment[role];
+      if (id === undefined || id === null) return undefined;
+      const athlete = typeof id === 'string' ? this.tables.getAthlete(id) : undefined;
+      if (!athlete) throw new HouseholdError(400, 'UNKNOWN_ATHLETE', `Athlete "${String(id)}" is not in this household.`, `/${role}`);
+      return { id: athlete.id, name: athlete.name };
+    };
+    const lanes = { A: lane('A'), B: lane('B') };
+    const report: AssignReport = { assigned: 0, missing: 0 };
+    for (const id of new Set(ids)) {
+      const session = this.tables.getSession(id);
+      if (!session) { report.missing++; continue; }
+      this.tables.setSessionAthletes(id, sanitiseSessionAthletes(lanes, session.workout.participants));
+      report.assigned++;
+    }
+    return report;
   }
 
   getSession(id: string): StoredSession | undefined { return this.tables.getSession(id); }
@@ -291,7 +326,8 @@ export class Household {
     for (const workout of document.workouts) this.tables.putWorkout(workout);
     const master = document.masterData;
     if (master.revision > 0 || !isEmptyMasterData(master.document)) this.tables.putMaster({ revision: Math.max(1, master.revision), document: sanitiseMasterData(master.document), updatedAt: master.updatedAt ?? document.exportedAt });
-    for (const session of kept) this.tables.putSession(session);
+    // What a backup says about a session's blocks is derived, and is derived again here: from the snapshot, by this build's rule.
+    for (const session of kept) { const { athletes: _athletes, signatures: _signatures, ...rest } = session; const athletes = sanitiseSessionAthletes(session.athletes, session.workout.participants); this.tables.putSession({ ...rest, ...(athletes ? { athletes } : {}), signatures: blockSignatures(session.workout) }); }
     for (const athlete of document.athletes ?? []) this.tables.putAthlete(athlete);
     const pruned = sessions.length - kept.length;
     return { ...summariseExport({ ...document, sessions: kept }), masterRevision: this.getMasterData().revision, ...(pruned ? { pruned } : {}), ...(deleted ? { deleted } : {}) };
