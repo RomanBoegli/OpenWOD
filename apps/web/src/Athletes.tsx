@@ -40,8 +40,7 @@ export function Athletes({ athletes }: { athletes: AthleteData }) {
     try { if (form.id) await athletes.apply({ type: 'rename', id: form.id, name }); else await athletes.create(name, form.loads); setForm(undefined); } finally { setSaving(false); }
   };
 
-  // `data-waiting` counts the changes not yet stored: zero says that what the page shows is what the household holds.
-  return <div className={styles.page} data-waiting={athletes.waiting}>
+  return <div className={styles.page}>
     <div className={shared.workoutHeading}><div><div className={shared.eyebrow}><a href="#/">YOUR LIBRARY</a> <span>/</span> ATHLETES</div><h1>Who trains here</h1><p className={shared.description}>The people of this household who train. An athlete needs no login of their own.</p></div></div>
     <div className={settings.content}>
       <section className={settings.card} aria-labelledby="athletes-title">

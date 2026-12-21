@@ -23,6 +23,8 @@ import { useStart } from './start';
 import { laneLook, sessionLineup, type DeviceLineup } from './lineup';
 import { LineupControl } from './LineupControl';
 import type { AthleteData } from './data/use-athletes';
+import { useLoadOf } from './load-view';
+import type { Catalogue } from '../../../packages/domain/src/catalogue';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DifficultyChip } from './DifficultyChip';
 import { Icon } from './Icon';
@@ -47,20 +49,24 @@ interface OverviewProps {
   /** Who trains on this device (UI-36): the lanes read by it, and it changes beside Start. */
   lineup: DeviceLineup;
   athletes: AthleteData;
+  /** The movement catalogue, by which an athlete's level and one-rep max find their movement (LIB-11). */
+  catalogue: Catalogue;
 }
 
 /** Targets only (no fallback hint), for table cells; loads are shown per level separately. */
 const targetText = (value: Prescription) => value.reps || value.calories || value.distance || value.timeMs ? prescriptionText({ ...value, load: undefined }) : '';
 /** The study view: everything the athletes will see, round by round, before anyone presses Start. */
-export function Overview({ entry, names: settingsNames, collections, sessions, loadsFor: settingsLoads, loadUnit, onRemove, onExport, live, lineup, athletes }: OverviewProps) {
+export function Overview({ entry, names: settingsNames, collections, sessions, loadsFor: settingsLoads, loadUnit, onRemove, onExport, live, lineup, athletes, catalogue }: OverviewProps) {
   const { workout, summary, source, editable } = entry;
   // The lanes as Start would name them now: by the device's lineup, and by the settings where nobody is picked.
-  const { names, loadsFor } = laneLook(sessionLineup(lineup.lineup, workout.participants), athletes.byId, { names: settingsNames, loadsFor: settingsLoads });
+  const who = sessionLineup(lineup.lineup, workout.participants);
+  const { names, loadsFor } = laneLook(who, athletes.byId, { names: settingsNames, loadsFor: settingsLoads });
+  const loadOf = useLoadOf({ who, athletes, catalogue, unit: loadUnit, pair: workout.participants === 2, loadsFor });
   // Editing, duplicating and removing are for accounts that may edit the library (UI-35). Starting and exporting are everyone's.
   const mayEdit = useAuth().can('library');
   /** Shipped with the app, edited or not: removing it only hides it. */
   const builtIn = source === 'bundled' || entry.bundled === true;
-  const cell = (value: Prescription | undefined, role: 'A' | 'B') => value ? <>{value.name}{targetText(value) ? <small>{targetText(value)}</small> : null}{value.load ? <small><LoadLevels load={value.load} unit={loadUnit} sex={workout.participants === 2 ? loadsFor[role] : undefined} /></small> : null}</> : null;
+  const cell = (value: Prescription | undefined, role: 'A' | 'B') => value ? <>{value.name}{targetText(value) ? <small>{targetText(value)}</small> : null}{value.load ? <small><LoadLevels load={value.load} view={loadOf(role, value)} /></small> : null}</> : null;
   const { starting, start } = useStart();
   const [removing, setRemoving] = useState(false);
   const [continuing, setContinuing] = useState(false);

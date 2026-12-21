@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { FILE_EXTENSION, serialiseWorkoutFile, type Workout } from '../../../packages/domain/src';
 import { bundledWorkouts } from '../../../packages/domain/src/bundled';
-import { levelsText, prescriptionText } from '../../../packages/domain/src/prescription';
+import { loadViewText, prescriptionText } from '../../../packages/domain/src/prescription';
 import type { Assignments, ExecutionPlan, Occurrence, TaskItem, Timing } from '../../../packages/domain/src/compiler';
 import { FORMAT_LABELS, type Prescription, type SectionFormat } from '../../../packages/domain/src/schema';
 import { displayTime, overallProgress, warningLevel, washDrain, washMorph, type ClockScope, type ClockValues, type Control, type SectionResult } from '../../../packages/engine/src';
@@ -42,6 +42,7 @@ import { useResolvedTheme } from './theme';
 import { laneLook, sessionLineup, type DeviceLineup } from './lineup';
 import { LineupControl } from './LineupControl';
 import type { AthleteData } from './data/use-athletes';
+import { useLoadOf, type LoadOf } from './load-view';
 import styles from './App.module.css';
 import { perimeterPath, useBoxSize } from './perimeter';
 import own from './Player.module.css';
@@ -104,8 +105,8 @@ interface Station {
   /** The stations of the next movement, shown while the current one still runs (UI-34): each carries the Next mark. */
   early?: boolean;
 }
-/** What every station of a session is drawn with: the athletes' names and how loads read. */
-interface StageLook { names: Record<Role, string>; loadUnit: Preferences['loadUnit']; loadsFor?: Preferences['loadsFor']; pair: boolean; /** A quick timer (UI-30): no station and no block list, only the actions that keep a score. */ plain?: boolean }
+/** What every station of a session is drawn with: the athletes' names and how a load reads for the athlete on each lane (LIB-11). */
+interface StageLook { names: Record<Role, string>; loadOf: LoadOf; pair: boolean; /** A quick timer (UI-30): no station and no block list, only the actions that keep a score. */ plain?: boolean }
 /** What only the live station has: the taps, the row marked in a block, the key of its entrance and the nodes the player measures. */
 interface StageLive {
   lanesKey: string;
@@ -175,8 +176,7 @@ function planStations(plan: ExecutionPlan): Station[] {
  * is the room the stage takes. Without `live` it is such a copy: no test id, no name for a screen reader, no handler, no ref.
  */
 function StageBody({ station, look, live }: { station: Station; look: StageLook; live?: StageLive }) {
-  const { names, loadUnit, pair, plain } = look;
-  const sex = (role: Role) => look.loadsFor?.[role];
+  const { names, loadOf, pair, plain } = look;
   const has = (control: Control) => stageShows(station, plain, control);
   const unit = station.tasks ?? [];
   const turns = Boolean(station.tasks) && station.format === 'youGoIGo';
@@ -193,7 +193,7 @@ function StageBody({ station, look, live }: { station: Station; look: StageLook;
         <div className={styles.soloLead}>{target ? <div className={own.target}><strong>{target.amount}</strong><small>{target.unit}</small></div> : station.seconds !== undefined ? <div className={own.target} data-kind="time"><strong>{station.seconds}</strong><small>s</small></div> : null}</div>
         <div className={styles.soloName}><h2 data-testid={live && `movement-${role}`}>{item?.shortName ?? item?.name ?? 'All done'}</h2>{text && <p>{text}</p>}</div>
         <div className={styles.soloSide}>
-          {item?.load ? <span className={own.loadLine}><LoadLevels load={item.load} unit={loadUnit} sex={sex(role)} /></span> : null}
+          {item?.load ? <span className={own.loadLine}><LoadLevels load={item.load} view={loadOf(role, item)} /></span> : null}
           {target && station.seconds !== undefined && <span className={styles.laneTime}>{station.seconds}s</span>}
           {state && <span className={own.laneState} data-state={state.state}>{state.state === 'waiting' ? <Icon name="check" size={14} /> : null}{state.label}</span>}
         </div>
@@ -204,11 +204,11 @@ function StageBody({ station, look, live }: { station: Station; look: StageLook;
       <div className={styles.athleteLabel}><span className={styles.athleteBadge}>{role}</span><span>{names[role]}</span>{station.seconds !== undefined && <span className={styles.laneTime}>{station.seconds}s</span>}</div>
       {turns ? <>
         <h2 data-testid={live && `movement-${role}`}>{station.resting === role ? 'Rest' : 'Your turn'}</h2>
-        <ul className={own.unit}>{unit.map(task => { const lanePrescription = task.assignments[role] ?? task.assignments.A; const amount = primaryTarget(lanePrescription); return <li key={task.nodeId}>{amount && <>{amount.amount}<small>{amount.unit}</small></>}<span>{lanePrescription.shortName ?? lanePrescription.name}</span><LoadLevels load={lanePrescription.load} unit={loadUnit} sex={sex(role)} /></li>; })}</ul>
+        <ul className={own.unit}>{unit.map(task => { const lanePrescription = task.assignments[role] ?? task.assignments.A; const amount = primaryTarget(lanePrescription); return <li key={task.nodeId}>{amount && <>{amount.amount}<small>{amount.unit}</small></>}<span>{lanePrescription.shortName ?? lanePrescription.name}</span><LoadLevels load={lanePrescription.load} view={loadOf(role, lanePrescription)} /></li>; })}</ul>
       </> : <>
         {target && <div className={own.target}><strong>{target.amount}</strong><small>{target.unit}</small></div>}
         <h2 data-testid={live && `movement-${role}`}>{item?.shortName ?? item?.name ?? 'All done'}</h2>
-        {item?.load ? <span className={own.loadLine}><LoadLevels load={item.load} unit={loadUnit} sex={sex(role)} /></span> : null}
+        {item?.load ? <span className={own.loadLine}><LoadLevels load={item.load} view={loadOf(role, item)} /></span> : null}
         <p>{item ? target || item.load ? item.notes ?? '' : prescriptionText(item) : 'You’re at the finish.'}</p>
       </>}
       {state && <span className={own.laneState} data-state={state.state}>{state.state === 'waiting' ? <Icon name="check" size={14} /> : null}{state.label}</span>}
@@ -222,7 +222,7 @@ function StageBody({ station, look, live }: { station: Station; look: StageLook;
       {unit.length > 8 && <p className={own.fitWarning}>Long block: {unit.length} movements may not all fit on a small screen. Use the Context view to scroll.</p>}
       <ul className={own.taskList} aria-label={live && 'AMRAP block'}>{unit.map((task, index) => <li key={task.nodeId} className={own.taskRow} data-pair={pair} data-highlight={live?.highlight === task.nodeId} onClick={() => live?.onHighlight(task.nodeId)}>
         <span className={own.taskIndex}>{index + 1}</span>
-        {roles.map(role => { const item = task.assignments[role]!; const amount = primaryTarget(item); return <span key={role} className={own.taskCell} data-role={role}>{amount && <strong>{amount.amount}<small>{amount.unit}</small></strong>}<span>{item.shortName ?? item.name}</span><LoadLevels load={item.load} unit={loadUnit} sex={sex(role)} /></span>; })}
+        {roles.map(role => { const item = task.assignments[role]!; const amount = primaryTarget(item); return <span key={role} className={own.taskCell} data-role={role}>{amount && <strong>{amount.amount}<small>{amount.unit}</small></strong>}<span>{item.shortName ?? item.name}</span><LoadLevels load={item.load} view={loadOf(role, item)} /></span>; })}
       </li>)}</ul>
       <p className={own.taskHint}>Tap a row to mark where you are. It never changes the clock.</p>
     </> : <div key={live?.lanesKey} ref={live?.lanes} className={styles.lanes} style={{ '--lane-count': pair ? 2 : 1 } as CSSProperties}>{roles.map(lane)}</div>}
@@ -285,8 +285,6 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
   const shown = preferences.progress;
   /** The clock nudge of the skip buttons and the J and L keys, as on a video player. */
   const nudgeMs = nudgeSeconds * 1000;
-  /** Pair lanes show their athlete's amount; solo workouts show the men's amount with the women's in brackets. */
-  const loadSex = (role: 'A' | 'B') => workout.participants === 2 ? loadsFor[role] : undefined;
   const setView = (next: 'focus' | 'context') => onPreferencesChange(value => ({ ...value, view: next }));
   // The fun buttons (UI-31, UI-32): a party horn and the Just do it clip, for whoever switched them on. Both are sound, so Silent
   // mode has neither, and with reduced motion the clip stays away.
@@ -330,6 +328,8 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
   const [nameA, nameB, loadsA, loadsB] = [look0.names.A, look0.names.B, look0.loadsFor.A, look0.loadsFor.B];
   const names = useMemo(() => ({ A: nameA, B: nameB }), [nameA, nameB]);
   const loadsFor = useMemo(() => ({ A: loadsA, B: loadsB }), [loadsA, loadsB]);
+  // Every load of the session is drawn for the athlete on its lane: their amount, their level, their one-rep max (LIB-11).
+  const loadOf = useLoadOf({ who, athletes, catalogue, unit: loadUnit, pair: workout.participants === 2, loadsFor });
   const remoteDialog = useRef<HTMLDialogElement>(null);
   /** Who controls the session instead of this player: another tab (ENG-14), another device, or nobody because it was finished there (ENG-15). */
   const [takenOver, setTakenOver] = useState<{ by: 'tab' } | { by: 'device'; label: string } | { by: 'finished' }>();
@@ -428,7 +428,7 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
   const stations = useMemo(() => planStations(plan), [plan]);
   /** The session has more than one slot of work, so Up next has something to say before the last of them. */
   const several = useMemo(() => plan.occurrences.filter(item => item.phase === 'work').length > 1, [plan]);
-  const look = useMemo<StageLook>(() => ({ names, loadUnit, loadsFor: workout.participants === 2 ? loadsFor : undefined, pair: workout.participants === 2, plain: timerOnly }), [names, loadUnit, loadsFor, workout.participants, timerOnly]);
+  const look = useMemo<StageLook>(() => ({ names, loadOf, pair: workout.participants === 2, plain: timerOnly }), [names, loadOf, workout.participants, timerOnly]);
   const ruled = !editable && view === 'focus';
   // The zoom (UI-33) is applied here too, where the room is measured, because what was asked for is not always what the frame
   // can hold: a step above 100 % that makes the frame scroll or presses a station is taken back step by step, at once and
@@ -694,14 +694,14 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
     const item = liveStation.assignments?.[role];
     if (!item) return { name: 'All done' };
     const target = primaryTarget(item);
-    const load = levelsText(item.load, { unit: loadUnit, sex: loadSex(role) });
+    const load = loadViewText(item.load, loadOf(role, item));
     const note = target || item.load ? item.notes ?? '' : prescriptionText(item);
     return { name: clip(item.shortName ?? item.name, 120), ...(target ? { target: clip(`${target.amount} ${target.unit}`, 40) } : {}), ...(load ? { load: clip(load, 80) } : {}), ...(note ? { note: clip(note, 300) } : {}), ...(state ? { state } : {}) };
   };
   const remoteTask = (role: Role, task: TaskItem): string => {
     const item = task.assignments[role] ?? task.assignments.A;
     const target = primaryTarget(item);
-    return clip([target ? `${target.amount} ${target.unit}` : '', item.shortName ?? item.name, levelsText(item.load, { unit: loadUnit, sex: loadSex(role) })].filter(Boolean).join(' · '), 200);
+    return clip([target ? `${target.amount} ${target.unit}` : '', item.shortName ?? item.name, loadViewText(item.load, loadOf(role, item))].filter(Boolean).join(' · '), 200);
   };
   const remoteView: RemoteViewDraft | undefined = editable ? undefined : {
     occurrenceId: projection.occurrenceId, status, title: clip(workout.title, 160), block: clip(timerOnly ? workout.title : section.title, 160), phase: clip(phaseLabel, 80), tone: playerPhase, position: clip(positionLabel, 80), heading: timerOnly ? '' : liveHeading,
@@ -782,7 +782,7 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
             const cell = (role: 'A' | 'B', lanePrescription?: Prescription) => {
               if (!lanePrescription) return '—';
               const amount = primaryTarget(lanePrescription);
-              return <>{lanePrescription.name}{amount ? ` · ${amount.amount} ${amount.unit}` : ''}{(lanePrescription.load || lanePrescription.notes) && <span className={own.contextDetail}>{lanePrescription.load && <LoadLevels load={lanePrescription.load} unit={loadUnit} sex={loadSex(role)} />}{lanePrescription.notes && <span>{lanePrescription.notes}</span>}</span>}</>;
+              return <>{lanePrescription.name}{amount ? ` · ${amount.amount} ${amount.unit}` : ''}{(lanePrescription.load || lanePrescription.notes) && <span className={own.contextDetail}>{lanePrescription.load && <LoadLevels load={lanePrescription.load} view={loadOf(role, lanePrescription)} />}{lanePrescription.notes && <span>{lanePrescription.notes}</span>}</span>}</>;
             };
             const done = !isBlock && !selected && (current.phase === 'roundRest' ? true : index + 1 < currentWorkNumber);
             return <div key={item.anchor} ref={selected ? activeRow : undefined} className={styles.contextRow} data-active={selected} data-done={done || undefined} aria-current={selected ? 'step' : undefined}><span>{done ? <Icon name="check" size={12} /> : String(index + 1).padStart(2, '0')}</span><span>{cell('A', item.A)}</span>{pair && <span>{cell('B', item.B)}</span>}<span>{item.durationMs !== undefined ? `${Math.round(item.durationMs / 1000)}s` : 'done'}</span></div>;

@@ -11,7 +11,7 @@ import { advance, PLAYER, ready } from './helpers';
 const ATHLETES = '/#/athletes';
 const list = (page: Page) => page.getByRole('list', { name: 'Athletes', exact: true });
 /** What the page shows is what the household holds: nothing waits to be stored. */
-const stored = (page: Page) => expect(page.locator('[data-waiting]')).toHaveAttribute('data-waiting', '0');
+const stored = (page: Page) => expect(page.locator('[data-athlete-changes]')).toHaveAttribute('data-athlete-changes', '0');
 
 /** Adds an athlete through the page. The dialog closes once the household holds them. */
 async function addAthlete(page: Page, name: string, loads: 'Men' | 'Women' = 'Men') {
@@ -221,6 +221,43 @@ test.describe('who trains', () => {
 });
 
 test.describe('what is kept for an athlete', () => {
+  test('a load level picked in the training view shows alone from then on, for that athlete and that movement', async ({ page }) => {
+    await household(page, 'Anna', 'Ben');
+    await page.goto(OVERVIEW);
+    await pick(page, page, { A: 'Anna', B: 'Ben' });
+    await page.goto(PLAYER); await ready(page);
+    // Kettlebell swings are written with three levels: nobody has chosen one, so Ben's station shows them all.
+    const levels = station(page, 'B').getByRole('group', { name: 'Load level' });
+    await expect(levels.getByRole('button')).toHaveText(['L12', 'M16', 'H24']);
+    await page.getByRole('button', { name: 'Start workout', exact: true }).click();
+    await advance(page, 12_000);
+    await levels.getByRole('button', { name: 'Heavy, 24 kg' }).click();
+    const chosen = station(page, 'B').getByRole('button', { name: 'Heavy, 24 kg. Change level' });
+    await expect(chosen).toHaveText('H24 kg');
+    await stored(page);
+    await expect(levels).toHaveCount(0);
+    // The choice is Ben's: when the lanes change and the swings are Anna's, every level shows again.
+    await advance(page, 60_000);
+    await expect(station(page, 'A').getByTestId('movement-A')).toHaveText('Kettlebell Swings');
+    await expect(station(page, 'A').getByRole('group', { name: 'Load level' }).getByRole('button')).toHaveText(['L12', 'M16', 'H24']);
+    await advance(page, 25 * 60_000);
+    await expect(page.getByRole('status')).toHaveText('Workout complete');
+
+    // The next session, after a reload: the household kept it.
+    await page.reload(); await ready(page);
+    await expect(page.getByRole('status')).toHaveText('Ready when you are');
+    await expect(station(page, 'B').getByRole('button', { name: 'Heavy, 24 kg. Change level' })).toBeVisible();
+    // A tap on it brings the other levels back, and another one is remembered instead.
+    await station(page, 'B').getByRole('button', { name: 'Heavy, 24 kg. Change level' }).click();
+    await expect(levels.getByRole('button', { name: 'Heavy, 24 kg' })).toHaveAttribute('aria-pressed', 'true');
+    await levels.getByRole('button', { name: 'Light, 12 kg' }).click();
+    await expect(station(page, 'B').getByRole('button', { name: 'Light, 12 kg. Change level' })).toHaveText('L12 kg');
+    await stored(page);
+    // The workout's page reads the same, lane by lane.
+    await page.goto(OVERVIEW);
+    await expect(page.getByRole('button', { name: 'Light, 12 kg. Change level' }).first()).toBeVisible();
+  });
+
   test('the logbook downloads as a CSV file with a row per session and both athletes', async ({ page }) => {
     await household(page, 'Anna', 'Ben');
     await page.goto(OVERVIEW);
