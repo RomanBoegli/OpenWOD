@@ -46,6 +46,8 @@ export interface HouseholdStatus {
   onRestore: (document: unknown) => Promise<RestoreReport & { backup?: string }>;
   /** The whole library as one restorable JSON document. */
   onExportAll: () => Promise<ExportDocument>;
+  /** Downloads the logbook as a CSV file (DAT-17); rejects when the sessions cannot be read. */
+  exportCsv: () => Promise<void>;
   /** Opens the export preview for a pack of these workouts (SHR-01/03). */
   exportPack: (title: string, workoutIds: string[]) => void;
 }

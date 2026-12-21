@@ -2,7 +2,7 @@ import { Type } from '@sinclair/typebox';
 import { MAX_OCCURRENCES } from '../../domain/src/compiler';
 import { SECTION_FORMATS, WorkoutSchema, type Workout } from '../../domain/src/schema';
 import type { BlockSignature } from '../../domain/src/signature';
-import type { EngineEvent, SectionResult, Status } from './index';
+import { displayTime, type EngineEvent, type SectionResult, type Status } from './index';
 
 /**
  * The record of one played session, as the player writes it and the server stores it. It carries the workout
@@ -107,4 +107,37 @@ export function roundSessionTimes(record: SessionRecord): SessionRecord {
 export function sessionOutcome(status: Status, results: SectionResult[]): SessionOutcome {
   if (status === 'aborted') return 'aborted';
   return results.some(result => result.outcome === 'capped') ? 'capped' : 'completed';
+}
+
+/**
+ * What one block scored, read off its result in one place: the logbook, the finish screen, the bests and the CSV all
+ * say it from here. An AMRAP counts rounds and reps, a you-go-I-go team rounds and turns, For time and strength their
+ * time. Intervals that ended without a Done are counted, never taken for failed (ENG-07).
+ */
+export interface SectionScore { rounds?: number; reps?: number; teamRounds?: number; turns?: number; timeMs?: number; unreported: number }
+export function sectionScore(result: SectionResult): SectionScore {
+  return {
+    ...(result.counter ? { rounds: result.counter.rounds, reps: result.counter.reps } : {}),
+    ...(result.teamRounds !== undefined ? { teamRounds: result.teamRounds, turns: result.turns ?? 0 } : {}),
+    ...(result.format === 'forTime' || result.format === 'strength' ? { timeMs: result.sectionMs } : {}),
+    unreported: result.unacknowledged.length,
+  };
+}
+/** A score in words, part by part: "5 rounds + 3 reps", "4 team rounds, 8 turns", "12:34", "2 unreported". `time: false` leaves the time to whoever shows it already. */
+export function scoreParts(result: SectionResult, { time = true }: { time?: boolean } = {}): string[] {
+  const score = sectionScore(result);
+  const parts: string[] = [];
+  if (score.rounds !== undefined) parts.push(`${score.rounds} ${score.rounds === 1 ? 'round' : 'rounds'}${score.reps ? ` + ${score.reps} reps` : ''}`);
+  if (score.teamRounds !== undefined) parts.push(`${score.teamRounds} team ${score.teamRounds === 1 ? 'round' : 'rounds'}, ${score.turns} turns`);
+  if (score.timeMs !== undefined && time) parts.push(displayTime(score.timeMs, 'floor'));
+  if (score.unreported) parts.push(`${score.unreported} unreported`);
+  return parts;
+}
+/**
+ * The scores of a session in one line, without what a row already says beside it: no block outcomes (the session's own
+ * is shown), and no block time when a single block's time is the active time.
+ */
+export function sessionScore(session: { activeMs: number; results: SectionResult[] }): string {
+  const active = displayTime(session.activeMs, 'floor');
+  return session.results.flatMap(result => scoreParts(result, { time: !(session.results.length === 1 && displayTime(result.sectionMs, 'floor') === active) })).join(' · ');
 }

@@ -78,6 +78,17 @@ export function GeneralSettings({ preferences, onPreferencesChange, entries, hou
   </>;
 }
 
+/** The logbook as a CSV file (DAT-17), beside the backup: for a spreadsheet, where the backup is for restoring. */
+function CsvButton({ household, onMessage }: { household: HouseholdStatus; onMessage: (message: RestoreMessage | undefined) => void }) {
+  const [busy, setBusy] = useState(false);
+  const download = async () => {
+    setBusy(true);
+    onMessage(undefined);
+    try { await household.exportCsv(); } catch (error) { onMessage({ text: `The logbook could not be written. ${said(error)}`, tone: 'alert' }); } finally { setBusy(false); }
+  };
+  return <button type="button" className={shared.quietButton} disabled={busy} onClick={() => void download()}><Icon name="download" size={15} />{busy ? 'Preparing…' : 'Logbook as CSV'}</button>;
+}
+
 function Message({ message }: { message?: RestoreMessage }) {
   return message ? <p className={shared.notice} role={message.tone}>{message.text}</p> : null;
 }
@@ -98,12 +109,14 @@ function ServerCard({ household }: { household: HouseholdStatus }) {
     <div className={styles.rowActions}>
       {auth.can('backup') && <a className={shared.quietButton} href={downloadUrl('/backup')} download><Icon name="download" size={15} />Download backup</a>}
       {auth.can('backup') && <a className={shared.quietButton} href={downloadUrl('/export')} download><Icon name="download" size={15} />Export all data</a>}
+      <CsvButton household={household} onMessage={setMessage} />
       {auth.can('admin') && <RestoreFromBackup mode="server" disabled={household.connection !== 'online'} onRestore={household.onRestore} onMessage={setMessage} />}
       <button type="button" className={shared.quietButton} onClick={() => void household.onRefresh()}><Icon name="undo" size={15} />Reconnect</button>
       {household.legacy && auth.can('admin') && <button type="button" className={shared.quietButton} disabled={household.migrating || household.connection !== 'online'} onClick={() => void household.onMigrate()}><Icon name="upload" size={15} />{household.migrating ? 'Moving…' : 'Move device data to the server'}</button>}
     </div>
     <Message message={message} />
     {auth.can('backup') && <p className={styles.hint}>The backup is a consistent copy of the SQLite database, taken with the SQLite backup API while the server keeps running. The export is the same data as JSON: it is not a sharing file, but it restores into any OpenWOD, a household server or a browser.</p>}
+    <p className={styles.hint}>The logbook as CSV is a table for a spreadsheet: one row per session with its date, workout, athletes, outcome, active time and score.</p>
     {auth.can('admin') && <p className={styles.hint}>Restore from backup reads such an export and replaces the household’s whole library with it, for every device. Before it does, the server writes a copy of the current database under /data/backups.</p>}
   </section>
   {auth.loginOn && auth.account && <AccountCard pending={household.pendingCount} />}
@@ -217,11 +230,12 @@ function BrowserCard({ household }: { household: HouseholdStatus }) {
     </dl>
     <div className={styles.rowActions}>
       <button type="button" className={shared.quietButton} disabled={saving} onClick={() => void download()}><Icon name="download" size={15} />{saving ? 'Preparing…' : 'Download backup'}</button>
+      <CsvButton household={household} onMessage={setMessage} />
       <RestoreFromBackup mode="static" onRestore={household.onRestore} onMessage={setMessage} />
       {storage.persisted === false && <button type="button" className={shared.quietButton} onClick={() => void keep()}><Icon name="check" size={15} />Keep data on this device</button>}
     </div>
     <Message message={message} />
-    <p className={styles.hint}>The backup is one JSON file with the whole library{stats ? ` (${plural(stats.workouts + stats.archived, 'workout')} and ${plural(stats.sessions, 'session')} now)` : ''}. Keep it somewhere safe: clearing this site’s data or removing the browser deletes the library. Restore from backup reads such a file, written here or by any other OpenWOD, and replaces the library here with it.</p>
+    <p className={styles.hint}>The backup is one JSON file with the whole library{stats ? ` (${plural(stats.workouts + stats.archived, 'workout')} and ${plural(stats.sessions, 'session')} now)` : ''}. Keep it somewhere safe: clearing this site’s data or removing the browser deletes the library. Restore from backup reads such a file, written here or by any other OpenWOD, and replaces the library here with it. The logbook as CSV is a table for a spreadsheet: one row per session with its date, workout, athletes, outcome, active time and score.</p>
     {storage.persisted === false && <p className={styles.hint}>Until the browser agrees to keep it, the library may be cleared when the device runs low on space.</p>}
   </section>;
 }

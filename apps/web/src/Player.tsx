@@ -20,7 +20,7 @@ import type { Catalogue } from '../../../packages/domain/src/catalogue';
 import { collectPrescriptions } from '../../../packages/domain/src/library';
 import { isQuickTimer } from '../../../packages/domain/src/quick-timer';
 import { abortedCompletion, countsAsDone, type SessionRecord } from './session-log';
-import { roundSessionTimes, sessionOutcome } from '../../../packages/engine/src/records';
+import { roundSessionTimes, scoreParts, sessionOutcome } from '../../../packages/engine/src/records';
 import { deviceId } from './data/device';
 import { stillOnly as reducedMotion, useCameo } from './cameo';
 import { DATA_MODE } from './data/mode';
@@ -76,15 +76,8 @@ function primaryTarget(value: Prescription): { amount: string; unit: string } | 
 
 const CAPTIONS: Record<ClockScope, string> = { prep: 'PREP COUNTDOWN', slot: 'WORK REMAINING', interval: 'INTERVAL REMAINING', turn: 'TURN REMAINING', cap: 'TIME CAP REMAINING', elapsed: 'ELAPSED · NO CAP' };
 
-function resultText(result: SectionResult): string {
-  const parts: string[] = [];
-  if (result.counter) parts.push(`${result.counter.rounds} ${result.counter.rounds === 1 ? 'round' : 'rounds'}${result.counter.reps ? ` + ${result.counter.reps} reps` : ''}`);
-  if (result.teamRounds !== undefined) parts.push(`${result.teamRounds} team ${result.teamRounds === 1 ? 'round' : 'rounds'}, ${result.turns} turns`);
-  if (result.format === 'forTime' || result.format === 'strength') parts.push(displayTime(result.sectionMs, 'floor'));
-  if (result.unacknowledged.length) parts.push(`${result.unacknowledged.length} unreported`);
-  parts.push(result.outcome === 'capped' ? 'capped' : result.outcome === 'finished' ? 'finished early' : result.outcome === 'skipped' ? 'skipped' : 'completed');
-  return parts.join(' · ');
-}
+/** A block's result on its card and on the finish screen: what it scored (records.ts), then how it ended. */
+const resultText = (result: SectionResult): string => [...scoreParts(result), result.outcome === 'capped' ? 'capped' : result.outcome === 'finished' ? 'finished early' : result.outcome === 'skipped' ? 'skipped' : 'completed'].join(' · ');
 
 type Role = 'A' | 'B';
 interface LaneState { state: 'waiting' | 'rest' | 'active'; label: string }

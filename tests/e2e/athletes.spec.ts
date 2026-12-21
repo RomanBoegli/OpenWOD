@@ -1,4 +1,5 @@
 import type { Browser, Locator, Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { ADMIN, expect, serverOnly, test, waitsForItsScreen, type Api } from './fixtures';
 import { advance, PLAYER, ready } from './helpers';
 
@@ -216,6 +217,29 @@ test.describe('who trains', () => {
     // It holds after a reload: the household keeps it.
     await page.reload();
     await expect(rows(page).getByTestId('trained')).toHaveText(['Anna · Ben', 'Ben', 'Ben']);
+  });
+});
+
+test.describe('what is kept for an athlete', () => {
+  test('the logbook downloads as a CSV file with a row per session and both athletes', async ({ page }) => {
+    await household(page, 'Anna', 'Ben');
+    await page.goto(OVERVIEW);
+    await pick(page, page, { A: 'Anna', B: 'Ben' });
+    await page.goto(PLAYER); await ready(page);
+    await playThrough(page);
+    await page.goto(LOGBOOK);
+    await expect(rows(page)).toHaveCount(1);
+    await expect(page.getByText('Not yet uploaded')).toHaveCount(0);
+    await page.goto('/#/settings');
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Logbook as CSV' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(/^openwod-logbook-\d{4}-\d\d-\d\d\.csv$/);
+    const text = (await readFile(await file.path(), 'utf8')).replace(/^\uFEFF/, '');
+    const lines = text.trimEnd().split('\r\n');
+    expect(lines[0]).toBe('"Date","Workout","Athlete A","Athlete B","Outcome","Active time","Score"');
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toMatch(/^"\d{4}-\d\d-\d\d \d\d:\d\d","Partner Circuit","Anna","Ben","Completed","0:\d\d:\d\d",""$/);
   });
 });
 

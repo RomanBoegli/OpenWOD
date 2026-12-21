@@ -11,7 +11,7 @@ import { authEvents } from './auth';
 import { ApiError, isAway, isSignedOut, NetworkError } from './client';
 import { deviceId } from './device';
 import { idbGet, idbPut, StorageUnavailableError } from './idb';
-import { ASSIGN_LIMIT, type ExportDocument, type RestoreReport, type SessionAssignment, type SessionQuery } from '../../../../packages/household/src/types';
+import { ASSIGN_LIMIT, UNASSIGNED, type ExportDocument, type RestoreReport, type SessionAssignment, type SessionQuery } from '../../../../packages/household/src/types';
 import { backend, type BackendCounts } from './backend';
 import { DATA_MODE, type DataMode } from './mode';
 import { clearOutbox, deleteSessionItemId, enqueue, flush, listOutbox, MASTER_ITEM_ID, outboxEvents, removeOutboxItem, requeue, sessionItemId, wakeOutbox, type OutboxItem } from './outbox';
@@ -72,6 +72,8 @@ export interface LibraryData {
   fetchSession: (id: string) => Promise<(SessionRecord & { receivedAt: string }) | undefined>;
   /** A page of the sessions of one workout or one athlete, straight from the household (DAT-16). Rejects when it cannot be reached. */
   querySessions: (query: SessionQuery) => Promise<SessionListItem[]>;
+  /** Every session of the household, or of one athlete, newest first: read page by page, with what still waits on this device on top (DAT-17). */
+  allSessions: (query?: Pick<SessionQuery, 'athleteId' | 'workoutId'>) => Promise<SessionView[]>;
   /** Says who trained in sessions already logged (DAT-16). Resolves with nothing when it is stored, or with what went wrong. */
   assignSessions: (ids: string[], assignment: SessionAssignment) => Promise<string | undefined>;
   importPack: (workouts: Workout[], collections: PackCollection[], decisions: Record<string, PackDecision>) => Promise<PackImportReport>;
@@ -420,6 +422,17 @@ export function useLibraryData(): LibraryData {
   const dismissRejected = useCallback(async (item: OutboxItem) => { await removeOutboxItem(item.id); }, []);
 
   const exportAll = useCallback(() => backend.exportAll(), []);
+  const pendingRef = useRef<SessionView[]>([]);
+  const allSessions = useCallback(async (query: Pick<SessionQuery, 'athleteId' | 'workoutId'> = {}) => {
+    const listed: SessionListItem[] = [];
+    for (let page = await backend.listSessions({ ...query, limit: 200 }); page.length; page = await backend.listSessions({ ...query, limit: 200, before: listed.at(-1)!.finishedAt, beforeId: listed.at(-1)!.id })) {
+      listed.push(...page);
+      if (page.length < 200) break;
+    }
+    const known = new Set(listed.map(item => item.id));
+    const mine = ({ athletes, workoutId }: SessionView) => (!query.workoutId || workoutId === query.workoutId) && (!query.athleteId || (query.athleteId === UNASSIGNED ? !athletes?.A && !athletes?.B : athletes?.A?.id === query.athleteId || athletes?.B?.id === query.athleteId));
+    return [...pendingRef.current.filter(item => !known.has(item.id) && mine(item)), ...listed].sort((a, b) => b.finishedAt.localeCompare(a.finishedAt));
+  }, []);
   // Queued writes belong to the household that was just replaced, so they go too (they would conflict or resurrect it).
   const restore = useCallback(async (document: unknown) => {
     const report = await backend.restore(document);
@@ -440,6 +453,7 @@ export function useLibraryData(): LibraryData {
     const deleted = new Set(outbox.filter(item => item.kind === 'deleteSession').map(item => (item.body as { id: string }).id));
     return [...pending.filter(item => !known.has(item.id)), ...serverSessions].filter(item => !deleted.has(item.id)).sort((a, b) => b.finishedAt.localeCompare(a.finishedAt));
   }, [outbox, serverSessions]);
+  pendingRef.current = sessions.filter(item => item.pending);
   const pendingIds = useMemo(() => STATIC ? new Set<string>() : new Set(outbox.filter(item => item.state === 'pending').map(item => item.kind === 'session' ? (item.body as SessionRecord).id : item.kind === 'workout' ? (item.body as Workout).id : item.kind === 'archive' || item.kind === 'deleteSession' ? (item.body as { id: string }).id : MASTER_ITEM_ID)), [outbox]);
   // Queued edits are what this device holds now, also over a stored copy that predates them (read from the cache after a reload).
   const savedWithQueued = useMemo(() => {
@@ -450,7 +464,7 @@ export function useLibraryData(): LibraryData {
   }, [saved, outbox]);
 
   return {
-    mode: DATA_MODE, stats, exportAll, restore,
+    mode: DATA_MODE, stats, exportAll, restore, allSessions,
     saved: savedWithQueued, loaded, settled: loaded || cacheApplied, masterData, athletes, sessions, connection, schemaVersion: ready.schemaVersion, serverVersion: ready.version, pendingIds,
     conflicts: outbox.filter(item => item.state === 'conflict'), rejected: outbox.filter(item => item.state === 'rejected'), notice, legacy, migrating,
     saveWorkout, archiveWorkout, updateMasterData, recordSession, recoveries, clearRecovery, refreshRecoveries, correctSession, deleteSession, loadMoreSessions, fetchSession, querySessions, assignSessions, importPack, migrateDevice, resolveConflict, dismissRejected, refresh, clearNotice: () => setNotice(''),

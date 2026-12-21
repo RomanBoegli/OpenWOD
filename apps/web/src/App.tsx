@@ -41,6 +41,9 @@ import styles from './App.module.css';
 import { newId } from './ids';
 import { onStartSound, startPending } from './start';
 import { useLineup } from './lineup';
+import { sessionsCsv } from '../../../packages/household/src/csv';
+import { downloadBlob } from './download';
+import type { Athlete } from '../../../packages/household/src/athletes';
 
 const BUNDLED_IDS = new Set(bundledWorkouts.map(workout => workout.id));
 /** The deployment shape in the footer, with a one-line explainer on hover or focus. */
@@ -170,6 +173,12 @@ export default function App() {
     const own = collections.filter(collection => !collection.builtIn);
     requestPackExport('My OpenWOD library', saved.map(item => item.id), own.map(collection => ({ title: collection.title, ...(collection.description ? { description: collection.description } : {}), workoutIds: collection.workoutIds.filter(id => saved.some(item => item.id === id)) })).filter(collection => collection.workoutIds.length));
   }, [collections, saved, requestPackExport]);
+  /** The logbook as a CSV file (DAT-17): every session, or one athlete's. The mark at its start tells a spreadsheet that the text is UTF-8. */
+  const exportCsv = useCallback(async (athlete?: Pick<Athlete, 'id' | 'name'>) => {
+    const listed = await data.allSessions(athlete ? { athleteId: athlete.id } : {});
+    const day = new Date(); const stamp = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+    downloadBlob(new Blob(['\uFEFF', sessionsCsv(listed)], { type: 'text/csv;charset=utf-8' }), `openwod-logbook-${athlete ? `${slugify(athlete.name) || 'athlete'}-` : ''}${stamp}.csv`);
+  }, [data.allSessions]);
   // A bundled workout cannot be deleted, so removing one hides it (and any edits to it) until it is restored in settings.
   const removeWorkout = useCallback((id: string) => {
     if (BUNDLED_IDS.has(id)) updateMasterData(current => ({ ...current, hiddenWorkouts: [...new Set([...current.hiddenWorkouts, id])] }));
@@ -363,7 +372,7 @@ export default function App() {
         : route.name === 'remote' ? <Remote />
         : route.name === 'athletes' ? <Athletes athletes={data.athletes} />
         : route.name === 'timer' ? <QuickTimerPage />
-        : route.name === 'settings' ? <Settings section={route.section} preferences={preferences} onPreferencesChange={setPreferences} masterData={masterData} onMasterDataChange={updateMasterData} athletes={data.athletes} catalogue={catalogue} entries={entries} clipsReady={clipsReady} packs={packs} audio={audio} household={{ mode: data.mode, stats: data.stats, onRestore: data.restore, onExportAll: data.exportAll, connection: data.connection, schemaVersion: data.schemaVersion, serverVersion: data.serverVersion, pendingCount, legacy: data.legacy, migrating: data.migrating, onMigrate: data.migrateDevice, onRefresh: data.refresh, exportPack: requestPackExport }} logbook={{ sessions, onCorrect: data.correctSession, onDelete: data.deleteSession, onLoadMore: data.loadMoreSessions, fetchSession: data.fetchSession, onQuery: data.querySessions, onAssign: data.assignSessions }} />
+        : route.name === 'settings' ? <Settings section={route.section} preferences={preferences} onPreferencesChange={setPreferences} masterData={masterData} onMasterDataChange={updateMasterData} athletes={data.athletes} catalogue={catalogue} entries={entries} clipsReady={clipsReady} packs={packs} audio={audio} household={{ mode: data.mode, stats: data.stats, onRestore: data.restore, onExportAll: data.exportAll, connection: data.connection, schemaVersion: data.schemaVersion, serverVersion: data.serverVersion, pendingCount, legacy: data.legacy, migrating: data.migrating, onMigrate: data.migrateDevice, onRefresh: data.refresh, exportPack: requestPackExport, exportCsv: () => exportCsv() }} logbook={{ sessions, onCorrect: data.correctSession, onDelete: data.deleteSession, onLoadMore: data.loadMoreSessions, fetchSession: data.fetchSession, onQuery: data.querySessions, onAssign: data.assignSessions }} />
         : editing ? <Editor key={`${editing.id}:${editing.mode}`} mode={editing.mode} workoutId={editing.mode === 'replace' ? editing.id : undefined} initial={editing.initial} importedFrom={'importedFrom' in editing ? editing.importedFrom : undefined} catalogue={catalogue} difficulty={preferences.difficulty} onAddMovement={addMovement} authors={authors} authorSpelling={authorSpelling(masterData)} savedAt={draftsUnsaved ? undefined : editingDraft?.updatedAt} draftUnsaved={draftsUnsaved} baseRevision={'baseRevision' in editing ? editing.baseRevision : undefined} onAutosave={(draft, base) => autosaveDraft(editing.id, editing.mode, draft, base)} onSave={(draft, base) => saveDraft(editing.id, editing.mode, draft, base)} onDiscard={() => { discardDraft(editing.id); window.location.hash = editing.mode === 'replace' ? workoutHref(editing.id) : route.name === 'copy' ? workoutHref(route.id) : '#/'; }} />
         : route.name === 'draft' && mayEdit ? <div className={styles.notice} role="status">That imported draft is no longer on this device. <a href="#/">Back to the library</a>.</div>
         : (route.name === 'edit' || route.name === 'copy') && current && mayEdit ? <div className={styles.notice} role="status">“{current.summary.title}” uses a structure the editor cannot change yet. You can still export it or read through it. <a href={workoutHref(current.workout.id)}>Back to the overview</a>.</div>
