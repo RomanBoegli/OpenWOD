@@ -45,6 +45,8 @@ npm run test:e2e:static # the static projects alone
 Browser tests drive the player through an injected clock (`window.__openwodTest`) that exists only in test builds, so a 20-minute workout runs in seconds.
 The Playwright configuration starts the API with `DATABASE_PATH=:memory:` and test scopes enabled, and every test sends its own `X-OpenWOD-Scope` header, so parallel workers never share data and a reload within a test keeps its own.
 The `api` fixture talks to the same scope for seeding and assertions.
+A spec that needs the login says `test.use({ login: true })`: its scope is then named `login-…`, which the test server starts with the login on and one admin (`ADMIN` in `tests/e2e/fixtures.ts`), beside the scopes without a login that every other spec uses.
+The `api` fixture signs in as that admin before its first call, and `api.as(username, password)` is the same household as somebody else.
 Every `page.goto` of a test waits until the app has drawn the screen of the address it went to (`waitsForItsScreen` in `tests/e2e/fixtures.ts`, against a mark the test build writes): a change of the address alone is finished for the browser before the screen has changed, and an assertion right after it could be answered by the screen that is leaving. A page a test opens in a context of its own is wrapped with the same function.
 Do not edit a source file while a browser run is under way: the development server reloads the pages of the tests in it.
 The static projects (`static-chromium`, `static-firefox`, `static-webkit`) run against a `static-test` dev server on port 5175 with no API behind it.

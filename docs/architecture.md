@@ -179,6 +179,31 @@ A test build names its household in the stream's query, because an EventSource s
 The remote page (`Remote.tsx`, `#/remote`) holds no engine and no plan; it counts the view's clock on from the moment it was read.
 The QR code of the remote's address is drawn by `uqr`, the one dependency this adds, bundled into the page (`remote-qr.ts`).
 
+## Login and members
+
+The household server asks for a sign-in when `ADMIN_USERNAME` and `ADMIN_PASSWORD` are set (NFR-09, DEP-20), and for nothing without them.
+`Store.ensureAdmin` creates the admin they name at every start, or renames it and hashes its password again when the variables changed, and from then on `store.loginRequired` is true.
+Accounts and sign-ins are two tables of the server's database (migration 5) and plain SQL in `apps/server/src/store.ts`, like the settings and the live sessions: no part of the `Household` core, of the JSON export or of its restore, and unknown to the static shape.
+
+`apps/server/src/auth.ts` holds what needs no route: scrypt hashes from `node:crypto` with their cost stored beside them and computed off the event loop, a random token of 32 bytes whose SHA-256 is all the database keeps, the cookie (`openwod_sid`, `HttpOnly`, `SameSite=Strict`, `Path=/api/v1`, 400 days, `Secure` over HTTPS), and a sliding-window limiter in memory.
+The login adds no dependency.
+
+`apps/server/src/access.ts` holds the rule and the routes.
+Every route of the API declares `config.access`: `public`, `member`, one of the four permissions (`library`, `logbook`, `settings`, `backup`) or `admin`, and an `onRoute` hook refuses to start a route under `/api/v1` that declares none.
+One `onRequest` hook, registered after the test-scope hook so it reads the request's own datastore, turns the cookie into `request.account`, answers 401 `UNAUTHENTICATED` or 403 `FORBIDDEN`, and refuses a write a browser sends from another site (`Sec-Fetch-Site`, else `Origin` against the request's host).
+It runs before any handler, so an event stream is refused before its reply is hijacked.
+A stream is kept with the sign-in it was opened under (`holdStream`), and ending that sign-in closes it.
+The limiters and the held streams are kept per datastore, so the scopes of the test server count for themselves.
+`Store.downloadCopy` writes the backup for download: the SQLite backup API, then the sign-ins deleted from the copy, the password hashes too unless an admin asked, and a `VACUUM`.
+
+On the device, `apps/web/src/data/auth.ts` keeps who is signed in: in memory for the page and in `localStorage` (`openwod.account.v1`) for the next start, so a start without a connection knows who it was.
+`request()` in `client.ts` tells it of every 401 `UNAUTHENTICATED`, and nothing else signs a device out.
+`App.tsx` shows `SignIn.tsx` in place of every page but the training views, and `can(permission)` decides which controls a page offers.
+A server that asks for a sign-in refuses nothing for good (DAT-15): the outbox holds its items without counting an attempt (`classifyFailure` answers `held`), the settings keep their mark, the live uplink and the remote's answers retry, and `isAway` treats a sign-out like a server that cannot be reached wherever a write is queued.
+While signed out the outbox, the live-session poll and the event streams rest, and the `signin` event of `authEvents` starts them again.
+Each outbox item carries the account that queued it, so a 403 under another account's sign-in leaves it queued for its author.
+`useSharedPreferences` keeps the fields a member without the settings permission changed for that device alone (`openwod.preferences.own`) and lays them over the household's settings at every pull.
+
 ## Two deployment shapes
 
 The same sources build two shapes, chosen by the Vite mode at build time.

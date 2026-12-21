@@ -2,7 +2,7 @@
 
 OpenWOD is a self-hosted virtual training coach for home workouts, solo or in pairs.
 It executes structured sessions in six formats (timed circuits, AMRAP, EMOM, for time, you-go-I-go and strength sets) on a deterministic clock, announces every transition by voice, and maintains an extensible workout library.
-It runs as a static site straight from GitHub Pages, or as a single container on your own hardware, and requires no account, cloud service or telemetry.
+It runs as a static site straight from GitHub Pages, or as a single container on your own hardware, and requires no cloud service, third-party account or telemetry.
 
 <div align="center">
   <picture>
@@ -63,11 +63,12 @@ Pick a session from the library, press Start, and put the phone down.
 - [x] **Carry on on another device**: with the household server, a session started on the tablet continues on the laptop with one tap
 - [x] **Your phone as a remote**: with the household server, scan a code and tap Done, Switch or Pause from the floor while the session stays on the tablet
 - [x] **Signed releases**: every image and download is signed by GitHub, so you can check that what you run is what was built here
-- [x] **No account, no cloud, no tracking**
+- [x] **A login for the household**: on your own server every family member signs in with their own name, and you decide who may change the library, the logbook and the settings
+- [x] **No cloud, no third-party account, no tracking**
 
 > [!NOTE]
 > On the static site everything you build, import or log stays in that browser.
-> The household server has no login yet, so keep a shared instance on your own network.
+> The household server asks for a sign-in once you set its two admin variables. Without them it runs open, so keep it on your own network.
 
 ## 🚀 Setup
 
@@ -111,8 +112,8 @@ Every release is signed by the workflow that built it, and one `gh` command chec
 The settings, HTTPS with your own certificate, backup and restore, upgrades and rollback are described in [docs/deploy.md](docs/deploy.md).
 
 > [!IMPORTANT]
-> The household server has no login yet.
-> Run it on your own network or behind an authenticating proxy, never on the public internet.
+> Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` as stack variables to switch the login on: every device then signs in, and you add the family as members in the app, see [Login](docs/deploy.md#login).
+> Without the two variables anyone who can reach the server can read and change everything, so run it on your own network only.
 
 ### On a phone or tablet
 

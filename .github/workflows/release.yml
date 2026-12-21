@@ -122,7 +122,9 @@ jobs:
         run: npm run test:production
       # Household stacks serve HTTPS from the container with the certificate in stack variables (the PEM text, newlines
       # written as \n): the candidate must start that way, answer over HTTPS, and pass the image's own health check.
-      - name: Check HTTPS and the health check
+      # It starts with the login on as well (NFR-09): health stays open, the library asks for a sign-in, and the sign-in
+      # sets a cookie that is HttpOnly, SameSite=Strict and, over HTTPS, Secure.
+      - name: Check HTTPS, the login and the health check
         env:
           CANDIDATE: ${{ env.IMAGE }}:candidate-${{ github.sha }}-${{ matrix.architecture }}
         run: |
@@ -130,12 +132,20 @@ jobs:
           openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" -days 2 -subj /CN=localhost 2> /dev/null
           key="$(awk 'NF { printf "%s\\n", $0 }' "$RUNNER_TEMP/key.pem")"
           cert="$(awk 'NF { printf "%s\\n", $0 }' "$RUNNER_TEMP/cert.pem")"
-          docker run --detach --name openwod-https -p 127.0.0.1:8443:8080 -e HTTPS_KEY="$key" -e HTTPS_CERT="$cert" "$CANDIDATE"
+          docker run --detach --name openwod-https -p 127.0.0.1:8443:8080 -e HTTPS_KEY="$key" -e HTTPS_CERT="$cert" -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=smoke-password "$CANDIDATE"
           for ((attempt = 1; attempt <= 30; attempt++)); do
             if curl --fail --silent --insecure --max-time 2 https://127.0.0.1:8443/api/v1/health/ready > /dev/null; then break; fi
             sleep 1
           done
           curl --fail --show-error --insecure --max-time 5 https://127.0.0.1:8443/api/v1/health/ready
+          closed="$(curl --silent --insecure --max-time 5 -o /dev/null -w '%{http_code}' https://127.0.0.1:8443/api/v1/workouts)"
+          if [ "$closed" != 401 ]; then echo "With the login on, the library answered $closed instead of 401."; exit 1; fi
+          cookie="$(curl --fail --silent --insecure --max-time 10 -D - -o /dev/null -H 'content-type: application/json' --data '{"username":"admin","password":"smoke-password"}' https://127.0.0.1:8443/api/v1/login | grep -i '^set-cookie:')"
+          for flag in HttpOnly SameSite=Strict Secure; do
+            case "$cookie" in *"$flag"*) ;; *) echo "The sign-in cookie lacks $flag."; exit 1 ;; esac
+          done
+          session="$(printf '%s' "$cookie" | sed -E 's/^[^:]*: *([^;]*).*/\1/')"
+          curl --fail --show-error --silent --insecure --max-time 5 -o /dev/null -H "cookie: $session" https://127.0.0.1:8443/api/v1/workouts
           # Docker runs the HEALTHCHECK every 30 seconds: wait for its verdict.
           status=starting
           for ((attempt = 1; attempt <= 45; attempt++)); do
@@ -144,7 +154,7 @@ jobs:
             sleep 2
           done
           if [ "$status" != healthy ]; then echo "The image's health check reports: $status"; docker logs openwod-https; exit 1; fi
-          echo "HTTPS and the health check pass."
+          echo "HTTPS, the login and the health check pass."
       - name: Push tested candidate image
         env:
           CANDIDATE: ${{ env.IMAGE }}:candidate-${{ github.sha }}-${{ matrix.architecture }}

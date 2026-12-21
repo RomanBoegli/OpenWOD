@@ -18,9 +18,12 @@ From 1.9.0 on, the image, the static site's zip and the GitHub Release are signe
 
 ## Known limits
 
-The household server has no login yet ([#21](https://github.com/RomanBoegli/OpenWOD/issues/21)).
-Anyone who can reach it can read and change its library and logbook, which is why the README and the deploy guide keep it on a home network or behind an authenticating proxy.
+The household server asks for a sign-in only when its two admin variables are set ([Login](docs/deploy.md#login)).
+Without them anyone who can reach it can read and change its library and logbook, which is why the README and the deploy guide keep such a server on a home network.
 That is known and needs no report.
+
+With the login on, the members of a household are not kept apart from each other: every member reads everything, and the permissions decide who may change what.
+A way around the sign-in, around a permission, or to another member's password or sign-in is worth a report.
 
 The static site has no server side: what it stores stays in that browser.
 

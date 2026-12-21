@@ -65,13 +65,55 @@ Without Portainer, the same file runs with plain Docker Compose, and any LLM ass
 | `HOST` | Server bind address. Defaults to `0.0.0.0`. |
 | `DATABASE_PATH` | The SQLite file. Defaults to `/data/app.sqlite`, inside the persistent volume. Keep it under `/data`. |
 | `LOG_LEVEL` | `fatal`, `error`, `warn`, `info` (default), `debug`, `trace` or `silent`. Logs never contain workout content. |
-| `TRUST_PROXY` | `false` (default), `true`, or a comma-separated list of proxy addresses whose forwarded headers are trusted. |
+| `TRUST_PROXY` | `false` (default), `true`, or a comma-separated list of proxy addresses whose forwarded headers are trusted. With the login on, list the proxy's addresses, see [Login](#login). |
 | `HTTPS_KEY` | The TLS private key, as a file path inside the container or as the PEM text with newlines written as `\n`. Empty by default. |
 | `HTTPS_CERT` | The TLS certificate, the same way. Set both or neither. With both the container serves HTTPS on its port. |
+| `ADMIN_USERNAME` | The admin's username: 1 to 64 characters from a–z, 0–9, dot, underscore, @ and hyphen. Empty by default. |
+| `ADMIN_PASSWORD` | The admin's password, 8 to 200 characters. Set both or neither. With both every device signs in, see [Login](#login). |
 | `WEB_ROOT` | Optional absolute path to built frontend assets. Default `dist/web`. |
 
 Health endpoints: `/api/v1/health/live` (process responsive, with the version) and `/api/v1/health/ready` (database open and migrated, with `persistence: true` and the schema version).
+Both stay open with the login on.
 The container's health check uses the ready endpoint, so a database that cannot be opened makes the container unhealthy instead of serving without data.
+
+## Login
+
+Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` as stack variables and redeploy.
+From then on every device signs in once, and the two variables name the admin of the household.
+The log says `Login is on: every device signs in.`
+Without the two variables the server runs as it did before it had a login, and warns about it in its log at every start.
+
+The admin adds the other members under Settings → Members, each with a username and password of their own.
+Every member trains, logs sessions, uses the remote and reads everything.
+Four switches per member decide the rest, and a new member starts with all four on:
+
+| Switch | Lets a member |
+| --- | --- |
+| Edit the library | Create, edit, duplicate, remove and import workouts, and change collections, movements, equipment names and authors. |
+| Fix the logbook | Correct a score and delete a session. |
+| Household settings | Change the settings every device shares. Without it, what a member changes stays on their own device. |
+| Download backups | Download the backup and the export of all data. |
+
+Restoring a backup, moving a device's old data to the server and managing the members are for admins only.
+An admin may make another member an admin.
+
+- The admin of the stack variables changes its username and password there, not in the app.
+  Changing `ADMIN_PASSWORD` and redeploying is the password reset, and signs that admin's devices out.
+  A plain restart signs nobody out.
+- Only one of the two variables, a password shorter than 8 characters, or a username a member already has stops the container with one line that names the variable.
+- A device stays signed in for 400 days after its last use.
+  Settings → General shows who is signed in, with Sign out, Sign out other devices and Change password.
+- An app on an iPhone's or iPad's Home Screen keeps its own sign-in, apart from Safari's, and asks once more.
+  So does a phone that opens the remote from its QR code.
+- A session under way never waits for a sign-in.
+  If its sign-in ends in the middle, the workout plays on, its result waits on the device, and it uploads after the next sign-in.
+- Signing in over plain HTTP works, and anyone on the same network could then read the password in transit.
+  Use [HTTPS](#https) wherever the server is reached over a network you do not trust.
+- Behind a reverse proxy, set `TRUST_PROXY` to the proxy's address rather than `true`.
+  The server allows five wrong passwords per address and username in 15 minutes, and counts the address the proxy reports only when it trusts that proxy.
+- The static site has no server and no login.
+
+Removing the two variables switches the login off again and keeps the members for the next time.
 
 ## HTTPS
 
@@ -131,6 +173,8 @@ A phone used as a remote for a running session (the Remote button in the trainin
 It uses event streams under `/api/v1`, so a reverse proxy in front must not buffer responses of type `text/event-stream`; the server asks for that with `X-Accel-Buffering: no`.
 The phone must reach the server by the same address the tablet uses, and on an iPhone a scanned code opens in Safari, where a certificate of your own has to be trusted as on every other device.
 Preferences such as names, theme and sound are the household's and follow every device (DAT-12).
+With the [login](#login) on, the members and the devices each is signed in on live in the database too: passwords as scrypt hashes, sign-ins as the hash of a random token.
+The JSON export never carries them, and a restore from it leaves them as they are.
 
 ## Backup
 
@@ -140,6 +184,18 @@ Take it from the app under Settings → General → Download backup, or with a r
 ```sh
 curl --fail -o openwod-$(date +%F).sqlite http://docker-host:8080/api/v1/backup
 ```
+
+With the [login](#login) on, sign in first and send the cookie along:
+
+```sh
+curl --fail -c openwod.cookie -H 'content-type: application/json' -d '{"username":"admin","password":"…"}' http://docker-host:8080/api/v1/login
+curl --fail -b openwod.cookie -o openwod-$(date +%F).sqlite http://docker-host:8080/api/v1/backup
+```
+
+The backup holds the members with the hashes of their passwords when an admin takes it, so a stack restored from it keeps its members, and no sign-in of any device.
+A member's copy holds no password hashes.
+Keep either as private as the database itself.
+The server answers at most six backups, exports and restores a minute per address.
 
 Keep the file outside the container and the volume.
 An offline copy with the stack stopped works too, but it must take the main file and its `-wal` and `-shm` companions together:
@@ -186,6 +242,8 @@ The `/data` volume stays attached.
 If the new version carries a schema migration, the server first writes the pre-migration backup under `/data/backups/`, then migrates inside a transaction, then starts serving.
 Watch the container logs for the line `Database migrated.` and the health check turning healthy.
 Schema version 4 adds the table `live_sessions` for the hand-over between devices and changes no existing table.
+Schema version 5 adds the tables `accounts` and `sign_ins` for the [login](#login) and changes no existing table.
+An upgrade to it locks nobody out: the login stays off until both admin variables are set.
 A running player is not interrupted by a redeploy: its assets are content-hashed and already loaded, and the session is checkpointed on the device.
 Still, finish the session first when you can.
 
@@ -210,6 +268,7 @@ If the schema is newer than that image supports, the old image refuses to start 
 Then restore the matching pre-migration backup from `/data/backups/` as above.
 Schema version 4 is such a case: a 1.5.x image supports schema version 3 at most and refuses a database that a newer image has migrated.
 Going back to 1.5.x therefore needs the backup the server wrote by itself before that migration, `/data/backups/pre-migration-v3-to-v4-<timestamp>.sqlite`.
+Schema version 5 is another: a 1.9.x image supports schema version 4 at most, and going back to it needs `/data/backups/pre-migration-v4-to-v5-<timestamp>.sqlite`.
 Anything written after that migration is lost by that restore, so decide knowingly.
 
 Stopping or recreating a stack keeps its named volume.
@@ -231,9 +290,9 @@ Set `OPENWOD_PRODUCTION_URL` to test a candidate container on a different URL or
 
 ## Trusted network only
 
-There is no login yet.
-Keep the app behind your own network or an authenticating proxy.
-Do not expose it to the public internet until the login milestone.
+Without the [login](#login) anyone who can reach the server can read and change its library and logbook.
+Keep such a server on your own network or behind an authenticating proxy.
+With the login on, serve it over HTTPS before it is reached from anywhere but home, and keep the image up to date.
 
 ## Troubleshooting
 

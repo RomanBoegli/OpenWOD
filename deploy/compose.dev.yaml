@@ -12,6 +12,9 @@ services:
     environment:
       DATABASE_PATH: ${DATABASE_PATH:-/data/app.sqlite}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      # The login, as in the production file: both or neither. The restore rehearsal sets them.
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     volumes:
       - openwod-data:/data
     restart: unless-stopped

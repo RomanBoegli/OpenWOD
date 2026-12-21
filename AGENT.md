@@ -1,6 +1,6 @@
 # Home Workout Player System Requirements and Implementation Plan
 
-Version 1.29 · 20 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
+Version 1.30 · 21 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
 
 Build a self-hosted responsive web application for collecting, composing, sharing, and performing home workouts, especially solo and partner CrossFit-style and HYROX-style sessions. Initial development and UX review take place in desktop Safari and Firefox, including a Safari window occupying approximately half a monitor. The same application adapts to iPad, iPhone, and other narrow viewports. A shared iPad placed approximately two metres away remains an intended workout display. The app combines a reusable workout library with an execution engine, a context-sensitive player, a perimeter timer, and spoken cues.
 
@@ -51,7 +51,7 @@ Success means the couple can create a workout once, select it on the iPad, press
 
 ## 2.2 Explicitly deferred
 
-P1: separate login accounts, richer progress comparisons, reusable section templates, calendar scheduling and configurable language packs.
+P1: richer progress comparisons, reusable section templates, calendar scheduling and configurable language packs.
 
 P2: independent athlete timelines, live synchronisation across multiple devices, wearables, equipment sensors, automatic rep detection, voice commands, workout generation by AI (a local rule-based generator is planned under BLD-13, section 15), a hosted public workout directory or social sharing service, leaderboards, nutrition tracking, and official competition scoring. Sharing portable workout files between installations is P0 and requires no public service.
 
@@ -64,7 +64,7 @@ Ideas beyond this scope are tracked as GitHub issues with the `enhancement` labe
 | - | - |
 | Interface and speech | English; kg or lb, metres, kilometres, and machine calories. |
 | Athlete identities | A and B are session roles; display names are editable. A stays left, B stays right. |
-| Access | No login (NFR-09 is deferred): one shared library on a trusted home network. Profiles are not security boundaries. |
+| Access | One shared library per household. With the admin variables set (DEP-20) every device signs in as a member of the household (NFR-09, API-04), and without them the server runs open for a trusted home network. Athlete profiles are not security boundaries and are separate from the accounts. |
 | Display | Responsive web app; desktop Safari/Firefox and half-width windows first for UX review, with tablet and phone reflow from the start. A dark and a light theme, both high-contrast. |
 | Timer perimeter | Remaining time drains clockwise from a full border to empty. |
 | Prep | One configurable 10-second countdown before starting; excluded from workout score. |
@@ -371,6 +371,7 @@ The remote SHALL follow the session to the device it is handed to (ENG-15) and t
 The running device SHALL show that a remote is open, send its view only while one is, and keep its screen awake while it stands paused with a remote open.
 A remote's command SHALL NOT unlock sound on the running device, which takes a tap there.
 The static shape has no remote.
+Where the server asks for a sign-in (NFR-09), a remote is a member's like every other page: the phone that opens the remote's address signs in first, once, and an app on an iPhone's or iPad's Home Screen keeps a sign-in of its own.
 
 # 8 Workout player and visibility requirements
 
@@ -512,6 +513,18 @@ The phase, the clock, the donut and the actions stay those of the movement under
 The remote (ENG-16) keeps the movement under way with its Up next line. Settings SHALL offer a switch, Next movement early, on by default.
 Since 1.9.1 an interval of an EMOM brings the next interval in as well, at the moment its work is reported done by everyone who has to, and not by the clock: until then its target and its Done are what the athletes look for. The line under the stations then reads DONE and the movement that was done, in place of the lane's DONE · REST. Stations that would be the very same again (movement, target, load and notes, for everyone) SHALL not come in, in a timed movement or an interval.
 
+**UI-35** Where the household server asks for a sign-in (NFR-09), the app SHALL show a sign-in screen in place of every page but the training views, with a username and a password field named as a password manager expects them (`autocomplete="username"` and `"current-password"`, no capitals, correction or spell check on the username).
+A wrong username and a wrong password SHALL read the same, and too many attempts SHALL say when to try again.
+A running session SHALL never wait for a sign-in: the player, a repeated session and the quick timer stay as they are when the sign-in ends, and the screen comes when the session is left.
+The app SHALL start from what the device last knew, the account included, so a start without a connection shows the library and trains (DAT-02): only the server's own answer signs a device out, never a network error.
+Settings → General SHALL show who is signed in, with Sign out, Sign out other devices and, except for the admin of the stack variables, Change password.
+Sign out SHALL forget the account and the household's library kept on the device, SHALL keep what waits to be uploaded and an interrupted session, and SHALL say how many changes wait.
+Settings SHALL have a Members section at `#/settings/members`, for admins of a server with a login only: every member with name, username, what they may do, the number of devices signed in and the last use, and New member, Edit (name, username, a new password, Admin and the four permissions), Sign out everywhere and Remove.
+A new member SHALL start with every permission on. Nobody removes themselves or takes their own admin role, and the admin of the stack variables is marked as set there and changes only its name.
+A control an account may not use SHALL NOT be offered: without Edit the library no New workout, Create with AI, Import, drafts, Edit, Duplicate, Remove, Restore of a removed workout or change to movements, equipment names, authors and collections, and the editor's addresses open the workout's page or the library. Without Fix the logbook no Correct score and no Delete. Without Download backups no backup and no export link. Restore from backup, Move device data to the server and Members are an admin's.
+Starting, repeating and exporting a workout are everyone's.
+In the static shape there is no login, and every action is offered.
+
 # 9 Audio and spoken cues
 
 **AUD-01** Settings SHALL offer Voice plus beeps, Beeps only, and Silent. Users SHALL be able to test sound before starting and select the voice and its volume, with no speed option since 1.6.0. Choosing a voice or a beep tone SHALL play it. The beeps SHALL have their own volume and a choice of tones (version 1.11). The voice, the beeps and both together SHALL each be testable on their own. No microphone permission is needed.
@@ -573,11 +586,19 @@ It is no cue: a pause, a new slot or a hidden page SHALL NOT cut it short, it ho
 
 **DAT-12** In the server shape the settings SHALL belong to the household: one revisioned settings document on the server that every device follows, where the last change wins, picked up on start, on focus, on reconnect and on reload. Each device SHALL keep a copy for an instant and offline start, mark a change it could not upload and send it later, and validate the server's copy field by field. The first device with settings of its own SHALL seed an empty server. In the static shape the settings SHALL stay in the browser.
 
-**DAT-13** A workout that ships with the app SHALL offer the same actions as a saved one: Edit, Duplicate, Export and Remove.
+**DAT-13** A workout that ships with the app SHALL offer the same actions as a saved one: Edit, Duplicate, Export and Remove, each to an account that may use it (UI-35).
 Editing it saves a saved workout under the same id, which takes the bundled one's place in the library and keeps its session history.
 Removing it hides it, with any edits, through a list of removed workout ids in master data, and Settings → Collections lists the removed ones with a Restore button.
 
 **DAT-14** A user SHALL be able to delete a session for good, with its score corrections, in either shape and after a confirmation. The household SHALL keep a tombstone of every deleted session id, so a later upload of that id (an outbox retry, another device) is acknowledged as already stored and never stored again (DAT-03). A session still waiting for upload on this device SHALL leave the outbox with it. In the static shape the session SHALL leave the Logbook only once its deletion is written, so a reload right after never brings it back. Deleting SHALL be idempotent and SHALL also tombstone an id not stored yet, so an upload still on its way never lands. The export SHALL not carry the tombstones, and a restore SHALL keep the target's tombstones and leave out the sessions they name, counting them.
+
+**DAT-15** Accounts and sign-ins SHALL live in the server's database alone, outside the household's data: the JSON export SHALL NOT contain them and its restore SHALL NOT change them (DAT-06, DAT-11), so restoring a backup never changes who may sign in.
+A downloaded SQLite backup SHALL leave the sign-ins out. An admin's copy SHALL keep the accounts with their password hashes, so a stack restored from it keeps its members, and any other caller's copy SHALL carry no password hash. The copy SHALL keep its schema whole, with no table dropped.
+A server that asks for a sign-in refuses nothing for good. On 401 `UNAUTHENTICATED` the device SHALL hold what waits to go up as it is, without counting an attempt against it: the outbox (DAT-02), a changed setting (DAT-12), the running session's checkpoint (ENG-15) and the answers owed to a remote (ENG-16). All of it SHALL go up after the next sign-in, at once.
+While a device is signed out it SHALL NOT ask the server for what would only be refused: the outbox, the live-session list and the event streams rest until the sign-in.
+A queued write SHALL carry the account that made it. Refused for want of a permission (403) while another account is signed in, it SHALL stay queued for its author. Refused to its own author, it is rejected with the server's words.
+A page loaded before the login existed marks an upload answered with 401 as refused for good, a player an upgrade did not reload included (NFR-13). The message of that answer SHALL never change, and the app SHALL queue again every rejected item that carries it.
+A member who may not change the household's settings SHALL still change them for the device they are on: the fields they changed are kept there over the household's settings, nothing of it is sent, and the settings page says so. The device SHALL follow the household in full again once that member may change its settings or another account signs in. An empty server takes its first settings only from an account that may change them (DAT-12).
 
 ## 10.1 Portable WOD sharing
 
@@ -592,6 +613,7 @@ SQLite remains the live datastore. YAML files are portable exchange documents; s
 **SHR-04** Import SHALL preview titles, formats, athlete roles, timing summary, equipment, attribution, and conflicts before confirmation. Validation SHALL complete before a transactional import; invalid or unsupported files SHALL produce actionable errors without partial changes. Default import creates independent local copies, remaps local workout/program/node/reference IDs consistently, and preserves separate sharing provenance. Reimport detection SHALL use provenance identity/revision when available, not titles alone, and offer Skip or Import another copy. The preview SHALL follow the library while it is open, so a file picked before the library has loaded is recognised once it has, and a choice made meanwhile is kept while its row still offers it. Explicit replacement SHALL identify the local target, require its expected revision and confirmation, and preserve existing session snapshots. Importing SHALL never start a session automatically.
 
 **SHR-05** Workouts SHALL support optional sharing provenance (stable sharing ID and source revision), author, source URL, description, and licence/permission text. Imports and re-exports SHALL preserve declared attribution and provenance; edited derivatives SHALL record their source and receive a distinct sharing identity. Local database identity and local edit revision SHALL remain separate from source provenance. An absent content licence SHALL remain unspecified; the application's code licence SHALL NOT be applied automatically to contributed workouts. A central directory, public accounts, and in-app publishing are deferred; users may distribute files through existing channels or Git repositories.
+A saved workout takes its sharing identity at its first export, which changes the workout: an account that may not edit the library (UI-35) exports the file without one, and the workout takes its identity when somebody who may exports it.
 
 **SHR-06** The repository SHALL publish the versioned exchange/domain JSON Schemas (which validate the parsed YAML document), readable format documentation, and valid single-workout/pack examples. YAML export SHALL use one canonical serialisation, with a fixed human-friendly key order, two-space indentation, no anchors or aliases, and no document markers, for reading and stable diffs, without volatile export timestamps; the same canonical form serves the optional snapshot hashing of section 6.2. Import SHALL accept older supported versions through explicit migrations, reject unknown newer versions, and identify unsupported workout capabilities in partial releases. Round-trip and cross-installation fixtures SHALL verify semantic equivalence of prescriptions, timing, attribution, and program references after ID remapping, by comparing a normalised representation of workout meaning with local IDs and local revision mapped out; import intentionally changes IDs, so byte equality of canonical YAML is not the test. Import SHALL reject YAML anchors/aliases and duplicate keys. Parsing and expansion SHALL enforce BLD-10/NFR-10 limits before writes; source URLs SHALL be treated as metadata and SHALL NOT be fetched automatically.
 
@@ -655,10 +677,32 @@ flowchart TD
 | Export/import | Single-workout and pack exchange under SHR-01–07; separate administrative application-data export; versioned schemas, preview/validation and transactional application. |
 | Health/live | Process responsiveness. |
 | Health/ready | Database available, migrations complete, service ready. |
+| Sign in, sign out, members | API-04. |
 
 **API-02** Failed requests SHALL return structured errors with a machine code, readable message, and field path where applicable. Conflicts SHALL return a conflict response; validation failures SHALL not create partial records.
 
 **API-03** No WebSocket service is required for P0. A future remote-control feature may add one without replacing engine semantics or the stored workout format. The remote of 1.9.0 (ENG-16) needed none: it uses server-sent events and ordinary requests under `/api/v1`, which pass any proxy that does not buffer a stream.
+
+**API-04** With the admin variables set (DEP-20) the server SHALL ask every caller of the API to be signed in. Every route under `/api/v1` SHALL name what it asks of its caller, and a route that names nothing SHALL NOT start.
+
+| Access | Routes |
+| - | - |
+| Open to all | `health/live`, `health/ready`, `GET login` (whether a sign-in is required and who this device is), `POST login`, `POST logout`. |
+| Any member | Every other read except the backup and the export, `PUT sessions/:id`, the live sessions and the remote (ENG-15, ENG-16), `POST logout/others`, `PUT login/password`. |
+| Edit the library | `PUT` and `DELETE workouts/:id`, `PUT master-data`, `POST import/pack`. |
+| Fix the logbook | `DELETE sessions/:id`, `PATCH sessions/:id/results`. |
+| Household settings | `PUT settings`. |
+| Download backups | `GET backup`, `GET export`. |
+| Admin | `POST import/restore`, `POST import/device`, `GET` and `POST accounts`, `PATCH` and `DELETE accounts/:id`, `POST accounts/:id/sign-out`. |
+
+An admin holds every permission. Without a sign-in a route that asks for one SHALL answer 401 `UNAUTHENTICATED`, always with the same message and before an event stream opens, and without the permission 403 `FORBIDDEN` naming it. Wrong credentials, at the sign-in or as the current password of a change, SHALL answer 401 `INVALID_CREDENTIALS`, the same for a username that does not exist as for a wrong password and after the same work.
+A sign-in SHALL be a random token of 256 bits in a cookie that is `HttpOnly`, `SameSite=Strict`, limited to `/api/v1`, and `Secure` when the request came over HTTPS, directly or through a trusted proxy. The database SHALL keep only the token's SHA-256. The cookie lasts 400 days, is sent again after a day of use, and a sign-in not used for 400 days ends.
+Passwords SHALL have 8 to 200 characters and be kept as scrypt hashes with a salt each and their cost beside them, computed off the event loop. Usernames are kept in lower case: 1 to 64 characters from a–z, 0–9, dot, underscore, @ and hyphen.
+Wrong credentials SHALL be limited to 5 per address and username in 15 minutes and 20 per address, then 429 `TOO_MANY_ATTEMPTS` with `Retry-After`, also for the right password. A sign-in clears its own name's count. Backups, exports and restores SHALL together be limited to 6 a minute per address, then 429 `TOO_MANY_REQUESTS`, with or without a login.
+With the login on, a write (the sign-in included) that a browser sends from another site SHALL be refused with 403 `CROSS_ORIGIN`: one whose `Sec-Fetch-Site` is neither `same-origin` nor `none`, or, where that header is absent, whose `Origin` names another host or port than the request or is `null`. A caller that sends neither header is no browser and passes.
+Ending a sign-in (Sign out, Sign out other devices, a new password, Sign out everywhere, a removed member) SHALL also close the event streams opened under it. A new password, set by its owner or by an admin, ends the account's other sign-ins.
+The admin of the stack variables SHALL keep its username and password from there (409 `SET_BY_STACK`), nobody removes themselves or takes their own admin role (409 `OWN_ACCOUNT`), and a username in use answers 409 `USERNAME_TAKEN`.
+A server without the admin variables SHALL ask for nothing, as before it had a login, and answers the sign-in and the members routes with 409 `LOGIN_OFF`.
 
 # 12 GitHub Docker and Portainer deployment
 
@@ -688,8 +732,9 @@ The static shape of DEP-15 to DEP-17 is the second deployment: no container and 
 | LOG_LEVEL | Defaults to info, and excludes full workout content. |
 | TRUST_PROXY | Explicit setting for a known reverse-proxy deployment, default false. |
 | HTTPS_KEY, HTTPS_CERT | Both or neither (DEP-18): set, the container serves HTTPS itself. |
+| ADMIN_USERNAME, ADMIN_PASSWORD | Both or neither (DEP-20): set, every device signs in, and the two name the admin. |
 
-The exact environment names are documented in `.env.example` and `docs/deploy.md`. Login settings join the table with NFR-09. Production acceptance uses trusted HTTPS, since wake lock and installation need a secure context.
+The exact environment names are documented in `.env.example` and `docs/deploy.md`. Production acceptance uses trusted HTTPS, since wake lock and installation need a secure context.
 
 **DEP-08** A new deployment SHALL require only repository URL/reference, Compose path, image reference and environment values, plus registry credentials when the image is private. Git authentication and registry authentication SHALL be documented separately. No terminal commands should be necessary on the standard Portainer route.
 
@@ -714,6 +759,11 @@ The exact environment names are documented in `.env.example` and `docs/deploy.md
 **DEP-18** The container SHALL serve HTTPS itself when `HTTPS_KEY` and `HTTPS_CERT` are set, each a PEM file path inside the container or the PEM text with newlines written as `\n`, SHALL refuse to start when only one of them is set, and SHALL serve plain HTTP for a reverse proxy when neither is. The health check SHALL follow the protocol in use.
 
 **DEP-19** A release SHALL publish its image under its version tag and also move the tag `latest` to it, so a stack may follow the newest release by re-pulling. A pre-release tag and a manual run of the workflow SHALL leave `latest` alone. Nothing updates by itself (DEP-11), and a version tag or a digest remains the recommended reference.
+
+**DEP-20** The login SHALL be switched on by two stack variables, `ADMIN_USERNAME` and `ADMIN_PASSWORD`, set together: a username as API-04 defines it and a password of 8 to 200 characters. An empty value counts as unset, since a stack passes empty defaults. Only one of them, or a value out of bounds, SHALL stop the container with one line naming the variable (DEP-07).
+At every start the server SHALL create the admin they name or bring it in step. The account is found by its mark, not its name, so a new `ADMIN_USERNAME` renames it. Its password is hashed again only when `ADMIN_PASSWORD` no longer matches the stored hash, which signs its devices out: the variable is the password reset, and a plain restart signs nobody out. A username a member already has SHALL stop the start with a line naming `ADMIN_USERNAME`.
+Without the two variables the server SHALL run open as before it had a login and say so once in its log at start, so an upgrade locks nobody out. There is no sign-up in the app: the first visitor of a fresh server claims nothing.
+Behind a reverse proxy `TRUST_PROXY` SHOULD list the proxy's addresses rather than be `true`, so the limit on wrong credentials counts the real client.
 
 ## 12.1 Portainer acceptance path
 
@@ -741,7 +791,7 @@ The exact environment names are documented in `.env.example` and `docs/deploy.md
 | NFR-06 | Server idle memory SHOULD remain below 256MiB and routine household use below 512MiB, excluding optional future TTS. Measure on the recorded deployment hardware. |
 | NFR-07 | Initial player and editing acceptance SHALL pass in desktop Safari and Firefox, including a recorded half-monitor-width window and responsive tablet/phone viewports. Automated browser tests SHALL cover Chromium, Firefox, and WebKit, with WebKit described as engine coverage rather than the installed Safari browser. Later physical iPad/iPhone smoke tests SHALL record device/OS/browser versions and cover touch, sound, wake lock, safe areas, and performance; home-screen mode SHALL be tested if offered. Physical-device checks SHALL NOT gate initial implementation or desktop UX review. |
 | NFR-08 | Essential controls SHALL be keyboard accessible with visible focus and accessible names. Screen-reader output SHALL announce phase changes without reading every second. |
-| NFR-09 | Deferred by decision (section 15): the server shape is for a trusted home network. When it is taken up, authentication SHALL protect API data and exports; sessions SHALL use secure cookie settings appropriate to HTTPS, hashed passwords, login throttling, and protection against cross-site state-changing requests. |
+| NFR-09 | Authentication SHALL protect the API's data, the backup and the exports wherever the admin variables are set (DEP-20): sessions with secure cookie settings appropriate to HTTPS, hashed passwords, throttling of wrong credentials, and protection against cross-site state-changing requests, as API-04 details. Accounts are members of one household with permissions an admin sets (UI-35). A server without the variables stays open, for a trusted home network. Taken up in 1.10.0, having been deferred until then. |
 | NFR-10 | Untrusted import content SHALL be treated as data, never executable HTML/script. Request/import sizes and model expansion SHALL be bounded. |
 | NFR-11 | Core operation SHALL not require third-party accounts, analytics, cloud AI, or an external exercise API. Browser/OS speech behaviour is a separately tested capability. |
 | NFR-12 | Schema migrations, domain validation, and engine transitions SHALL have automated tests. Production errors SHALL include actionable diagnostics without secrets. |
@@ -800,15 +850,18 @@ Tests below define release gates at their applicable milestones. Unit tests use 
 | AT-42 | With Fran running on device A, device B opens `#/remote`: it names A, shows the phase, the movement with its target and load, and nothing scrolls sideways at 390 px. A shows that a remote is open. Done on B advances A, and a Done on A shows on B. Pause on B pauses A and both clocks read the same; Resume continues. The live session still names A as its controller at generation 1. In a pair's both-done step each athlete's Done on B marks that lane on A, and a command that names a step that has passed is answered as not taken and changes nothing. Switch, Round, Rep, Undo and Start next block act on A. When A leaves the player, B says that A is not listening and its buttons are disabled; when device C continues the session, B names C and its Resume and Done land there. A's Remote dialog shows a QR code and the address `#/remote` under its own origin, and says when that address works on A alone. In the static shape `#/remote` says there is nothing to reach and a session offers no Remote button. |
 | AT-43 | In a pair session whose stations follow each other without a rest, with a recorded voice: “Next.” and who does what play during each timed movement and end one second before the “three”, and a pair with the same movement hears “Both” and the movement once, in prep as well. A rest of 5 s leaves the names to the movement before it, a rest of 10 s says them itself, and a rest of a minute says them at its start and again before its countdown. Stations of 14 s get no preview, a pause places it anew, and one whose start has passed is not said. Nothing is previewed before a Ready gate or the end, or with the switch off. | AUD-03/04/05/06 |
 | AT-44 | In a pair session whose first stations are a minute each with no rest between, at 11 s left the stage shows the movement under way; at 10 s it shows the next one's stations for both athletes under COMING UP NEXT with two Next tags, the line below reads NOW and the movement under way, and Up next is gone, while the phase still reads Work, the clock stands where it stood and the frame does not scroll. A nudge back takes it back, a pause keeps it, and at the boundary the same stations stay without their mark. A solo station does the same. Nothing comes in before a rest of 10 s or a minute, in the context view, or with the switch off, and a phone used as a remote keeps the movement under way. | UI-34, UI-20/27, AUD-03, ENG-16 |
+| AT-45 | On a server with the login on, the library's address shows the sign-in screen and nothing of the household, with fields a password manager fills. A wrong password says so and keeps the username. After the sign-in the library shows, and still after a reload. Settings names the account and its role. A second device of the account, signed out from the first with Sign out other devices, shows the sign-in screen at its next load while the first stays signed in. Sign out starts the page over on the sign-in screen, and the household's cached library is gone from the device. | NFR-09, API-04, UI-35 |
+| AT-46 | The admin adds a member in Settings → Members, whose four switches start on, and leaves only Fix the logbook on. Signed in on another device, that member finds no New workout, Create with AI or Import, no Edit, Duplicate or Remove on a workout's page but Start and Export, the editor's addresses opening the workout's page and the library, no Members section, no backup, export or restore, and the authors list without New author. Requests forced past the page are answered 403 with the permission. A theme the member chooses shows on that device, stays through a reload, and never reaches the server or the admin's device. | API-04, UI-35, DAT-15 |
+| AT-47 | A member starts a pair session and the admin signs them out everywhere a minute in. The device learns of it from its next request: the training view shows no sign-in screen and the clock runs on to the end of the workout. Nothing of the session is on the server yet. Leaving the training view brings the sign-in screen, which says that one change waits, and after the sign-in the completed session is in the logbook without a refused upload. | UI-35, DAT-15, DAT-02, NFR-05 |
 
 # 15 Where things stand
 
-Recorded 20 December 2026, plan version 1.29.
-All P0 requirements and the 44 acceptance scenarios are implemented with automated tests at their applicable layers, except login (NFR-09, deferred by decision).
+Recorded 21 December 2026, plan version 1.30.
+All P0 requirements and the 47 acceptance scenarios are implemented with automated tests at their applicable layers.
 The detailed change history lives in the git log, the release notes under `docs/releases/` and `docs/validation.md`.
 
 **Releases.**
-Every release has its notes in `docs/releases/v<version>.md`, and the current one is 1.9.1.
+Every release has its notes in `docs/releases/v<version>.md`, and the current one is 1.9.1, with 1.10.0 under way on `main`.
 Two tags carry no image: `v1.0.0` failed in validation before any image was built, so 1.1.0 is the first published one, and the workflow of `v1.5.0` stopped in the production smoke test, so 1.5.1 publishes its changes.
 
 **New in 1.7.0:**
@@ -877,17 +930,29 @@ A review of the whole codebase in eight areas (engine and compiler, household se
 - Browser tests wait for the screen of the address they went to (`waitsForItsScreen`), the browser install on a runner leaves out package sources it does not need and tries three times, and a release runs what its tagged commit changes since the last green Check of `main` instead of the whole suite.
 - No migration.
 
+**New in 1.10.0 (on `main`, not yet released):**
+
+- The household server has a login (NFR-09, API-04, DEP-20, UI-35, DAT-15, AT-45 to AT-47, issue #21): with `ADMIN_USERNAME` and `ADMIN_PASSWORD` set, every device signs in once as a member of the household. Without them it runs open as before.
+- The two variables name the admin. The admin adds members under Settings → Members and switches four permissions for each: Edit the library, Fix the logbook, Household settings and Download backups. Restore and the members are an admin's alone, and training, logging and reading every member's.
+- A running session never waits for a sign-in, and nothing that waits to go up is lost over one: the outbox, a changed setting, the live checkpoint and a remote's answers are held and go after the next sign-in.
+- A member without Household settings changes settings for their own device only.
+- No new dependency: scrypt, the tokens, the cookie and the limiter are Node's own and the server's.
+- SQLite schema version 5 (`accounts and sign-ins`). An image of 1.9.x refuses it, so going back needs the pre-migration backup.
+- A test scope named `login-…` is a household with the login on (docs/development.md).
+- The design and the decisions behind it are in [docs/plans/household-login.md](docs/plans/household-login.md). Athletes as household members, picked at Start and named on each session, follow as their own plan.
+
 **Schema and storage versions today.**
 
 - Workout model `schemaVersion` 2, workout file `formatVersion` 3 (`openwod.workout`), pack `formatVersion` 1, JSON export `formatVersion` 1.
-- SQLite schema version 4: migration 2 added household settings, migration 3 (`deleted sessions`) the `deleted_sessions` tombstone table, and migration 4 (`live sessions`) the `live_sessions` table of ENG-15.
+- SQLite schema version 5: migration 2 added household settings, migration 3 (`deleted sessions`) the `deleted_sessions` tombstone table, migration 4 (`live sessions`) the `live_sessions` table of ENG-15, and migration 5 (`accounts and sign-ins`) the `accounts` and `sign_ins` tables of NFR-09.
 - IndexedDB version 3, which adds the `deletedSessions` store to version 2's `workouts`, `master` and `sessions`.
 - Editor drafts live in `localStorage` under `openwod.drafts.v2` since 1.5.3, moved once from `openwod.drafts.v1`.
 - The quick timer's numbers live in `localStorage` under `openwod.quick-timer.v1`, in this browser only.
 - The stations' zoom lives in `localStorage` under `openwod.stage-zoom.v1`, in this browser only (UI-33).
 - The sessions that ended on this device without a record, the last twenty, live in `localStorage` under `openwod.ended.v1` since 1.9.1 (ENG-12).
 - A session's checkpoint keeps the block's time of each counted round (the laps of UI-30) as an optional field, so a checkpoint of an earlier build still restores.
-- An image of 1.5.x or older refuses a database migrated to version 4, so going back needs the pre-migration backup the server writes under `/data/backups/`.
+- An image of 1.9.x or older refuses a database migrated to version 5, so going back needs the pre-migration backup the server writes under `/data/backups/`.
+- The sign-in state of a device lives in `localStorage` under `openwod.account.v1`, and the settings a member keeps for one device under `openwod.preferences.own` (DAT-15).
 
 **Open gates on the user's side.**
 
@@ -907,7 +972,7 @@ Every other idea is a GitHub issue with the `enhancement` label (`gh issue list 
 - The user tags and releases. Since 16 November 2026 Claude may commit finished, verified work on `main` by itself, as co-author, and does not push.
 - Release images are built by the GitHub release workflow, and a local multi-architecture push is an emergency exit only. The workflow also creates the GitHub Release and never overwrites an existing one.
 - No runtime cloud service, no analytics and no cloud AI (NFR-11).
-- Login stays deferred (NFR-09): the server shape is for a trusted home network.
+- The login is switched on by the admin variables and off without them (DEP-20). Accounts are household members, and athlete profiles stay a separate thing (section 6.2).
 - The server is authoritative and each device is a cache with an outbox. Session events ride along with the finished session rather than streaming, and only the running session's checkpoint is mirrored to the server for a hand-over (ENG-15). The remote (ENG-16) is relayed between open connections and never stored.
 - Local browser tests run with `--project=firefox --project=webkit`, since headless Chromium fails locally while CI uses Chromium; `npm run test:e2e:changed` and `npm run test:e2e:area` run what a change reaches. A push runs the browser tests its changes reach, every Monday and every manual run run them all, and a release runs what its tagged commit changes since the last green Check of `main`, which for a commit of version and notes is nothing (docs/development.md, "Running what a change reaches" and "Cutting a release"). Push the work, wait for green, then tag. Temporary specs go in `tests/e2e/zz-*.spec.ts` and are deleted afterwards.
 - Timing is verified under the injected clock and by the production smoke, and the real-duration 60-minute run is no release gate.
@@ -919,7 +984,7 @@ Every other idea is a GitHub issue with the `enhancement` label (`gh issue list 
 - The first 277 bundled records keep the ids they shipped with (`push-up` for Push-Ups). A record added from 1.8.0 on has the slug of its name as its id (`diamond-push-ups`), which is the id the app gives a household's own record of that name.
 - A session counts as done when it finishes or reaches 80 % of a timed or capped workout.
 - The working title is gone for good, and `npm run check` guards against its return.
-- Requirement IDs are never renumbered. New ones are appended after the highest: the next free IDs are API-04, AUD-12, BLD-18 (BLD-13 reserved for the generator), DAT-15, DEP-20, ENG-17, LIB-10, MOD-06, NFR-15, SHR-08, UI-35 and AT-45.
+- Requirement IDs are never renumbered. New ones are appended after the highest: the next free IDs are API-05, AUD-12, BLD-18 (BLD-13 reserved for the generator), DAT-16, DEP-21, ENG-17, LIB-10, MOD-06, NFR-15, SHR-08, UI-36 and AT-48.
 - Out of scope: teams of three or four athletes, celebrity or Australian voices, and default loads on movement records.
 - Markdown style: one sentence per line and no semicolons.
 
