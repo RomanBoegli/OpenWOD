@@ -47,25 +47,26 @@ Pick a session from the library, press Start, and put the phone down.
 
 ### Features
 
-- [x] Proper **CrossFit and HYROX timers** with voice cues and beeps for work, rest and the countdown
-- [x] Train **alone or with a partner**, with the timer telling each of you who is up
-- [x] **Know what comes next**: the voice names the next movement before the countdown, and the screen shows it at full size ten seconds before the switch
-- [x] **More than 50 ready-made workouts**, from Fran and Murph to HYROX sessions and partner circuits, each with a **difficulty rating**
-- [x] **More than 600 movements** to pick from, each announced by name in the recorded voice
-- [x] **Scaled loads** for every weighted movement: light, medium and heavy, with women's weights alongside
-- [x] **Find a workout** that fits the time you have, the gear you own and how hard you want to go
-- [x] **Write your own workouts** or share them with friends as a single file
-- [x] **Let your AI assistant write one**: copy the guide into ChatGPT, Claude or any other assistant, describe the workout and paste its answer back
-- [x] See **what you trained** and when, and repeat a session with one tap
-- [x] **Make it yours**: pick one of five offline voices, show weights in kg or lb, tune the difficulty scale to your fitness, and choose your theme, your colours and what the training view shows
-- [x] Open it in the browser or add it to your **phone's home screen**, no install needed
-- [x] Optionally **self-host** it, so every device at home shares the same library and settings
-- [x] **Carry on on another device**: with the household server, a session started on the tablet continues on the laptop with one tap
-- [x] **Your phone as a remote**: with the household server, scan a code and tap Done, Switch or Pause from the floor while the session stays on the tablet
-- [x] **Signed releases**: every image and download is signed by GitHub, so you can check that what you run is what was built here
-- [x] **A login for the household**: on your own server every family member signs in with their own name, and you decide who may change the library, the logbook and the settings
-- [x] **Athletes**: say who trains, and each of you gets your own bests with a trend, your load level per movement, your one-rep maxes and your logbook as a spreadsheet file
-- [x] **No cloud, no third-party account, no tracking**
+- [x] **All yours**: open it and train. No account, no subscription, no ads, no tracking, and what you build and log stays with you
+- [x] **Proper CrossFit and HYROX timers** with a voice and beeps that count you in and call work, rest and every switch
+- [x] **Put the phone down**: the voice names the next movement before it starts, and the screen reads from across the room
+- [x] **Alone or with a partner**: each of you has a side of the screen, and the timer says who is up
+- [x] **More than 50 ready-made workouts**, from Fran and Murph to HYROX sessions and partner circuits, each with a difficulty rating
+- [x] **Find one that fits** the time you have, the gear you own and how hard you want to go
+- [x] **Weights at your level**: light, medium and heavy for every loaded movement, for women and men, in kg or lb
+- [x] **Write your own** from more than 600 movements, or let ChatGPT, Claude or another AI assistant write one for you
+- [x] **Share a workout** with friends as a single file
+- [x] **A logbook for each of you**: what you trained and when, your best times with a trend, your one-rep maxes, and any session again with one tap
+- [x] **Make it yours**: five voices, light or dark, your own colours, and a difficulty scale tuned to your fitness
+- [x] **On your phone's home screen** like an app, with nothing to install
+
+With your own server at home, which is optional:
+
+- [x] **One library for the whole household**: every device shares the same workouts, logbook and settings
+- [x] **Carry on on another device**: a session started on the tablet continues on the laptop with one tap
+- [x] **Your phone as a remote**: scan a code and tap Done, Switch or Pause from the floor while the session stays on the tablet
+- [x] **A login for the family**, if you want one: everybody signs in with their own name, and you decide who may change what
+- [x] **Know when there is something new**: the app says when a newer version is out and shows what changed
 
 > [!NOTE]
 > On the static site everything you build, import or log stays in that browser.
@@ -110,6 +111,7 @@ Open `http://<host>:8080`.
 In Portainer, create a stack from this repository with the Compose path `compose.yaml` and set `APP_IMAGE` as a stack variable.
 The tag `latest` follows the newest release, for a stack that upgrades by re-pulling.
 Every release is signed by the workflow that built it, and one `gh` command checks an image before you pull it, see [Verify a release](docs/deploy.md#verify-a-release).
+Once a day the server asks GitHub whether a newer release is out and sends nothing about your household; `RELEASE_CHECK=false` switches that off, see [A newer release](docs/deploy.md#a-newer-release).
 The settings, HTTPS with your own certificate, backup and restore, upgrades and rollback are described in [docs/deploy.md](docs/deploy.md).
 
 > [!IMPORTANT]
