@@ -1,13 +1,14 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
+import { blockSignatures } from '../../../packages/domain/src/signature';
 
 /**
  * The SQLite datastore (DAT-01) and its versioned migrations (DAT-08). Every migration runs in its own transaction;
  * a database written by a newer schema is refused rather than reinterpreted, and an existing file is backed up with
  * the SQLite backup API before any migration touches it (DAT-07).
  */
-export interface Migration { version: number; name: string; up: string }
+export interface Migration { version: number; name: string; up: string; /** Runs after `up`, in its transaction, for what SQL alone cannot write. */ then?: (db: DatabaseSync) => void }
 
 export const MIGRATIONS: Migration[] = [
   {
@@ -136,6 +137,42 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX sign_ins_account ON sign_ins(account_id);
     `,
   },
+  {
+    version: 6,
+    name: 'athletes, who trained, block signatures',
+    // Additive: the athletes of the household (LIB-10), who trained in a session by lane (ENG-17) with plain columns to
+    // filter by, the signatures of a session's scored blocks (DAT-16) and the athlete an account trains as. Sessions
+    // stored before stay unassigned, and get the signatures of their own snapshot here, once.
+    up: `
+      CREATE TABLE athletes (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        document TEXT NOT NULL,
+        archived_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      ALTER TABLE sessions ADD COLUMN athletes TEXT;
+      ALTER TABLE sessions ADD COLUMN athlete_a TEXT;
+      ALTER TABLE sessions ADD COLUMN athlete_b TEXT;
+      ALTER TABLE sessions ADD COLUMN signatures TEXT;
+      CREATE INDEX sessions_athlete_a ON sessions(athlete_a, finished_at DESC);
+      CREATE INDEX sessions_athlete_b ON sessions(athlete_b, finished_at DESC);
+      ALTER TABLE accounts ADD COLUMN athlete_id TEXT;
+    `,
+    then(db) {
+      const ids = (db.prepare('SELECT id FROM sessions').all() as unknown as { id: string }[]).map(row => row.id);
+      const read = db.prepare('SELECT workout_document FROM sessions WHERE id = ?');
+      const write = db.prepare('UPDATE sessions SET signatures = ? WHERE id = ?');
+      // One snapshot at a time: a household's years of sessions never sit in memory together.
+      for (const id of ids) {
+        const { workout_document: document } = read.get(id) as { workout_document: string };
+        let signatures: ReturnType<typeof blockSignatures> = [];
+        try { signatures = blockSignatures(JSON.parse(document) as Parameters<typeof blockSignatures>[0]); } catch { /* a snapshot nobody can read has no scored block to compare */ }
+        write.run(JSON.stringify(signatures), id);
+      }
+    },
+  },
 ];
 const latestSchemaVersion = () => MIGRATIONS[MIGRATIONS.length - 1].version;
 
@@ -187,6 +224,7 @@ export async function migrate(db: DatabaseSync, { path, appVersion, backupDir, n
     db.exec('BEGIN IMMEDIATE');
     try {
       db.exec(migration.up);
+      migration.then?.(db);
       db.prepare('INSERT INTO schema_migrations (version, name, applied_at, app_version) VALUES (?, ?, ?, ?)').run(migration.version, migration.name, now().toISOString(), appVersion);
       db.exec('COMMIT');
     } catch (error) {

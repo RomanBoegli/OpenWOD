@@ -4,6 +4,7 @@ import { compileWorkout } from '../../../packages/domain/src/compiler';
 import { emptyMasterData } from '../../../packages/domain/src/master-data';
 import { normaliseForComparison } from '../../../packages/domain/src/pack';
 import type { Workout } from '../../../packages/domain/src/schema';
+import type { Athlete, AthleteOp } from '../../../packages/household/src/athletes';
 import type { Household } from '../../../packages/household/src/core';
 import { EXPORT_FORMAT, EXPORT_VERSION, parseExportDocument } from '../../../packages/household/src/export';
 import type { ExportDocument, RestoreReport } from '../../../packages/household/src/types';
@@ -14,7 +15,7 @@ import { DEFAULT_QUICK_TIMER, quickTimerWorkout } from '../../../packages/domain
 type Methods = 'listWorkouts' | 'getWorkout' | 'putWorkout' | 'archiveWorkout' | 'getMasterData' | 'putMasterData' | 'putSession' | 'listSessions' | 'getSession' | 'correctSession' | 'deleteSession' | 'importDevice' | 'importPack';
 type Async<T> = { [K in keyof T]: T[K] extends (...args: infer A) => infer R ? (...args: A) => Promise<Awaited<R>> : never };
 /** The household as any backend offers it: the core's methods, asynchronous, plus the export and a validating restore. */
-export type HouseholdApi = Async<Pick<Household, Methods>> & { exportAll(): Promise<ExportDocument>; restore(document: unknown): Promise<RestoreReport> };
+export type HouseholdApi = Async<Pick<Household, Methods>> & { listAthletes(): Promise<Athlete[]>; athleteOp(operation: AthleteOp): Promise<Athlete>; exportAll(): Promise<ExportDocument>; restore(document: unknown): Promise<RestoreReport> };
 export type OpenHousehold = () => Promise<{ household: HouseholdApi; close: () => void | Promise<void> }>;
 
 const own = (id: string, revision = 1): Workout => ({ ...bundledWorkout('fran'), id, revision, title: `Own ${id}`, sharing: undefined });
@@ -251,6 +252,84 @@ export function describeHouseholdSemantics(name: string, open: OpenHousehold) {
       const master = (await household.getMasterData()).document;
       expect(master.collectionEdits).toEqual({});
       expect(master.collections).toEqual([{ id: 'benchmarks-2', title: 'Benchmarks', workoutIds: ['x', 'y'] }]);
+    }));
+  });
+
+  describe(`${name}: athletes (LIB-10, LIB-11)`, () => {
+    const thruster = { movement: 'thruster', name: 'Thrusters' };
+
+    it('creates, renames and sets loads by operations that can each be repeated', () => using(open, async household => {
+      expect(await household.listAthletes()).toEqual([]);
+      const anna = await household.athleteOp({ type: 'create', id: 'a1', name: '  Anna ', loads: 'women' });
+      expect(anna).toMatchObject({ id: 'a1', name: 'Anna', loads: 'women', levels: {}, maxes: [], createdAt: expect.stringMatching(/^\d{4}-/) });
+      // The same creation again, from a retry or another device, changes nothing, whatever it carries.
+      expect(await household.athleteOp({ type: 'create', id: 'a1', name: 'Somebody Else' })).toEqual(anna);
+      expect(await household.athleteOp({ type: 'create', id: 'b1', name: 'ben' })).toMatchObject({ loads: 'men' });
+      expect((await household.listAthletes()).map(athlete => athlete.name)).toEqual(['Anna', 'ben']);
+      expect(await household.athleteOp({ type: 'rename', id: 'b1', name: 'Ben' })).toMatchObject({ name: 'Ben' });
+      expect(await household.athleteOp({ type: 'loads', id: 'b1', loads: 'women' })).toMatchObject({ loads: 'women' });
+      expect(await household.athleteOp({ type: 'loads', id: 'b1', loads: 'women' })).toMatchObject({ loads: 'women' });
+      await expect(household.athleteOp({ type: 'rename', id: 'nobody', name: 'X' })).rejects.toMatchObject({ status: 404 });
+      await expect(household.athleteOp({ type: 'rename', id: 'b1', name: '   ' })).rejects.toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+      await expect(household.athleteOp({ type: 'create', id: 'c1', name: 'x'.repeat(41) })).rejects.toMatchObject({ status: 400 });
+      await expect(household.athleteOp({ type: 'loads', id: 'b1', loads: 'both' } as unknown as AthleteOp)).rejects.toMatchObject({ status: 400 });
+      await expect(household.athleteOp({ type: 'erase', id: 'b1' } as unknown as AthleteOp)).rejects.toMatchObject({ status: 400 });
+    }));
+
+    it('archives an athlete instead of deleting them, and restores them', () => using(open, async household => {
+      await household.athleteOp({ type: 'create', id: 'a1', name: 'Anna' });
+      const archived = await household.athleteOp({ type: 'archive', id: 'a1' });
+      expect(archived.archivedAt).toMatch(/^\d{4}-/);
+      expect(await household.athleteOp({ type: 'archive', id: 'a1' })).toEqual(archived);
+      // Still listed: a session may name them, and the removal can be undone.
+      expect((await household.listAthletes()).map(athlete => [athlete.id, Boolean(athlete.archivedAt)])).toEqual([['a1', true]]);
+      expect(await household.athleteOp({ type: 'restore', id: 'a1' })).not.toHaveProperty('archivedAt');
+      expect(await household.athleteOp({ type: 'restore', id: 'a1' })).not.toHaveProperty('archivedAt');
+    }));
+
+    it('keeps a load level per movement and dated one-rep maxes, each written on its own', () => using(open, async household => {
+      await household.athleteOp({ type: 'create', id: 'a1', name: 'Anna' });
+      await household.athleteOp({ type: 'setLevel', id: 'a1', key: 'thruster', ...thruster, level: 'heavy' });
+      await household.athleteOp({ type: 'setLevel', id: 'a1', key: 'my-own-move', name: 'My Own Move', level: 'light' });
+      // Two devices changing different movements never undo each other, and the last word on one movement wins.
+      expect((await household.athleteOp({ type: 'setLevel', id: 'a1', key: 'thruster', ...thruster, level: 'medium' })).levels).toEqual({ thruster: { ...thruster, level: 'medium' }, 'my-own-move': { name: 'My Own Move', level: 'light' } });
+      expect((await household.athleteOp({ type: 'clearLevel', id: 'a1', key: 'my-own-move' })).levels).toEqual({ thruster: { ...thruster, level: 'medium' } });
+      expect((await household.athleteOp({ type: 'clearLevel', id: 'a1', key: 'my-own-move' })).levels).toEqual({ thruster: { ...thruster, level: 'medium' } });
+      await expect(household.athleteOp({ type: 'setLevel', id: 'a1', key: 'Not A Key', name: 'X', level: 'light' })).rejects.toMatchObject({ status: 400 });
+      const first = { id: 'm1', ...thruster, kg: 60, date: '2026-11-01' };
+      const second = { id: 'm2', ...thruster, kg: 62.5, date: '2026-12-01' };
+      await household.athleteOp({ type: 'addMax', id: 'a1', max: first });
+      await household.athleteOp({ type: 'addMax', id: 'a1', max: second });
+      // The earlier max stays, and adding one twice adds it once.
+      expect((await household.athleteOp({ type: 'addMax', id: 'a1', max: { ...second, kg: 999 } })).maxes).toEqual([first, second]);
+      expect((await household.athleteOp({ type: 'removeMax', id: 'a1', maxId: 'm1' })).maxes).toEqual([second]);
+      expect((await household.athleteOp({ type: 'removeMax', id: 'a1', maxId: 'm1' })).maxes).toEqual([second]);
+      await expect(household.athleteOp({ type: 'addMax', id: 'a1', max: { ...first, id: 'm3', kg: 0 } })).rejects.toMatchObject({ status: 400 });
+      await expect(household.athleteOp({ type: 'addMax', id: 'a1', max: { ...first, id: 'm3', date: 'yesterday' } })).rejects.toMatchObject({ status: 400 });
+      await expect(household.athleteOp({ type: 'addMax', id: 'nobody', max: first })).rejects.toMatchObject({ status: 404 });
+    }));
+
+    it('carries the athletes in the export, and a restore replaces them', () => using(open, async source => {
+      await seed(source);
+      await source.athleteOp({ type: 'create', id: 'a1', name: 'Anna', loads: 'women' });
+      await source.athleteOp({ type: 'setLevel', id: 'a1', key: 'thruster', ...thruster, level: 'heavy' });
+      await source.athleteOp({ type: 'addMax', id: 'a1', max: { id: 'm1', ...thruster, kg: 60, date: '2026-11-01' } });
+      await source.athleteOp({ type: 'create', id: 'gone', name: 'Gone' });
+      await source.athleteOp({ type: 'archive', id: 'gone' });
+      const exported = clean(await source.exportAll());
+      expect(exported.athletes?.map(athlete => athlete.id)).toEqual(['a1', 'gone']);
+      expect(withoutStamp(parseExportDocument(clean(exported)))).toEqual(withoutStamp(exported));
+      await using(open, async target => {
+        await target.athleteOp({ type: 'create', id: 'other', name: 'Other' });
+        expect(await target.restore(exported)).toMatchObject({ athletes: 1 });
+        expect(clean(await target.listAthletes())).toEqual(clean(await source.listAthletes()));
+        // A backup from before athletes holds none, and leaves none.
+        const { athletes: _athletes, ...version1 } = exported;
+        expect(await target.restore({ ...version1, formatVersion: 1 })).toMatchObject({ athletes: 0, sessions: 2 });
+        expect(await target.listAthletes()).toEqual([]);
+      });
+      await expect(source.restore({ ...exported, athletes: [...exported.athletes!, exported.athletes![0]] })).rejects.toMatchObject({ status: 400, code: 'VALIDATION_FAILED', path: '/athletes/2/id' });
+      await expect(source.restore({ ...exported, athletes: [{ ...exported.athletes![0], loads: 'both' }] })).rejects.toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
     }));
   });
 

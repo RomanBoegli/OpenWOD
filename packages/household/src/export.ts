@@ -4,16 +4,18 @@ import { MasterDataSchema, sanitiseMasterData, type MasterData } from '../../dom
 import type { Workout } from '../../domain/src/schema';
 import { compileSchema, issuesOf, parseWorkout, WorkoutValidationError } from '../../domain/src/validate';
 import { CORRECTION_LIMIT, SessionCorrectionSchema, SessionRecordSchema, type SessionRecord } from '../../engine/src/records';
+import { AthleteSchema, ATHLETE_LIMIT, type Athlete } from './athletes';
 import { HouseholdError } from './errors';
 import type { ExportDocument, ExportSummary, StoredSession, StoredWorkout } from './types';
 
 /**
  * The JSON export as a restorable backup. `format` names the document, `formatVersion` its shape: a restore reads
  * every version up to its own and refuses a newer one, so an older build never half-reads a newer backup. The
- * backend's `schemaVersion` travels along for information only.
+ * backend's `schemaVersion` travels along for information only. Version 2 (1.10.0) adds the athletes and, on a session,
+ * who trained (DAT-16). A version 1 document has neither and restores as before.
  */
 export const EXPORT_FORMAT = 'openwod.export';
-export const EXPORT_VERSION = 1;
+export const EXPORT_VERSION = 2;
 /**
  * What a restore reads. Each limit is above what a household can gather (archived workouts are kept and imports add up
  * to 200 at a time; the server keeps every session), so a restore never refuses the export the same server wrote.
@@ -36,6 +38,7 @@ export const ExportDocumentSchema = Type.Object({
   workouts: Type.Array(StoredWorkoutSchema, { maxItems: EXPORT_WORKOUT_LIMIT }),
   masterData: Type.Object({ revision: Type.Integer({ minimum: 0 }), document: MasterDataSchema, updatedAt: Type.Optional(STAMP) }, { additionalProperties: false }),
   sessions: Type.Array(StoredSessionSchema, { maxItems: EXPORT_SESSION_LIMIT }),
+  athletes: Type.Optional(Type.Array(AthleteSchema, { maxItems: ATHLETE_LIMIT })),
 }, { additionalProperties: false });
 
 let validator: ReturnType<typeof compileSchema> | undefined;
@@ -87,7 +90,14 @@ export function parseExportDocument(value: unknown, supportedFormatVersion = EXP
     return { ...structuredClone(item), workout, revision: item.revision ?? 1, receivedAt: item.receivedAt ?? document.exportedAt, corrections: structuredClone(item.corrections ?? []) };
   });
   const masterData = { revision: document.masterData.revision, document: sanitiseMasterData(document.masterData.document) as MasterData, ...(document.masterData.updatedAt ? { updatedAt: document.masterData.updatedAt } : {}) };
-  return { format: EXPORT_FORMAT, formatVersion: document.formatVersion, exportedAt: document.exportedAt, schemaVersion: document.schemaVersion, workouts, masterData, sessions };
+  const athleteIds = new Set<string>();
+  const athletes = (document.athletes ?? []).map((item, index): Athlete => {
+    if (athleteIds.has(item.id)) throw invalid(`Athlete "${item.id}" appears twice.`, `/athletes/${index}/id`);
+    athleteIds.add(item.id);
+    return structuredClone(item);
+  });
+  // A version 1 document has no athletes and comes back without the field, as it was written.
+  return { format: EXPORT_FORMAT, formatVersion: document.formatVersion, exportedAt: document.exportedAt, schemaVersion: document.schemaVersion, workouts, masterData, sessions, ...(document.athletes ? { athletes } : {}) };
 }
 
 /** The counts a restore confirmation shows, and the export date. */
@@ -95,6 +105,7 @@ export function summariseExport(document: ExportDocument): ExportSummary {
   const archived = document.workouts.filter(item => item.archivedAt).length;
   return {
     workouts: document.workouts.length - archived, archived, sessions: document.sessions.length,
-    corrections: document.sessions.reduce((sum, session) => sum + (session.corrections?.length ?? 0), 0), masterRevision: document.masterData.revision, exportedAt: document.exportedAt,
+    corrections: document.sessions.reduce((sum, session) => sum + (session.corrections?.length ?? 0), 0), athletes: (document.athletes ?? []).filter(athlete => !athlete.archivedAt).length,
+    masterRevision: document.masterData.revision, exportedAt: document.exportedAt,
   };
 }

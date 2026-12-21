@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterAll, describe, expect, it } from 'vitest';
 import { bundledWorkout } from '../../packages/domain/src/bundled';
 import type { Workout } from '../../packages/domain/src/schema';
+import { blockSignatures } from '../../packages/domain/src/signature';
 import type { LiveCheckpoint, LiveProgress } from '../../packages/household/src/types';
 import { describeHouseholdSemantics, type HouseholdApi } from './helpers/household-suite';
 import { playedSession } from './helpers/session';
@@ -20,7 +21,11 @@ const clean = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 /** The synchronous Store behind the suite's asynchronous API: a throw becomes a rejection. */
 const METHODS = ['listWorkouts', 'getWorkout', 'putWorkout', 'archiveWorkout', 'getMasterData', 'putMasterData', 'putSession', 'listSessions', 'getSession', 'correctSession', 'deleteSession', 'importDevice', 'importPack', 'exportAll', 'restore'] as const;
-const asAsync = (store: Store): HouseholdApi => Object.fromEntries(METHODS.map(name => [name, async (...args: unknown[]) => (store[name] as (...values: unknown[]) => unknown).apply(store, args)])) as unknown as HouseholdApi;
+const asAsync = (store: Store): HouseholdApi => ({
+  ...Object.fromEntries(METHODS.map(name => [name, async (...args: unknown[]) => (store[name] as (...values: unknown[]) => unknown).apply(store, args)])),
+  // The store answers the athletes with the accounts linked to them; the suite reads the athletes.
+  listAthletes: async () => store.listAthletes().athletes, athleteOp: async (operation: Parameters<Store['athleteOp']>[0]) => store.athleteOp(operation),
+}) as unknown as HouseholdApi;
 
 describeHouseholdSemantics('store', async () => {
   const { store } = await Store.open(':memory:');
@@ -30,29 +35,32 @@ describeHouseholdSemantics('store', async () => {
 describe('store: migrations', () => {
   it('creates the schema in memory and on disk, refuses a newer schema, and backs up before migrating an existing file', async () => {
     const memory = await Store.open(':memory:');
-    expect(memory.migration).toEqual({ from: 0, to: 5 });
-    expect(memory.store.schemaVersion).toBe(5);
+    expect(memory.migration).toEqual({ from: 0, to: 6 });
+    expect(memory.store.schemaVersion).toBe(6);
     memory.store.close();
 
     const path = join(scratch, 'app.sqlite');
     const first = await Store.open(path, { appVersion: 'test' });
-    expect(first.migration).toEqual({ from: 0, to: 5 });
+    expect(first.migration).toEqual({ from: 0, to: 6 });
     first.store.close();
     const again = await Store.open(path);
-    expect(again.migration).toEqual({ from: 5, to: 5 });
+    expect(again.migration).toEqual({ from: 6, to: 6 });
     again.store.close();
 
-    MIGRATIONS.push({ version: 6, name: 'test only', up: 'CREATE TABLE test_only (x INTEGER)' });
+    MIGRATIONS.push({ version: 7, name: 'test only', up: 'CREATE TABLE test_only (x INTEGER)' });
     try {
       const upgraded = await Store.open(path, { backupDir: join(scratch, 'backups') });
-      expect(upgraded.migration.from).toBe(5);
-      expect(upgraded.migration.to).toBe(6);
-      expect(readdirSync(join(scratch, 'backups')).some(name => name.startsWith('pre-migration-v5-to-v6-'))).toBe(true);
+      expect(upgraded.migration.from).toBe(6);
+      expect(upgraded.migration.to).toBe(7);
+      expect(readdirSync(join(scratch, 'backups')).some(name => name.startsWith('pre-migration-v6-to-v7-'))).toBe(true);
       upgraded.store.close();
     } finally { MIGRATIONS.pop(); }
     await expect(Store.open(path)).rejects.toBeInstanceOf(SchemaNewerError);
   });
 });
+
+/** Takes migration 6 back out of a file this build wrote, as the earlier ones go by dropping their tables. */
+const WITHOUT_6 = 'DROP TABLE athletes; DROP INDEX sessions_athlete_a; DROP INDEX sessions_athlete_b; ALTER TABLE sessions DROP COLUMN athletes; ALTER TABLE sessions DROP COLUMN athlete_a; ALTER TABLE sessions DROP COLUMN athlete_b; ALTER TABLE sessions DROP COLUMN signatures;';
 
 describe('store: migration 3 (deleted sessions)', () => {
   it('adds the tombstone table to a version-2 database, backs it up first, and keeps its sessions', async () => {
@@ -61,13 +69,13 @@ describe('store: migration 3 (deleted sessions)', () => {
     const seeded = await Store.open(path);
     seeded.store.putSession(playedSession('s1', bundledWorkout('fran')));
     seeded.store.putSession(playedSession('s2', bundledWorkout('cindy')));
-    seeded.store.db.exec('DROP TABLE sign_ins; DROP TABLE accounts; DROP TABLE live_sessions; DROP TABLE deleted_sessions; DELETE FROM schema_migrations WHERE version >= 3;');
+    seeded.store.db.exec(`${WITHOUT_6} DROP TABLE sign_ins; DROP TABLE accounts; DROP TABLE live_sessions; DROP TABLE deleted_sessions; DELETE FROM schema_migrations WHERE version >= 3;`);
     expect(seeded.store.schemaVersion).toBe(2);
     seeded.store.close();
     const { store, migration } = await Store.open(path, { backupDir: join(scratch, 'v2-backups') });
     try {
-      expect(migration).toMatchObject({ from: 2, to: 5, backup: expect.stringMatching(/pre-migration-v2-to-v5-.+\.sqlite$/) });
-      expect(readdirSync(join(scratch, 'v2-backups')).filter(name => name.startsWith('pre-migration-v2-to-v5-'))).toHaveLength(1);
+      expect(migration).toMatchObject({ from: 2, to: 6, backup: expect.stringMatching(/pre-migration-v2-to-v6-.+\.sqlite$/) });
+      expect(readdirSync(join(scratch, 'v2-backups')).filter(name => name.startsWith('pre-migration-v2-to-v6-'))).toHaveLength(1);
       expect(store.listSessions().map(item => item.id).sort()).toEqual(['s1', 's2']);
       expect(store.deleteSession('s1')).toBe('deleted');
       expect(store.putSession(playedSession('s1', bundledWorkout('fran')))).toBe('existing');
@@ -134,18 +142,64 @@ describe('store: migration 4 (live sessions)', () => {
     const seeded = await Store.open(path);
     seeded.store.putSession(playedSession('s1', bundledWorkout('fran')));
     seeded.store.deleteSession('gone');
-    seeded.store.db.exec('DROP TABLE sign_ins; DROP TABLE accounts; DROP TABLE live_sessions; DELETE FROM schema_migrations WHERE version >= 4;');
+    seeded.store.db.exec(`${WITHOUT_6} DROP TABLE sign_ins; DROP TABLE accounts; DROP TABLE live_sessions; DELETE FROM schema_migrations WHERE version >= 4;`);
     expect(seeded.store.schemaVersion).toBe(3);
     seeded.store.close();
     const { store, migration } = await Store.open(path, { backupDir: join(scratch, 'v3-backups') });
     try {
-      expect(migration).toMatchObject({ from: 3, to: 5, backup: expect.stringMatching(/pre-migration-v3-to-v5-.+\.sqlite$/) });
-      expect(readdirSync(join(scratch, 'v3-backups')).filter(name => name.startsWith('pre-migration-v3-to-v5-'))).toHaveLength(1);
+      expect(migration).toMatchObject({ from: 3, to: 6, backup: expect.stringMatching(/pre-migration-v3-to-v6-.+\.sqlite$/) });
+      expect(readdirSync(join(scratch, 'v3-backups')).filter(name => name.startsWith('pre-migration-v3-to-v6-'))).toHaveLength(1);
       expect(store.listSessions().map(item => item.id)).toEqual(['s1']);
       expect(store.putSession(playedSession('gone', bundledWorkout('fran')))).toBe('existing');
       expect(store.listLiveSessions().sessions).toEqual([]);
       expect(store.putLiveSession('live', { ...IPAD, checkpoint: checkpointOf('live', 1, at(0)) })).toMatchObject({ created: true, generation: 1 });
       expect(store.listLiveSessions().sessions.map(item => item.id)).toEqual(['live']);
+    } finally { store.close(); }
+  });
+});
+
+describe('store: migration 6 (athletes, who trained, block signatures)', () => {
+  it('adds the athletes to a version-5 database, backs it up first, keeps its sessions unassigned and signs their scored blocks', async () => {
+    const path = join(scratch, 'v5.sqlite');
+    // A version-5 file: written by this build, then the sixth migration taken back out.
+    const seeded = await Store.open(path);
+    seeded.store.putSession(playedSession('s1', bundledWorkout('fran')));
+    seeded.store.putSession(playedSession('s2', bundledWorkout('tabata-this')));
+    seeded.store.createAccount({ username: 'kim', name: 'Kim', passwordHash: 'x' });
+    seeded.store.db.exec(`${WITHOUT_6} ALTER TABLE accounts DROP COLUMN athlete_id; DELETE FROM schema_migrations WHERE version >= 6;`);
+    expect(seeded.store.schemaVersion).toBe(5);
+    seeded.store.close();
+    const { store, migration } = await Store.open(path, { backupDir: join(scratch, 'v5-backups') });
+    try {
+      expect(migration).toMatchObject({ from: 5, to: 6, backup: expect.stringMatching(/pre-migration-v5-to-v6-.+\.sqlite$/) });
+      expect(readdirSync(join(scratch, 'v5-backups')).filter(name => name.startsWith('pre-migration-v5-to-v6-'))).toHaveLength(1);
+      expect(store.listSessions().map(item => item.id).sort()).toEqual(['s1', 's2']);
+      const rows = store.db.prepare('SELECT id, athletes, athlete_a, athlete_b, signatures FROM sessions ORDER BY id').all() as unknown as { id: string; athletes: string | null; athlete_a: string | null; athlete_b: string | null; signatures: string }[];
+      expect(rows.map(row => [row.athletes, row.athlete_a, row.athlete_b])).toEqual([[null, null, null], [null, null, null]]);
+      // Fran is one scored block; a timed circuit has none.
+      expect(JSON.parse(rows[0].signatures)).toEqual(blockSignatures(bundledWorkout('fran')));
+      expect(JSON.parse(rows[0].signatures)).toHaveLength(1);
+      expect(JSON.parse(rows[1].signatures)).toEqual([]);
+      expect(store.accountByUsername('kim')).toMatchObject({ name: 'Kim' });
+      expect(store.accountByUsername('kim')).not.toHaveProperty('athleteId');
+      expect(store.athleteOp({ type: 'create', id: 'a1', name: 'Anna' })).toMatchObject({ name: 'Anna' });
+    } finally { store.close(); }
+  });
+
+  it('writes nothing of the migration when signing a session fails, so the next start tries again', async () => {
+    const path = join(scratch, 'v5-broken.sqlite');
+    const seeded = await Store.open(path);
+    seeded.store.putSession(playedSession('s1', bundledWorkout('fran')));
+    seeded.store.db.exec(`${WITHOUT_6} ALTER TABLE accounts DROP COLUMN athlete_id; DELETE FROM schema_migrations WHERE version >= 6;`);
+    seeded.store.close();
+    const sixth = MIGRATIONS.find(item => item.version === 6)!;
+    const then = sixth.then;
+    sixth.then = () => { throw new Error('interrupted'); };
+    try { await expect(Store.open(path, { backupDir: join(scratch, 'v5-broken-backups') })).rejects.toThrow('interrupted'); } finally { sixth.then = then; }
+    const { store, migration } = await Store.open(path, { backupDir: join(scratch, 'v5-broken-backups') });
+    try {
+      expect(migration).toMatchObject({ from: 5, to: 6 });
+      expect(store.listAthletes().athletes).toEqual([]);
     } finally { store.close(); }
   });
 });
@@ -348,7 +402,7 @@ describe('store: export and backup', () => {
       store.putSession(playedSession('s1', bundledWorkout('fran')));
       const exported = store.exportAll();
       expect(exported.format).toBe('openwod.export');
-      expect(exported.schemaVersion).toBe(5);
+      expect(exported.schemaVersion).toBe(6);
       expect(exported.workouts).toHaveLength(1);
       expect(exported.sessions[0].workout).toBeTruthy();
       const file = join(scratch, 'backup.sqlite');

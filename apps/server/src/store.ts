@@ -5,6 +5,7 @@ import type { MasterData } from '../../../packages/domain/src/master-data';
 import type { Workout } from '../../../packages/domain/src/schema';
 import type { SectionResult, Status } from '../../../packages/engine/src';
 import type { SessionCorrection, SessionRecord } from '../../../packages/engine/src/records';
+import type { Athlete, AthleteLink, AthleteList, AthleteOp } from '../../../packages/household/src/athletes';
 import { Household, type HouseholdTables } from '../../../packages/household/src/core';
 import { EXPORT_VERSION, parseExportDocument } from '../../../packages/household/src/export';
 import { PERMISSIONS, type Account, type Member, type Permission } from '../../../packages/household/src/types';
@@ -17,6 +18,7 @@ export type { LiveSessionClaim, LiveSessionPut, PackDecision } from '../../../pa
 
 interface WorkoutRow { id: string; revision: number; sharing_origin: 'local' | 'imported'; document: string; created_at: string; updated_at: string; archived_at: string | null }
 interface SessionRow { id: string; workout_id: string; workout_revision: number; title: string; workout_document: string; started_at: string; finished_at: string; outcome: SessionRecord['outcome']; interrupted: number; modified: number; completion: number; active_ms: number; results: string; events: string; device_id: string; received_at: string; revision: number }
+interface AthleteRow { id: string; name: string; document: string; archived_at: string | null; created_at: string; updated_at: string }
 /** A live session without its checkpoint, which is only read when a device asks for the bodies. */
 interface LiveRow { id: string; workout_id: string; title: string; status: Status; active_ms: number; device_id: string; device_label: string; generation: number; revision: number; progress: string | null; saved_at: string; updated_at: string }
 const LIVE_COLUMNS = 'id, workout_id, title, status, active_ms, device_id, device_label, generation, revision, progress, saved_at, updated_at';
@@ -126,8 +128,27 @@ class SqliteTables implements HouseholdTables {
 
   putDeletedSession(row: { id: string; deletedAt: string }): void { this.db.prepare('INSERT INTO deleted_sessions (id, deleted_at) VALUES (?, ?) ON CONFLICT(id) DO NOTHING').run(row.id, row.deletedAt); }
 
+  /** The name and the dates are columns, what the athlete chose (loads, levels, maxes) one JSON document. */
+  private rowToAthlete(row: AthleteRow): Athlete {
+    const { loads, levels, maxes } = JSON.parse(row.document) as Pick<Athlete, 'loads' | 'levels' | 'maxes'>;
+    return { id: row.id, name: row.name, loads, levels, maxes, ...(row.archived_at ? { archivedAt: row.archived_at } : {}), createdAt: row.created_at, updatedAt: row.updated_at };
+  }
+
+  listAthletes(): Athlete[] { return (this.db.prepare('SELECT * FROM athletes').all() as unknown as AthleteRow[]).map(row => this.rowToAthlete(row)); }
+
+  getAthlete(id: string): Athlete | undefined {
+    const row = this.db.prepare('SELECT * FROM athletes WHERE id = ?').get(id) as unknown as AthleteRow | undefined;
+    return row ? this.rowToAthlete(row) : undefined;
+  }
+
+  putAthlete(athlete: Athlete): void {
+    this.db.prepare(`INSERT INTO athletes (id, name, document, archived_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET name = excluded.name, document = excluded.document, archived_at = excluded.archived_at, created_at = excluded.created_at, updated_at = excluded.updated_at`)
+      .run(athlete.id, athlete.name, JSON.stringify({ loads: athlete.loads, levels: athlete.levels, maxes: athlete.maxes }), athlete.archivedAt ?? null, athlete.createdAt, athlete.updatedAt);
+  }
+
   /** Everything but the tombstones in deleted_sessions, which outlive a restore (DAT-14). */
-  clear(): void { this.db.exec('DELETE FROM session_corrections; DELETE FROM sessions; DELETE FROM master_data; DELETE FROM workouts;'); }
+  clear(): void { this.db.exec('DELETE FROM session_corrections; DELETE FROM sessions; DELETE FROM master_data; DELETE FROM workouts; DELETE FROM athletes;'); }
 }
 
 /**
@@ -169,6 +190,18 @@ export class Store {
 
   getMasterData(): { revision: number; document: MasterData; updatedAt?: string } { return this.transaction(() => this.core.getMasterData()); }
   putMasterData(document: MasterData, expectedRevision: number | undefined): { revision: number; updatedAt: string } { return this.transaction(() => this.core.putMasterData(document, expectedRevision)); }
+
+  /** Every athlete by name, and on a server with a login the account each one is linked to (LIB-10). */
+  listAthletes(): AthleteList {
+    return this.transaction(() => {
+      const athletes = this.core.listAthletes();
+      const links: Record<string, AthleteLink> = {};
+      if (this.loginRequired) for (const row of this.db.prepare('SELECT id, name, athlete_id FROM accounts WHERE athlete_id IS NOT NULL').all() as unknown as { id: string; name: string; athlete_id: string }[]) links[row.athlete_id] = { accountId: row.id, name: row.name };
+      return { athletes, links };
+    });
+  }
+  getAthlete(id: string): Athlete | undefined { return this.transaction(() => this.core.getAthlete(id)); }
+  athleteOp(operation: AthleteOp): Athlete { return this.transaction(() => this.core.athleteOp(operation)); }
 
   /**
    * The household's settings (theme, sounds, names, units, equipment, difficulty): one document every device follows.
@@ -315,7 +348,8 @@ export class Store {
   /**
    * Replaces the household with a backup (DAT-11). The value is validated first; a file-backed database is then
    * copied to `pre-restore-<timestamp>.sqlite` under the backup directory before one transaction replaces everything.
-   * The live sessions go too (ENG-15): they belong to the household that was replaced.
+   * The live sessions go too (ENG-15): they belong to the household that was replaced. The athletes are replaced with
+   * the rest (DAT-16), and an account linked to one that is gone is linked to nobody.
    */
   async restore(value: unknown): Promise<RestoreReport & { backup?: string }> {
     const document = parseExportDocument(value, EXPORT_VERSION);
@@ -324,7 +358,8 @@ export class Store {
       backup = join(this.backupDir, `pre-restore-${this.now().toISOString().replace(/[:.]/g, '-')}.sqlite`);
       await this.backupTo(backup);
     }
-    const report = this.transaction(() => { const restored = this.core.restore(document); this.db.exec('DELETE FROM live_sessions'); return restored; });
+    // The accounts stay as they are (DAT-15), but a link to an athlete the backup does not hold points at nobody.
+    const report = this.transaction(() => { const restored = this.core.restore(document); this.db.exec('DELETE FROM live_sessions; UPDATE accounts SET athlete_id = NULL WHERE athlete_id IS NOT NULL AND athlete_id NOT IN (SELECT id FROM athletes);'); return restored; });
     return { ...report, ...(backup ? { backup } : {}) };
   }
 
@@ -356,7 +391,7 @@ export class Store {
   private account(row: AccountRow): StoredAccount {
     let permissions: Permission[] = [];
     try { const stored = JSON.parse(row.permissions) as unknown; if (Array.isArray(stored)) permissions = PERMISSIONS.filter(permission => stored.includes(permission)); } catch { /* an unreadable list grants nothing */ }
-    return { id: row.id, username: row.username, name: row.name, admin: row.admin === 1, bootstrap: row.bootstrap === 1, permissions, passwordHash: row.password_hash, createdAt: row.created_at };
+    return { id: row.id, username: row.username, name: row.name, admin: row.admin === 1, bootstrap: row.bootstrap === 1, permissions, ...(row.athlete_id ? { athleteId: row.athlete_id } : {}), passwordHash: row.password_hash, createdAt: row.created_at };
   }
   accountById(id: string): StoredAccount | undefined {
     const row = this.db.prepare('SELECT * FROM accounts WHERE id = ?').get(id) as unknown as AccountRow | undefined;
@@ -372,22 +407,32 @@ export class Store {
     const rows = this.db.prepare('SELECT a.*, COUNT(s.token_hash) AS sign_ins, MAX(s.last_used_at) AS last_used_at FROM accounts a LEFT JOIN sign_ins s ON s.account_id = a.id GROUP BY a.id ORDER BY a.bootstrap DESC, a.admin DESC, a.name COLLATE NOCASE, a.id').all() as unknown as (AccountRow & { sign_ins: number; last_used_at: string | null })[];
     return rows.map(row => { const { passwordHash: _hash, ...account } = this.account(row); return { ...account, signIns: row.sign_ins, ...(row.last_used_at ? { lastUsedAt: row.last_used_at } : {}) }; });
   }
-  createAccount({ username, name, passwordHash, admin = false, bootstrap = false, permissions = [...PERMISSIONS] }: { username: string; name: string; passwordHash: string; admin?: boolean; bootstrap?: boolean; permissions?: Permission[] }): StoredAccount {
+  /** An account trains as an athlete of this household, and an athlete is one account's at most (LIB-10). */
+  private linkable(athleteId: string, accountId?: string): void {
+    if (!this.core.getAthlete(athleteId)) throw new ApiError(400, 'UNKNOWN_ATHLETE', `Athlete "${athleteId}" is not in this household.`, '/athleteId');
+    const holder = this.db.prepare('SELECT id, name FROM accounts WHERE athlete_id = ? AND id <> ?').get(athleteId, accountId ?? '') as unknown as { id: string; name: string } | undefined;
+    if (holder) throw new ApiError(409, 'ATHLETE_LINKED', `${holder.name} already trains as this athlete.`, '/athleteId');
+  }
+  createAccount({ username, name, passwordHash, admin = false, bootstrap = false, permissions = [...PERMISSIONS], athleteId }: { username: string; name: string; passwordHash: string; admin?: boolean; bootstrap?: boolean; permissions?: Permission[]; athleteId?: string | null }): StoredAccount {
     return this.transaction(() => {
       if (this.accountByUsername(username)) throw new ApiError(409, 'USERNAME_TAKEN', `The username "${username}" is taken.`, '/username');
+      if (athleteId) this.linkable(athleteId);
       const id = randomUUID();
       const stamp = this.now().toISOString();
-      this.db.prepare('INSERT INTO accounts (id, username, name, password_hash, admin, bootstrap, permissions, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, username, name, passwordHash, admin ? 1 : 0, bootstrap ? 1 : 0, JSON.stringify(permissions), stamp, stamp);
+      this.db.prepare('INSERT INTO accounts (id, username, name, password_hash, admin, bootstrap, permissions, athlete_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, username, name, passwordHash, admin ? 1 : 0, bootstrap ? 1 : 0, JSON.stringify(permissions), athleteId ?? null, stamp, stamp);
       return this.accountById(id)!;
     });
   }
-  updateAccount(id: string, change: { username?: string; name?: string; passwordHash?: string; admin?: boolean; permissions?: Permission[] }): StoredAccount {
+  /** `athleteId` links the account to an athlete, `null` to nobody, and left out it stays as it is. */
+  updateAccount(id: string, change: { username?: string; name?: string; passwordHash?: string; admin?: boolean; permissions?: Permission[]; athleteId?: string | null }): StoredAccount {
     return this.transaction(() => {
       const current = this.accountById(id);
       if (!current) throw new NotFoundError(`Member "${id}"`);
       if (change.username !== undefined && change.username !== current.username && this.accountByUsername(change.username)) throw new ApiError(409, 'USERNAME_TAKEN', `The username "${change.username}" is taken.`, '/username');
-      this.db.prepare('UPDATE accounts SET username = ?, name = ?, password_hash = ?, admin = ?, permissions = ?, updated_at = ? WHERE id = ?').run(
-        change.username ?? current.username, change.name ?? current.name, change.passwordHash ?? current.passwordHash, (change.admin ?? current.admin) ? 1 : 0, JSON.stringify(change.permissions ?? current.permissions), this.now().toISOString(), id,
+      if (change.athleteId && change.athleteId !== current.athleteId) this.linkable(change.athleteId, id);
+      this.db.prepare('UPDATE accounts SET username = ?, name = ?, password_hash = ?, admin = ?, permissions = ?, athlete_id = ?, updated_at = ? WHERE id = ?').run(
+        change.username ?? current.username, change.name ?? current.name, change.passwordHash ?? current.passwordHash, (change.admin ?? current.admin) ? 1 : 0, JSON.stringify(change.permissions ?? current.permissions),
+        change.athleteId === undefined ? current.athleteId ?? null : change.athleteId, this.now().toISOString(), id,
       );
       return this.accountById(id)!;
     });
@@ -458,6 +503,6 @@ export class Store {
   }
 }
 
-interface AccountRow { id: string; username: string; name: string; password_hash: string; admin: number; bootstrap: number; permissions: string; created_at: string; updated_at: string }
+interface AccountRow { id: string; username: string; name: string; password_hash: string; admin: number; bootstrap: number; permissions: string; athlete_id: string | null; created_at: string; updated_at: string }
 /** An account as the server holds it: what the app sees of it, and its password hash. */
 export interface StoredAccount extends Account { passwordHash: string; createdAt: string }

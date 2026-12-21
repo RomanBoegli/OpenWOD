@@ -3,6 +3,7 @@ import type { PackCollection } from '../../../../packages/domain/src/pack';
 import type { Workout } from '../../../../packages/domain/src/schema';
 import type { SectionResult } from '../../../../packages/engine/src';
 import type { SessionRecord } from '../../../../packages/engine/src/records';
+import type { Athlete, AthleteList, AthleteOp } from '../../../../packages/household/src/athletes';
 import type { DeviceImportReport, ExportDocument, PackDecision, PackImportReport, RestoreReport, SessionListItem, StoredWorkout } from '../../../../packages/household/src/types';
 import { localBackend } from './local-backend';
 import { DATA_MODE } from './mode';
@@ -29,6 +30,10 @@ export interface Backend {
   archiveWorkout(id: string, ifMatch?: number): Promise<void>;
   getMasterData(): Promise<{ revision: number; document: MasterData }>;
   putMasterData(document: MasterData, ifMatch: number): Promise<{ revision: number; updatedAt: string }>;
+  /** Every athlete, archived ones included, and on a server with a login who is linked to whom (LIB-10). */
+  listAthletes(): Promise<AthleteList>;
+  /** One repeatable operation on an athlete (packages/household/src/athletes.ts); answers the athlete after it. */
+  athleteOp(operation: AthleteOp): Promise<Athlete>;
   /** Newest first; the next page starts behind the last row with `before` (its finishedAt) and `beforeId` (its id). */
   listSessions(query?: { limit?: number; before?: string; beforeId?: string; workoutId?: string }): Promise<SessionListItem[]>;
   getSession(id: string): Promise<SessionRecord & { receivedAt: string }>;

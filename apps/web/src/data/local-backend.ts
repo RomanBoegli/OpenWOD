@@ -5,6 +5,7 @@ import type { Workout } from '../../../../packages/domain/src/schema';
 import { compileSchema, issuesOf, parseWorkout, WorkoutValidationError } from '../../../../packages/domain/src/validate';
 import type { SectionResult } from '../../../../packages/engine/src';
 import { SectionResultSchema, SessionRecordSchema, type SessionRecord } from '../../../../packages/engine/src/records';
+import type { Athlete, AthleteOp } from '../../../../packages/household/src/athletes';
 import { Household, sessionPageSize, type HouseholdTables } from '../../../../packages/household/src/core';
 import { HouseholdError, NotFoundError } from '../../../../packages/household/src/errors';
 import { parseExportDocument } from '../../../../packages/household/src/export';
@@ -15,7 +16,9 @@ import { beginTransaction, IDB_VERSION, openIdb, settle, StorageUnavailableError
 
 /**
  * The household in this browser (static shape): the same semantics as the server (packages/household/src/core.ts)
- * over four IndexedDB stores (the fourth holds the tombstones of deleted sessions, DAT-14). Every call is one IndexedDB transaction: the rows the operation needs are read
+ * over four IndexedDB stores (the fourth holds the tombstones of deleted sessions, DAT-14). The athletes (LIB-10) are one more
+ * row of the `master` store, beside the master-data document: a store of their own would need a new database version,
+ * which closes the database under a page that was loaded before the upgrade (NFR-13). Every call is one IndexedDB transaction: the rows the operation needs are read
  * first, then the core runs synchronously and its writes go into the same transaction, so an import or a restore
  * is all or nothing and a failure leaves nothing written. Errors come out as the client ApiError the server would
  * have sent, never as a NetworkError.
@@ -23,11 +26,14 @@ import { beginTransaction, IDB_VERSION, openIdb, settle, StorageUnavailableError
 export const STATIC_SESSION_LIMIT = 2000;
 const STORES: HouseholdStoreName[] = ['workouts', 'master', 'sessions', 'deletedSessions'];
 const MASTER_KEY = 1;
+/** The row of the `master` store that holds every athlete. A page from before 1.10.0 reads and writes the row above only. */
+const ATHLETES_KEY = 'athletes';
 
 /** What an operation reads before the core runs: whole stores for workouts and master data, and as much of the sessions as it needs. */
 interface Preload {
   workouts?: boolean;
   master?: boolean;
+  athletes?: boolean;
   sessions?: 'keys' | 'all' | { id: string } | { list: { limit: number; before?: string; beforeId?: string; workoutId?: string } };
   /** The ids of deleted sessions, for the operations that may meet one (an upload, an import, a restore, a delete). */
   deleted?: boolean;
@@ -85,6 +91,7 @@ class IdbTables implements HouseholdTables {
   private workouts?: Map<string, StoredWorkout>;
   private master?: MasterRow;
   private masterLoaded = false;
+  private athletes?: Map<string, Athlete>;
   /** Every stored session id, when preloaded ('keys' or 'all'). */
   sessionIds?: Set<string>;
   private sessions = new Map<string, StoredSession>();
@@ -102,6 +109,7 @@ class IdbTables implements HouseholdTables {
     const reads: Promise<void>[] = [];
     if (preload.workouts) reads.push(settle(store('workouts').getAll() as IDBRequest<StoredWorkout[]>).then(rows => { tables.workouts = new Map(rows.map(row => [row.id, row])); }));
     if (preload.master) reads.push(settle(store('master').get(MASTER_KEY) as IDBRequest<(MasterRow & { id: number }) | undefined>).then(row => { tables.masterLoaded = true; if (row) { const { id: _id, ...rest } = row; tables.master = rest; } }));
+    if (preload.athletes) reads.push(settle(store('master').get(ATHLETES_KEY) as IDBRequest<{ athletes?: Athlete[] } | undefined>).then(row => { tables.athletes = new Map((Array.isArray(row?.athletes) ? row.athletes : []).map(athlete => [athlete.id, athlete])); }));
     const sessions = preload.sessions;
     if (sessions === 'keys') reads.push(settle(store('sessions').getAllKeys()).then(keys => { tables.sessionIds = new Set(keys.map(String)); }));
     else if (sessions === 'all') reads.push(settle(store('sessions').getAll() as IDBRequest<StoredSession[]>).then(rows => { tables.allLoaded = true; tables.sessionIds = new Set(rows.map(row => row.id)); for (const row of rows) tables.sessions.set(row.id, row); }));
@@ -133,6 +141,13 @@ class IdbTables implements HouseholdTables {
     this.master = structuredClone(row);
     this.masterLoaded = true;
     this.store('master').put({ id: MASTER_KEY, ...this.master });
+  }
+  listAthletes() { return [...this.need(this.athletes, 'athletes').values()].map(athlete => structuredClone(athlete)); }
+  getAthlete(id: string) { const athlete = this.need(this.athletes, 'athletes').get(id); return athlete && structuredClone(athlete); }
+  putAthlete(athlete: Athlete) {
+    const athletes = this.need(this.athletes, 'athletes');
+    athletes.set(athlete.id, structuredClone(athlete));
+    this.store('master').put({ id: ATHLETES_KEY, athletes: [...athletes.values()] });
   }
   hasSession(id: string) {
     if (this.sessions.has(id)) return true;
@@ -175,6 +190,7 @@ class IdbTables implements HouseholdTables {
     this.workouts = new Map();
     this.master = undefined;
     this.masterLoaded = true;
+    this.athletes = new Map();
     this.sessions.clear();
     this.sessionIds = new Set();
     this.listed = [];
@@ -279,6 +295,8 @@ export function createLocalBackend({ sessionLimit = STATIC_SESSION_LIMIT, now = 
       local(() => check('masterData', document, 'master data'));
       return run('readwrite', { master: true }, household => household.putMasterData(sanitiseMasterData(document), ifMatch));
     },
+    listAthletes: () => run('readonly', { athletes: true }, household => ({ athletes: household.listAthletes(), links: {} })),
+    athleteOp: (operation: AthleteOp) => run('readwrite', { athletes: true }, household => household.athleteOp(operation)),
     listSessions: (query: { limit?: number; before?: string; beforeId?: string; workoutId?: string } = {}) => {
       const list = { limit: sessionPageSize(query.limit), ...(query.before ? { before: query.before, ...(query.beforeId ? { beforeId: query.beforeId } : {}) } : {}), ...(query.workoutId ? { workoutId: query.workoutId } : {}) };
       return run('readonly', { sessions: { list } }, household => household.listSessions(list));
@@ -305,7 +323,7 @@ export function createLocalBackend({ sessionLimit = STATIC_SESSION_LIMIT, now = 
       const workouts = local(() => payload.workouts.map(workoutDocument));
       return run('readwrite', all, household => household.importPack({ workouts, collections: payload.collections, decisions: payload.decisions }));
     },
-    exportAll: () => run('readonly', { ...all, sessions: 'all' }, household => household.exportAll(IDB_VERSION)),
+    exportAll: () => run('readonly', { ...all, athletes: true, sessions: 'all' }, household => household.exportAll(IDB_VERSION)),
     restore: async (value: unknown) => {
       const document = local(() => parseExportDocument(value));
       return run('readwrite', { deleted: true }, household => household.restore(document, { sessionLimit }));

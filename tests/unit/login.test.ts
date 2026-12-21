@@ -187,6 +187,7 @@ describe('who may call what (API-04)', () => {
         'GET /health/live': 'public', 'GET /health/ready': 'public', 'GET /login': 'public', 'POST /login': 'public', 'POST /logout': 'public',
         'POST /logout/others': 'member', 'PUT /login/password': 'member',
         'GET /workouts': 'member', 'GET /workouts/:id': 'member', 'GET /master-data': 'member', 'GET /settings': 'member', 'GET /sessions': 'member', 'GET /sessions/:id': 'member', 'PUT /sessions/:id': 'member',
+        'GET /athletes': 'member', 'PUT /athletes/:id': 'member', 'PUT /athletes/:id/loads': 'member', 'PUT /athletes/:id/levels/:key': 'member', 'DELETE /athletes/:id/levels/:key': 'member', 'POST /athletes/:id/maxes': 'member', 'DELETE /athletes/:id/maxes/:maxId': 'member',
         'GET /live-sessions': 'member', 'GET /live-sessions/:id': 'member', 'PUT /live-sessions/:id': 'member', 'POST /live-sessions/:id/claim': 'member', 'DELETE /live-sessions/:id': 'member',
         'GET /remote/stream': 'member', 'GET /live-sessions/:id/remote/host': 'member', 'PUT /live-sessions/:id/remote/view': 'member', 'POST /live-sessions/:id/remote/commands': 'member',
         'PUT /workouts/:id': 'library', 'DELETE /workouts/:id': 'library', 'PUT /master-data': 'library', 'POST /import/pack': 'library',
@@ -195,6 +196,7 @@ describe('who may call what (API-04)', () => {
         'GET /export': 'backup', 'GET /backup': 'backup',
         'POST /import/restore': 'admin', 'POST /import/device': 'admin',
         'GET /accounts': 'admin', 'POST /accounts': 'admin', 'PATCH /accounts/:id': 'admin', 'DELETE /accounts/:id': 'admin', 'POST /accounts/:id/sign-out': 'admin',
+        'POST /athletes': 'admin', 'DELETE /athletes/:id': 'admin', 'POST /athletes/:id/restore': 'admin',
       });
     } finally { await close(); }
   });
@@ -458,6 +460,92 @@ describe('members (API-04)', () => {
   });
 });
 
+describe('athletes under a login (LIB-10, API-05)', () => {
+  it('lets every member read athletes and set anyone\'s loads, levels and maxes, and leaves adding and removing to an admin', async () => {
+    const { admin, member, caller, close } = await household();
+    try {
+      const { device: kim } = await member('kim', []);
+      const refused = (answer: Awaited<ReturnType<typeof kim.call>>) => { expect(answer.statusCode).toBe(403); expect(answer.json()).toMatchObject({ error: { code: 'FORBIDDEN', permission: 'admin' } }); };
+      refused(await kim.call('POST', '/athletes', { id: 'a1', name: 'Anna' }));
+      const created = await admin.call('POST', '/athletes', { id: 'a1', name: 'Anna', loads: 'women' });
+      expect(created.statusCode).toBe(201);
+      expect(created.json()).toMatchObject({ id: 'a1', name: 'Anna', loads: 'women' });
+      // The same creation again is the same athlete, not a second one.
+      expect((await admin.call('POST', '/athletes', { id: 'a1', name: 'Anna' })).statusCode).toBe(200);
+      expect((await admin.call('POST', '/athletes', { name: 'No Id' })).statusCode).toBe(400);
+      // One signed-in tablet trains two people: Kim sets what Anna lifts.
+      expect((await kim.call('PUT', '/athletes/a1/loads', { loads: 'men' })).json()).toMatchObject({ loads: 'men' });
+      expect((await kim.call('PUT', '/athletes/a1/levels/thruster', { movement: 'thruster', name: 'Thrusters', level: 'heavy' })).json().levels).toEqual({ thruster: { movement: 'thruster', name: 'Thrusters', level: 'heavy' } });
+      expect((await kim.call('POST', '/athletes/a1/maxes', { id: 'm1', name: 'Back Squats', kg: 80, date: '2026-12-01' })).json().maxes).toEqual([{ id: 'm1', name: 'Back Squats', kg: 80, date: '2026-12-01' }]);
+      expect((await kim.call('DELETE', '/athletes/a1/maxes/m1')).json().maxes).toEqual([]);
+      expect((await kim.call('DELETE', '/athletes/a1/levels/thruster')).json().levels).toEqual({});
+      expect((await kim.call('PUT', '/athletes/a1/levels/thruster', { name: 'Thrusters', level: 'huge' })).statusCode).toBe(400);
+      expect((await kim.call('PUT', '/athletes/nobody/loads', { loads: 'men' })).statusCode).toBe(404);
+      expect((await kim.call('GET', '/athletes')).json()).toMatchObject({ athletes: [{ id: 'a1', name: 'Anna' }], links: {} });
+      refused(await kim.call('DELETE', '/athletes/a1'));
+      refused(await kim.call('POST', '/athletes/a1/restore'));
+      expect((await admin.call('DELETE', '/athletes/a1')).json().archivedAt).toMatch(/^\d{4}-/);
+      expect((await admin.call('POST', '/athletes/a1/restore')).json()).not.toHaveProperty('archivedAt');
+      expect((await caller().call('GET', '/athletes')).statusCode).toBe(401);
+    } finally { await close(); }
+  });
+
+  it('links an account to the athlete it trains as, and lets that account rename its own athlete only', async () => {
+    const { admin, member, close } = await household();
+    try {
+      await admin.call('POST', '/athletes', { id: 'a1', name: 'Anna' });
+      await admin.call('POST', '/athletes', { id: 'b1', name: 'Ben' });
+      const { device: kim, id: account } = await member('kim', []);
+      expect((await kim.call('PUT', '/athletes/a1', { name: 'Kim' })).statusCode).toBe(403);
+      expect((await admin.call('PATCH', `/accounts/${account}`, { athleteId: 'nobody' })).json()).toMatchObject({ error: { code: 'UNKNOWN_ATHLETE', path: '/athleteId' } });
+      expect((await admin.call('PATCH', `/accounts/${account}`, { athleteId: 'a1' })).json()).toMatchObject({ athleteId: 'a1' });
+      // The device learns who it trains as with its sign-in, and the list says who is linked to whom.
+      expect((await kim.call('GET', '/login')).json().account).toMatchObject({ athleteId: 'a1' });
+      expect((await kim.call('GET', '/athletes')).json().links).toEqual({ a1: { accountId: account, name: 'Kim' } });
+      expect((await kim.call('PUT', '/athletes/a1', { name: 'Kim' })).json()).toMatchObject({ name: 'Kim' });
+      expect((await kim.call('PUT', '/athletes/b1', { name: 'Mine Too' })).statusCode).toBe(403);
+      expect((await admin.call('PUT', '/athletes/b1', { name: 'Benjamin' })).json()).toMatchObject({ name: 'Benjamin' });
+      // An athlete is one account's at most, the admin of the stack variables links like anybody, and null links to nobody.
+      const self = ((await admin.call('GET', '/login')).json().account as Member).id;
+      expect((await admin.call('PATCH', `/accounts/${self}`, { athleteId: 'a1' })).json()).toMatchObject({ error: { code: 'ATHLETE_LINKED' } });
+      expect((await admin.call('PATCH', `/accounts/${self}`, { athleteId: 'b1' })).json()).toMatchObject({ athleteId: 'b1', bootstrap: true });
+      expect((await admin.call('PATCH', `/accounts/${account}`, { athleteId: null })).json()).not.toHaveProperty('athleteId');
+      expect((await kim.call('PUT', '/athletes/a1', { name: 'Again' })).statusCode).toBe(403);
+      const lee = await admin.call('POST', '/accounts', { name: 'Lee', username: 'lee', password: 'lee-password', athleteId: 'a1' });
+      expect(lee.json()).toMatchObject({ athleteId: 'a1' });
+    } finally { await close(); }
+  });
+
+  it('clears the link of an account whose athlete a restore did not bring back', async () => {
+    const { admin, member, close } = await household();
+    try {
+      await admin.call('POST', '/athletes', { id: 'a1', name: 'Anna' });
+      const exported = (await admin.call('GET', '/export')).json();
+      await admin.call('POST', '/athletes', { id: 'b1', name: 'Ben' });
+      const { id: kim } = await member('kim', []);
+      const { id: lee } = await member('lee', []);
+      await admin.call('PATCH', `/accounts/${kim}`, { athleteId: 'a1' });
+      await admin.call('PATCH', `/accounts/${lee}`, { athleteId: 'b1' });
+      expect((await admin.call('POST', '/import/restore', exported)).statusCode).toBe(200);
+      const members = (await admin.call('GET', '/accounts')).json().members as Member[];
+      expect(members.map(item => [item.username, item.athleteId])).toEqual([['admin', undefined], ['kim', 'a1'], ['lee', undefined]]);
+      expect((await admin.call('GET', '/athletes')).json()).toMatchObject({ athletes: [{ id: 'a1' }], links: { a1: { name: 'Kim' } } });
+    } finally { await close(); }
+  });
+
+  it('asks nobody for anything on a server without a login', async () => {
+    const { store } = await Store.open(':memory:');
+    const server = await createServer({ webRoot: '/does-not-exist', store });
+    try {
+      const call = (method: 'POST' | 'PUT' | 'DELETE' | 'GET', path: string, payload?: object) => server.inject({ method, url: `/api/v1${path}`, ...(payload ? { payload } : {}) });
+      expect((await call('POST', '/athletes', { id: 'a1', name: 'Anna' })).statusCode).toBe(201);
+      expect((await call('PUT', '/athletes/a1', { name: 'Anne' })).json()).toMatchObject({ name: 'Anne' });
+      expect((await call('DELETE', '/athletes/a1')).statusCode).toBe(200);
+      expect((await call('GET', '/athletes')).json()).toMatchObject({ athletes: [{ id: 'a1', name: 'Anne' }], links: {} });
+    } finally { await server.close(); store.close(); }
+  });
+});
+
 describe('accounts in backups and restores (DAT-15)', () => {
   it('leaves the sign-ins out of every backup, and the password hashes out of a member\'s', async () => {
     const { admin, member, close } = await household();
@@ -478,8 +566,8 @@ describe('accounts in backups and restores (DAT-15)', () => {
         } finally { copy.close(); }
       };
       // An admin's copy restores a stack with its members: the hashes are in it, the sign-ins never.
-      expect(await read(admin, 'admin.sqlite')).toEqual({ signIns: 0, hashes: [['admin', true], ['kim', true]], schema: 5 });
-      expect(await read(kim, 'kim.sqlite')).toEqual({ signIns: 0, hashes: [['admin', false], ['kim', false]], schema: 5 });
+      expect(await read(admin, 'admin.sqlite')).toEqual({ signIns: 0, hashes: [['admin', true], ['kim', true]], schema: 6 });
+      expect(await read(kim, 'kim.sqlite')).toEqual({ signIns: 0, hashes: [['admin', false], ['kim', false]], schema: 6 });
       // The server's own database is untouched by either.
       expect((await kim.call('GET', '/workouts')).statusCode).toBe(200);
       expect((await admin.call('GET', '/accounts')).json().members.map((item: Member) => item.signIns)).toEqual([1, 1]);

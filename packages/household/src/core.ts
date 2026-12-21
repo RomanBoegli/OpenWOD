@@ -6,6 +6,7 @@ import type { Workout } from '../../domain/src/schema';
 import { parseWorkout } from '../../domain/src/validate';
 import type { SectionResult } from '../../engine/src';
 import { CORRECTION_LIMIT, type SessionRecord } from '../../engine/src/records';
+import { applyAthleteOp, ATHLETE_LIMIT, parseAthleteOp, sortAthletes, type Athlete, type AthleteOp } from './athletes';
 import { ConflictError, HouseholdError, NotFoundError } from './errors';
 import { EXPORT_FORMAT, EXPORT_VERSION, summariseExport } from './export';
 import type { DeviceImport, DeviceImportReport, ExportDocument, MasterRow, PackImport, PackImportReport, RestoreReport, SessionListItem, StoredSession, StoredWorkout } from './types';
@@ -38,7 +39,12 @@ export interface HouseholdTables {
   isDeletedSession(id: string): boolean;
   /** Records the tombstone of a deleted session id; writing one twice keeps the first. */
   putDeletedSession(row: { id: string; deletedAt: string }): void;
-  /** Removes every row: workouts, master data, sessions and their corrections. The tombstones of deleted sessions stay. */
+  /** Every athlete, archived ones included, in any order. */
+  listAthletes(): Athlete[];
+  getAthlete(id: string): Athlete | undefined;
+  /** Inserts or replaces the athlete of that id. */
+  putAthlete(athlete: Athlete): void;
+  /** Removes every row: workouts, master data, sessions with their corrections, and athletes. The tombstones of deleted sessions stay. */
   clear(): void;
 }
 
@@ -111,6 +117,23 @@ export class Household {
     const revision = current.revision + 1;
     this.tables.putMaster({ revision, document: sanitiseMasterData(document), updatedAt: stamp });
     return { revision, updatedAt: stamp };
+  }
+
+  // ---- Athletes (LIB-10, LIB-11) ---------------------------------------------------------------------------
+
+  /** Every athlete by name, archived ones included: a session may still name one, and a removal can be undone. */
+  listAthletes(): Athlete[] { return sortAthletes(this.tables.listAthletes()); }
+
+  getAthlete(id: string): Athlete | undefined { return this.tables.getAthlete(id); }
+
+  /** Applies one operation (athletes.ts) and answers the athlete after it. Repeating an operation changes nothing. */
+  athleteOp(value: AthleteOp): Athlete {
+    const operation = parseAthleteOp(value);
+    const current = this.tables.getAthlete(operation.id);
+    if (!current && operation.type === 'create' && this.tables.listAthletes().length >= ATHLETE_LIMIT) throw new HouseholdError(409, 'TOO_MANY_ATHLETES', `A household keeps up to ${ATHLETE_LIMIT} athletes, removed ones included.`);
+    const next = applyAthleteOp(current, operation, this.now().toISOString());
+    if (next !== current) this.tables.putAthlete(next);
+    return next;
   }
 
   // ---- Sessions --------------------------------------------------------------------------------------------
@@ -248,13 +271,14 @@ export class Household {
   exportAll(schemaVersion: number): ExportDocument {
     return {
       format: EXPORT_FORMAT, formatVersion: EXPORT_VERSION, exportedAt: this.now().toISOString(), schemaVersion,
-      workouts: this.listWorkouts(true), masterData: this.getMasterData(), sessions: this.tables.allSessions(),
+      workouts: this.listWorkouts(true), masterData: this.getMasterData(), sessions: this.tables.allSessions(), athletes: this.listAthletes(),
     };
   }
 
   /**
    * Replaces the whole household with a parsed export (parseExportDocument): archived workouts, revisions, master
-   * data and score corrections come back as they were. With a session limit the oldest sessions beyond it are left
+   * data, score corrections and athletes come back as they were (a version 1 backup has no athletes, and leaves none).
+   * With a session limit the oldest sessions beyond it are left
    * out and counted as pruned. The tombstones survive the restore: a session deleted after the backup was made stays
    * deleted, left out and counted as `deleted` (DAT-14).
    */
@@ -268,6 +292,7 @@ export class Household {
     const master = document.masterData;
     if (master.revision > 0 || !isEmptyMasterData(master.document)) this.tables.putMaster({ revision: Math.max(1, master.revision), document: sanitiseMasterData(master.document), updatedAt: master.updatedAt ?? document.exportedAt });
     for (const session of kept) this.tables.putSession(session);
+    for (const athlete of document.athletes ?? []) this.tables.putAthlete(athlete);
     const pruned = sessions.length - kept.length;
     return { ...summariseExport({ ...document, sessions: kept }), masterRevision: this.getMasterData().revision, ...(pruned ? { pruned } : {}), ...(deleted ? { deleted } : {}) };
   }

@@ -27,7 +27,7 @@ function remembered(): AuthState | undefined {
     if (stored?.status === 'open' || stored?.status === 'signed-out') return { status: stored.status };
     const account = stored?.status === 'signed-in' ? stored.account : undefined;
     return account && typeof account.id === 'string' && typeof account.username === 'string' && typeof account.name === 'string' && Array.isArray(account.permissions)
-      ? { status: 'signed-in', account: { id: account.id, username: account.username, name: account.name, admin: account.admin === true, bootstrap: account.bootstrap === true, permissions: account.permissions as Permission[] } } : undefined;
+      ? { status: 'signed-in', account: { id: account.id, username: account.username, name: account.name, admin: account.admin === true, bootstrap: account.bootstrap === true, permissions: account.permissions as Permission[], ...(typeof account.athleteId === 'string' && account.athleteId ? { athleteId: account.athleteId } : {}) } } : undefined;
   } catch { return undefined; }
 }
 function remember(next: AuthState): void {

@@ -3,6 +3,7 @@ import type { PackCollection } from '../../domain/src/pack';
 import type { Workout } from '../../domain/src/schema';
 import type { EngineSnapshot, Status } from '../../engine/src';
 import type { SessionCorrection, SessionRecord } from '../../engine/src/records';
+import type { Athlete } from './athletes';
 
 /**
  * The household's records as every backend stores and serves them: the server over SQLite, the static shape in
@@ -33,9 +34,11 @@ export interface ExportDocument {
   workouts: StoredWorkout[];
   masterData: MasterRow;
   sessions: StoredSession[];
+  /** Since format version 2: the household's athletes, archived ones included. A version 1 document has none. */
+  athletes?: Athlete[];
 }
-/** What a backup holds (summariseExport) and what a restore wrote. `workouts` counts the active ones, `archived` the rest. */
-export interface ExportSummary { workouts: number; archived: number; sessions: number; corrections: number; masterRevision: number; exportedAt: string }
+/** What a backup holds (summariseExport) and what a restore wrote. `workouts` counts the active ones, `archived` the rest, `athletes` the ones not removed. */
+export interface ExportSummary { workouts: number; archived: number; sessions: number; corrections: number; athletes: number; masterRevision: number; exportedAt: string }
 /** `pruned` counts the oldest sessions beyond a session limit, `deleted` the sessions a tombstone kept out (DAT-14). */
 export interface RestoreReport extends ExportSummary { pruned?: number; deleted?: number }
 
@@ -130,12 +133,13 @@ export type Permission = typeof PERMISSIONS[number];
 /** What a route asks of its caller: nothing, a sign-in, one permission, or an admin. */
 export type Access = 'public' | 'member' | Permission | 'admin';
 /** The signed-in account as the app knows it. An admin holds every permission, whatever the list says. */
-export interface Account { id: string; username: string; name: string; admin: boolean; /** Set by the stack variables: its username and password change there, not in the app. */ bootstrap: boolean; permissions: Permission[] }
+export interface Account { id: string; username: string; name: string; admin: boolean; /** Set by the stack variables: its username and password change there, not in the app. */ bootstrap: boolean; permissions: Permission[]; /** The athlete this account trains as (LIB-10): lane A on a device it signs in on. */ athleteId?: string }
 /** A member as the Members section lists it. */
 export interface Member extends Account { createdAt: string; /** Devices signed in as this member. */ signIns: number; lastUsedAt?: string }
 /** GET /api/v1/login: whether this server asks for a sign-in, and who this device is signed in as. */
 export interface LoginState { required: boolean; account?: Account }
-export interface MemberCreate { name: string; username: string; password: string; admin?: boolean; permissions?: Permission[] }
+/** `athleteId` links the account to an athlete, and `null` to nobody. */
+export interface MemberCreate { name: string; username: string; password: string; admin?: boolean; permissions?: Permission[]; athleteId?: string | null }
 export type MemberChange = Partial<MemberCreate>;
 /**
  * The message of every 401 UNAUTHENTICATED. It never changes: a page loaded before the login existed marks an upload

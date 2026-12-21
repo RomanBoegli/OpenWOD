@@ -74,7 +74,7 @@ describe('server', () => {
     const server = await createServer({ webRoot: '/does-not-exist', store });
     const put = (path: string, payload: object, ifMatch?: number) => server.inject({ method: 'PUT', url: path, payload, headers: ifMatch === undefined ? {} : { 'if-match': `"${ifMatch}"` } });
     try {
-      expect((await server.inject('/api/v1/health/ready')).json()).toMatchObject({ persistence: true, schemaVersion: 5 });
+      expect((await server.inject('/api/v1/health/ready')).json()).toMatchObject({ persistence: true, schemaVersion: 6 });
       // Workouts
       expect((await put('/api/v1/workouts/a', { document: own('a') })).statusCode).toBe(201);
       expect((await put('/api/v1/workouts/a', { document: own('a', 2) })).statusCode).toBe(409);
@@ -113,7 +113,7 @@ describe('server', () => {
       // Export and backup
       const exported = await server.inject('/api/v1/export');
       expect(exported.headers['content-disposition']).toContain('openwod-export-');
-      expect(exported.json()).toMatchObject({ format: 'openwod.export', formatVersion: 1, schemaVersion: 5 });
+      expect(exported.json()).toMatchObject({ format: 'openwod.export', formatVersion: 2, schemaVersion: 6 });
       const backup = await server.inject('/api/v1/backup');
       expect(backup.statusCode).toBe(200);
       expect(backup.headers['content-type']).toContain('application/vnd.sqlite3');
@@ -247,7 +247,7 @@ describe('server', () => {
       const invalid = await restore({ ...exported, workouts: [{ ...exported.workouts[0], document: { nonsense: true } }] });
       expect(invalid.statusCode).toBe(400);
       expect(invalid.json()).toMatchObject({ error: { code: 'VALIDATION_FAILED', path: expect.stringMatching(/^\/workouts\/0\/document/) } });
-      const newer = await restore({ ...exported, formatVersion: 2 });
+      const newer = await restore({ ...exported, formatVersion: 3 });
       expect(newer.statusCode).toBe(400);
       expect(newer.json()).toMatchObject({ error: { code: 'FORMAT_NEWER' } });
       expect((await to.inject('/api/v1/workouts')).json().workouts.map((item: { id: string }) => item.id)).toEqual(['b']);

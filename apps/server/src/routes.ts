@@ -9,6 +9,7 @@ import { MasterDataSchema, sanitiseMasterData, type MasterData } from '../../../
 import type { Workout } from '../../../packages/domain/src/schema';
 import { assertBounded, compileSchema, issuesOf, parseWorkout, WorkoutValidationError } from '../../../packages/domain/src/validate';
 import { roundSessionTimes, SectionResultSchema, SessionRecordSchema, type SessionRecord } from '../../../packages/engine/src/records';
+import type { AthleteOp } from '../../../packages/household/src/athletes';
 import { MAX_RESTORE_BYTES } from '../../../packages/household/src/export';
 import type { AccessRoutes } from './access';
 import { ApiError, NotFoundError } from './errors';
@@ -160,6 +161,43 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version, access 
     if (JSON.stringify(document).length > SETTINGS_BYTES) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'The settings are larger than 64 KB.');
     return need(request).putSettings(document);
   });
+
+  /**
+   * Athletes (LIB-10, LIB-11, API-05): the people who train. Each write is one small operation that can be repeated
+   * (packages/household/src/athletes.ts checks it), and answers the athlete after it. Every member reads them and sets
+   * anyone's loads, levels and maxes, since one signed-in tablet trains two people. Adding, removing and restoring are
+   * an admin's, and so is renaming, except that an account also renames the athlete it trains as.
+   */
+  const SMALL_BODY = 4096;
+  const fields = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  /** What the route's address and body say, as an operation. The household checks every field of it. */
+  const athleteOp = (request: FastifyRequest, operation: Record<string, unknown>) => need(request).athleteOp(operation as AthleteOp);
+  type OfAthlete = { Params: { id: string } };
+  app.get('/api/v1/athletes', member, async request => need(request).listAthletes());
+  app.post('/api/v1/athletes', { ...admin, bodyLimit: SMALL_BODY }, async (request, reply) => {
+    const { id, name, loads } = fields(request.body);
+    const created = typeof id !== 'string' || !need(request).getAthlete(id);
+    return reply.code(created ? 201 : 200).send(athleteOp(request, { type: 'create', id, name, loads }));
+  });
+  app.put<OfAthlete>('/api/v1/athletes/:id', { ...member, bodyLimit: SMALL_BODY }, async request => {
+    // Without a login nobody is anybody, and everybody may.
+    const account = request.account;
+    if (account && !account.admin && account.athleteId !== request.params.id) throw new ApiError(403, 'FORBIDDEN', 'Only an admin, or the account that trains as this athlete, may rename them.', undefined, { permission: 'admin' });
+    return athleteOp(request, { type: 'rename', id: request.params.id, name: fields(request.body).name });
+  });
+  app.delete<OfAthlete>('/api/v1/athletes/:id', admin, async request => athleteOp(request, { type: 'archive', id: request.params.id }));
+  app.post<OfAthlete>('/api/v1/athletes/:id/restore', admin, async request => athleteOp(request, { type: 'restore', id: request.params.id }));
+  app.put<OfAthlete>('/api/v1/athletes/:id/loads', { ...member, bodyLimit: SMALL_BODY }, async request => athleteOp(request, { type: 'loads', id: request.params.id, loads: fields(request.body).loads }));
+  app.put<{ Params: { id: string; key: string } }>('/api/v1/athletes/:id/levels/:key', { ...member, bodyLimit: SMALL_BODY }, async request => {
+    const { movement, name, level } = fields(request.body);
+    return athleteOp(request, { type: 'setLevel', id: request.params.id, key: request.params.key, movement, name, level });
+  });
+  app.delete<{ Params: { id: string; key: string } }>('/api/v1/athletes/:id/levels/:key', member, async request => athleteOp(request, { type: 'clearLevel', id: request.params.id, key: request.params.key }));
+  app.post<OfAthlete>('/api/v1/athletes/:id/maxes', { ...member, bodyLimit: SMALL_BODY }, async request => {
+    const { id, movement, name, kg, date } = fields(request.body);
+    return athleteOp(request, { type: 'addMax', id: request.params.id, max: { id, movement, name, kg, date } });
+  });
+  app.delete<{ Params: { id: string; maxId: string } }>('/api/v1/athletes/:id/maxes/:maxId', member, async request => athleteOp(request, { type: 'removeMax', id: request.params.id, maxId: request.params.maxId }));
 
   app.get<{ Querystring: { limit?: string | string[]; before?: string | string[]; beforeId?: string | string[]; workoutId?: string | string[] } }>('/api/v1/sessions', member, async request => {
     const limit = Number(queryValue(request.query.limit));

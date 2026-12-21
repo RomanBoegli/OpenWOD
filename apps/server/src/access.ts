@@ -37,8 +37,9 @@ const text = (minLength: number, maxLength: number) => Type.String({ minLength, 
 const PermissionList = Type.Array(Type.Union(PERMISSIONS.map(permission => Type.Literal(permission))), { maxItems: PERMISSIONS.length });
 const LoginBody = Type.Object({ username: text(1, 200), password: text(1, PASSWORD_MAX), deviceLabel: Type.Optional(text(0, 60)) }, { additionalProperties: false });
 const PasswordBody = Type.Object({ current: text(1, PASSWORD_MAX), password: text(PASSWORD_MIN, PASSWORD_MAX) }, { additionalProperties: false });
-const MemberFields = { name: text(1, 60), username: text(1, 64), password: text(PASSWORD_MIN, PASSWORD_MAX), admin: Type.Boolean(), permissions: PermissionList };
-const MemberCreateBody = Type.Object({ ...MemberFields, admin: Type.Optional(MemberFields.admin), permissions: Type.Optional(MemberFields.permissions) }, { additionalProperties: false });
+/** `athleteId`: the athlete the member trains as (LIB-10), or null for nobody. */
+const MemberFields = { name: text(1, 60), username: text(1, 64), password: text(PASSWORD_MIN, PASSWORD_MAX), admin: Type.Boolean(), permissions: PermissionList, athleteId: Type.Union([text(1, 120), Type.Null()]) };
+const MemberCreateBody = Type.Object({ ...MemberFields, admin: Type.Optional(MemberFields.admin), permissions: Type.Optional(MemberFields.permissions), athleteId: Type.Optional(MemberFields.athleteId) }, { additionalProperties: false });
 const MemberChangeBody = Type.Partial(Type.Object(MemberFields, { additionalProperties: false }));
 const validators = {
   login: compileSchema<{ username: string; password: string; deviceLabel?: string }>(LoginBody),
@@ -55,7 +56,7 @@ function username(value: string): string {
   if (!name) throw new ApiError(400, 'VALIDATION_FAILED', 'A username has 1 to 64 characters from a-z, 0-9, dot, underscore, @ and hyphen.', '/username');
   return name;
 }
-const visible = ({ id, username: name, name: shown, admin, bootstrap, permissions }: StoredAccount): Account => ({ id, username: name, name: shown, admin, bootstrap, permissions });
+const visible = ({ id, username: name, name: shown, admin, bootstrap, permissions, athleteId }: StoredAccount): Account => ({ id, username: name, name: shown, admin, bootstrap, permissions, ...(athleteId ? { athleteId } : {}) });
 const header = (request: FastifyRequest, name: string): string | undefined => { const value = request.headers[name]; return Array.isArray(value) ? value[0] : value; };
 
 /**
@@ -214,7 +215,7 @@ export function registerAccess(app: FastifyInstance, storeOf: (request: FastifyR
   app.post('/api/v1/accounts', { config: { access: 'admin' }, bodyLimit: 4096 }, async (request, reply) => {
     const store = withLogin(request);
     const sent = body(validators.create, request.body, 'member');
-    const created = store.createAccount({ username: username(sent.username), name: sent.name.trim() || sent.username, passwordHash: await hashPassword(sent.password), admin: sent.admin ?? false, permissions: sent.permissions ?? [...PERMISSIONS] });
+    const created = store.createAccount({ username: username(sent.username), name: sent.name.trim() || sent.username, passwordHash: await hashPassword(sent.password), admin: sent.admin ?? false, permissions: sent.permissions ?? [...PERMISSIONS], athleteId: sent.athleteId });
     return reply.code(201).send(listed(store, created.id));
   });
 
@@ -222,10 +223,10 @@ export function registerAccess(app: FastifyInstance, storeOf: (request: FastifyR
     const store = withLogin(request);
     const sent = body(validators.change, request.body, 'member');
     const account = member(store, request.params.id);
-    if (account.bootstrap && (sent.username !== undefined || sent.password !== undefined || sent.admin !== undefined || sent.permissions !== undefined)) throw new ApiError(409, 'SET_BY_STACK', 'This admin is set by ADMIN_USERNAME and ADMIN_PASSWORD in the stack. Only its name changes here.');
+    if (account.bootstrap && (sent.username !== undefined || sent.password !== undefined || sent.admin !== undefined || sent.permissions !== undefined)) throw new ApiError(409, 'SET_BY_STACK', 'This admin is set by ADMIN_USERNAME and ADMIN_PASSWORD in the stack. Only its name and its athlete change here.');
     if (account.id === request.account!.id && sent.admin === false) throw new ApiError(409, 'OWN_ACCOUNT', 'You cannot take the admin role from yourself.');
     const passwordHash = sent.password === undefined ? undefined : await hashPassword(sent.password);
-    store.updateAccount(account.id, { ...(sent.username !== undefined ? { username: username(sent.username) } : {}), ...(sent.name !== undefined ? { name: sent.name.trim() || account.name } : {}), ...(sent.admin !== undefined ? { admin: sent.admin } : {}), ...(sent.permissions !== undefined ? { permissions: sent.permissions } : {}), ...(passwordHash ? { passwordHash } : {}) });
+    store.updateAccount(account.id, { ...(sent.username !== undefined ? { username: username(sent.username) } : {}), ...(sent.name !== undefined ? { name: sent.name.trim() || account.name } : {}), ...(sent.admin !== undefined ? { admin: sent.admin } : {}), ...(sent.permissions !== undefined ? { permissions: sent.permissions } : {}), ...(sent.athleteId !== undefined ? { athleteId: sent.athleteId } : {}), ...(passwordHash ? { passwordHash } : {}) });
     // A new password ends what the old one signed in, except the device the admin is setting their own from.
     if (passwordHash) closeStreams(store, store.endSignIns(account.id, account.id === request.account!.id ? request.signIn : undefined));
     return listed(store, account.id);

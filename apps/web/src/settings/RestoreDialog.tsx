@@ -19,12 +19,13 @@ interface RestoreProps {
 
 const when = (iso: string) => { const date = new Date(iso); return Number.isNaN(date.getTime()) ? iso : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); };
 const sentence = (parts: string[]) => parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
-/** "3 saved workouts, 1 archived workout, 12 sessions and 2 score corrections", leaving out what is zero except workouts and sessions. */
+/** "3 saved workouts, 1 archived workout, 12 sessions, 2 score corrections and 2 athletes", leaving out what is zero except workouts and sessions. */
 const contents = (summary: ExportSummary) => sentence([
   plural(summary.workouts, 'saved workout'),
   summary.archived ? plural(summary.archived, 'archived workout') : '',
   plural(summary.sessions, 'session'),
   summary.corrections ? plural(summary.corrections, 'score correction') : '',
+  summary.athletes ? plural(summary.athletes, 'athlete') : '',
 ].filter(Boolean));
 const MEGABYTES = MAX_RESTORE_BYTES / 1_048_576;
 

@@ -30,6 +30,8 @@ const asHousehold = (backend: LocalBackend): HouseholdApi => ({
   deleteSession: async id => { const had = await backend.getSession(id).then(() => true, missing).then(Boolean); await backend.deleteSession(id); return had ? 'deleted' : 'absent'; },
   importDevice: payload => backend.importDevice(payload),
   importPack: payload => backend.importPack(payload),
+  listAthletes: () => backend.listAthletes().then(list => list.athletes),
+  athleteOp: operation => backend.athleteOp(operation),
   exportAll: () => backend.exportAll(),
   restore: document => backend.restore(document),
 });
@@ -189,6 +191,6 @@ describe('local backend: IndexedDB specifics', () => {
     const local = createLocalBackend();
     expect(await local.ready()).toMatchObject({ status: 'ok', persistence: true, schemaVersion: IDB_VERSION, version: expect.any(String) });
     // A backup names the storage schema of the backend that wrote it, the same number Settings shows.
-    expect(await local.exportAll()).toMatchObject({ formatVersion: 1, schemaVersion: IDB_VERSION });
+    expect(await local.exportAll()).toMatchObject({ formatVersion: 2, schemaVersion: IDB_VERSION });
   });
 });

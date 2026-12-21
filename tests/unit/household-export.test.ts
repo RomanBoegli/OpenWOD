@@ -32,7 +32,7 @@ describe('household export: parseExportDocument', () => {
     const fails = (value: unknown, supported?: number) => { try { parseExportDocument(value, supported); } catch (error) { return error as { status: number; code: string; path?: string }; } throw new Error('accepted'); };
     expect(fails({ ...backup(), format: 'openwod.pack' })).toMatchObject({ status: 400, code: 'VALIDATION_FAILED', path: '/format' });
     expect(fails([])).toMatchObject({ status: 400, path: '/format' });
-    expect(fails({ ...backup(), formatVersion: 2 })).toMatchObject({ status: 400, code: 'FORMAT_NEWER', path: '/formatVersion' });
+    expect(fails({ ...backup(), formatVersion: EXPORT_VERSION + 1 })).toMatchObject({ status: 400, code: 'FORMAT_NEWER', path: '/formatVersion' });
     expect(fails(backup(), 0)).toMatchObject({ code: 'FORMAT_NEWER' });
     expect(fails({ ...backup(), extra: 1 })).toMatchObject({ code: 'VALIDATION_FAILED' });
     const broken = backup();
@@ -52,6 +52,6 @@ describe('household export: parseExportDocument', () => {
 
 describe('household export: summariseExport', () => {
   it('counts active and archived workouts, sessions, corrections, and carries the master revision and date', () => {
-    expect(summariseExport(backup())).toEqual({ workouts: 1, archived: 1, sessions: 2, corrections: 1, masterRevision: 2, exportedAt: '2026-10-27T08:00:00.000Z' });
+    expect(summariseExport(backup())).toEqual({ workouts: 1, archived: 1, sessions: 2, corrections: 1, athletes: 0, masterRevision: 2, exportedAt: '2026-10-27T08:00:00.000Z' });
   });
 });
