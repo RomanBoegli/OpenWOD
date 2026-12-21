@@ -28,6 +28,8 @@ Record the device, OS version, browser and the result of each line in the releas
 - [ ] Turn the tablet mid-slot, both ways, in the browser and in the installed app: the layout follows at once, nothing scrolls, and the transport controls stay inside the ring.
 - [ ] Screen wake lock keeps the display on for a whole 20-minute session ("Screen stays awake" in the player).
 - [ ] Added to the home screen (iOS and Android): the app opens, plays audio after one tap, and keeps its data.
+- [ ] Watch the library for half a minute on the iPhone and the iPad, in both themes: the two lights in the background move slowly and without steps or rings, typing in the search field and scrolling stay as smooth as before, nothing scrolls sideways, and the training view has no lights (UI-39).
+- [ ] With Reduce Motion on in the system settings the lights stand still.
 
 ## Editor on a touch screen
 

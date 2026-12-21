@@ -1,4 +1,23 @@
-.app { min-height: 100svh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: radial-gradient(ellipse at 50% 25%, var(--bg-glow), transparent 65%); }
+.app { isolation: isolate; min-height: 100svh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: radial-gradient(ellipse at 50% 25%, var(--bg-glow), transparent 65%); }
+/* The background drifts (UI-39): two soft lights in the accent, behind every page but the training views and the remote,
+   where the element is not there and the page keeps its still glow (App.tsx). Each goes round a point of its own, slowly
+   and evenly, by a transform alone, so nothing is painted again and nothing is laid out while it moves. The rounds take
+   over a minute, differ in length and go opposite ways, so the two never meet the same way twice.
+   A light is painted at half its size and shown at twice that (`scale`, from the point it goes round), which a gradient
+   this soft does not show and which keeps its layer a quarter as large. The frame is the screen and cuts the lights off:
+   nothing of them can be scrolled to. `.app` isolates, so the frame lies over its background and under everything else.
+   They stand at rest for whoever asked the system for less motion (global.css), and in a test build that did not ask for
+   the drift (data-held).
+   Text on the page is tinted by one light at most: they take the still glow's place, and one stays in the upper left and the other
+   in the lower right, never nearer to each other than the wider of them reaches (their middles are at least 40vmax apart
+   along the longer side of any screen, and they reach 38 and 34), so no place is tinted more than the middle of one light. */
+.app[data-drift] { background: none; }
+.backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; contain: strict; pointer-events: none; }
+.backdrop::before, .backdrop::after { content: ''; position: absolute; border-radius: 50%; background: radial-gradient(closest-side, var(--accent-soft), transparent); scale: 2; }
+.backdrop::before { top: 0; left: -1vmax; width: 38vmax; height: 38vmax; transform-origin: 23vmax 19vmax; animation: drift 64s linear infinite; }
+.backdrop::after { bottom: 2vmax; right: 1vmax; width: 34vmax; height: 34vmax; transform-origin: 13vmax 17vmax; animation: drift 92s linear infinite reverse; }
+.backdrop[data-held]::before, .backdrop[data-held]::after { animation: none; }
+@keyframes drift { from { transform: rotate(0turn); } to { transform: rotate(1turn); } }
 .header { height: 88px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 34px; padding: 0 max(32px, calc((100vw - 1280px)/2)); }
 .brand { display: flex; align-items: center; gap: 12px; font-size: 26px; font-weight: 800; letter-spacing: -1.2px; text-decoration: none; color: var(--ink); }
 .wordmark b { color: var(--accent-text); font-weight: 800; }

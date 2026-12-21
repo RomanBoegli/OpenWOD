@@ -1,6 +1,6 @@
 # Home Workout Player System Requirements and Implementation Plan
 
-Version 1.32 · 21 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
+Version 1.33 · 21 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
 
 Build a self-hosted responsive web application for collecting, composing, sharing, and performing home workouts, especially solo and partner CrossFit-style and HYROX-style sessions. Initial development and UX review take place in desktop Safari and Firefox, including a Safari window occupying approximately half a monitor. The same application adapts to iPad, iPhone, and other narrow viewports. A shared iPad placed approximately two metres away remains an intended workout display. The app combines a reusable workout library with an execution engine, a context-sensitive player, a perimeter timer, and spoken cues.
 
@@ -580,6 +580,13 @@ Timed circuits, EMOM and strength keep no score: for them it is how often, and w
 A pair's result is the team's and counts for both athletes (DAT-04).
 The numbers are plain: no badges and no streaks. The trend line is drawn in the theme's own tokens, with its newest point in the accent.
 
+**UI-39** The background SHALL drift on every page but the training views and the remote: two soft lights in the theme's accent tint, each going round a point of its own slowly and evenly, a round taking over a minute.
+The training views (the player's address from its ready screen to its finish, and a session played again from the logbook) and the remote SHALL have none of it, so that nothing moves there but the clock, and keep the still glow the pages had before.
+The lights SHALL stand at rest under reduced motion (UI-10).
+They SHALL be moved by a transform alone, take no tap, be hidden from a screen reader and add nothing that can be scrolled to.
+The lights SHALL take the place of the still glow and keep apart, so that no place of the page is tinted more than the middle of one light.
+Their colour is `--accent-soft`, so they follow a chosen accent in both themes and at every background depth.
+
 # 9 Audio and spoken cues
 
 **AUD-01** Settings SHALL offer Voice plus beeps, Beeps only, and Silent. Users SHALL be able to test sound before starting and select the voice and its volume, with no speed option since 1.6.0. Choosing a voice or a beep tone SHALL play it. The beeps SHALL have their own volume and a choice of tones (version 1.11). The voice, the beeps and both together SHALL each be testable on their own. No microphone permission is needed.
@@ -949,7 +956,7 @@ Tests below define release gates at their applicable milestones. Unit tests use 
 
 # 15 Where things stand
 
-Recorded 21 December 2026, plan version 1.32.
+Recorded 21 December 2026, plan version 1.33.
 All P0 requirements and the 52 acceptance scenarios are implemented with automated tests at their applicable layers.
 The detailed change history lives in the git log, the release notes under `docs/releases/` and `docs/validation.md`.
 
@@ -1043,6 +1050,7 @@ A review of the whole codebase in eight areas (engine and compiler, household se
 - The remote (ENG-16) is drawn like the training view: the pulse, the colour marks, the rest's and the pause's colour and the timer ring, from the household's settings. The running device sends the stretch of time they follow with its clock.
 - The header has a fourth action, and on a phone the wordmark is a size smaller to make room for it.
 - The line under the title of the settings page is one line in every section, so the sections and cards below never move.
+- The background drifts (UI-39): two soft lights in the accent go round slowly behind every page but the training views and the remote, and stand at rest under reduced motion. A test build holds them at rest unless a test asks for the drift (`window.__openwodDrift`), so the browser suite does not pay for lights that a runner without a graphics card would draw in every frame.
 - Left out of this release by decision: a sessions-per-week chart, estimating a max from logged sets (no load is logged), and bests on the finish screen.
 - The design, with what was built otherwise than planned, is in [docs/plans/athletes.md](docs/plans/athletes.md).
 
@@ -1091,7 +1099,7 @@ Every other idea is a GitHub issue with the `enhancement` label (`gh issue list 
 - The first 277 bundled records keep the ids they shipped with (`push-up` for Push-Ups). A record added from 1.8.0 on has the slug of its name as its id (`diamond-push-ups`), which is the id the app gives a household's own record of that name.
 - A session counts as done when it finishes or reaches 80 % of a timed or capped workout.
 - The working title is gone for good, and `npm run check` guards against its return.
-- Requirement IDs are never renumbered. New ones are appended after the highest: the next free IDs are API-06, AUD-12, BLD-18 (BLD-13 reserved for the generator), DAT-18, DEP-21, ENG-18, LIB-12, MOD-06, NFR-15, SHR-08, UI-39 and AT-53.
+- Requirement IDs are never renumbered. New ones are appended after the highest: the next free IDs are API-06, AUD-12, BLD-18 (BLD-13 reserved for the generator), DAT-18, DEP-21, ENG-18, LIB-12, MOD-06, NFR-15, SHR-08, UI-40 and AT-53.
 - Out of scope: teams of three or four athletes, celebrity or Australian voices, and default loads on movement records.
 - Markdown style: one sentence per line and no semicolons.
 

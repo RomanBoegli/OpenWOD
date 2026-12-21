@@ -319,6 +319,11 @@ The suggestion list is fixed to the viewport so it never scrolls the dialog it s
 
 Press feedback is delegated from the document (`apps/web/src/feel.ts`): a ripple of the element's own colour from the pointer position on buttons, links and cards, and a light tilt on library cards and on the block cards of a workout's page for fine pointers.
 Both stop under reduced motion.
+The background drifts (UI-39): `App.tsx` renders one element behind every page but the player and the remote, a frame fixed to the screen that cuts off its two lights (`.backdrop` in `App.module.css`).
+A light is a round gradient in `--accent-soft` that goes round a point of its own by a `rotate` about an origin beside it, so it is moved by a transform alone, which a browser animates without painting or laying out again.
+It is painted at half its size and shown at twice that, which keeps its layer small.
+The page's still glow is switched off where the lights are (`data-drift`), and the two keep at least as far apart as the wider one reaches, so text on the page is never tinted more than by the middle of one light.
+The global rule for reduced motion stops them, and a test build holds them at rest unless the test set `window.__openwodDrift` before the page loaded.
 Cards and buttons use a drop shadow on hover rather than a lift.
 
 ## Editor

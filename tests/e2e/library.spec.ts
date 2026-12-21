@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { BUNDLED, partnerCircuit, bundledCount, ready, communityFile, openFilters, ownFile, fact } from './helpers';
 import { serialiseWorkoutFile } from '../../packages/domain/src';
@@ -192,5 +193,78 @@ test.describe('library', () => {
     await page.reload();
     await expect.poll(theme).toBe('light');
     expect(await page.evaluate(() => document.querySelector('meta[name="theme-color"]')?.getAttribute('content'))).toBe('#f3f5ee');
+  });
+});
+
+test.describe('the background (UI-39)', () => {
+  const backdrop = (page: Page) => page.getByTestId('backdrop');
+  /** The lights' animations, as the browser runs them: their state, and every property a keyframe of theirs sets. */
+  const drift = (page: Page) => backdrop(page).evaluate(frame => frame.getAnimations({ subtree: true }).map(animation => ({
+    state: animation.playState,
+    moves: [...new Set((animation.effect as KeyframeEffect).getKeyframes().flatMap(keyframe => Object.keys(keyframe)).filter(key => !['offset', 'computedOffset', 'easing', 'composite'].includes(key)))],
+  })));
+  /** Where the first light stands at this moment. */
+  const light = (page: Page) => backdrop(page).evaluate(frame => getComputedStyle(frame, '::before').transform);
+  const DRIFTING = [{ state: 'running', moves: ['transform'] }, { state: 'running', moves: ['transform'] }];
+  /** A test build holds the background at rest, so that no test pays for it: these tests ask for the drift a production build has. */
+  const asksForTheDrift = (page: Page) => page.addInitScript(() => { window.__openwodDrift = true; });
+
+  test('drifts behind every page by a transform alone, and is not there in the training view or on the remote', async ({ page, staticProject }) => {
+    await asksForTheDrift(page);
+    await page.goto('/');
+    await page.getByRole('heading', { level: 1, name: 'Pick your next session' }).waitFor();
+    await expect(backdrop(page)).toHaveCount(1);
+    await expect.poll(() => drift(page)).toEqual(DRIFTING);
+    // It moves: the light leaves the place it was first read at.
+    const first = await light(page);
+    await expect.poll(() => light(page)).not.toBe(first);
+    // It takes no tap and no reader, and nothing of it can be scrolled to, on a narrow phone either.
+    expect(await backdrop(page).evaluate(frame => [getComputedStyle(frame).pointerEvents, frame.getAttribute('aria-hidden')])).toEqual(['none', 'true']);
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 720 });
+      // No wider than its window: Chromium on Linux keeps the scrollbar's 15 px out of the page, so the two are not equal there.
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `at ${width} px`).toBe(true);
+    }
+    // A page shorter than the screen stays without anything to scroll: the lights reach past the frame and are cut off by it.
+    await page.goto('/#/timer');
+    await page.getByRole('heading', { level: 1, name: 'Quick timer' }).waitFor();
+    await expect.poll(() => drift(page)).toEqual(DRIFTING);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight <= document.documentElement.clientHeight)).toBe(true);
+    // The training view has no lights, before Start and while the clock runs, and gets them back when it is left.
+    await page.goto('/#/wod/fran/play'); await ready(page);
+    await expect(page.getByRole('button', { name: 'Start workout', exact: true })).toBeVisible();
+    await expect(backdrop(page)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Start workout', exact: true }).click();
+    await expect(page.locator('[data-performing=true] [data-wash]')).toBeVisible();
+    await expect(backdrop(page)).toHaveCount(0);
+    // The remote is drawn like the training view. The static shape has none, and says so on that address.
+    await page.goto('/#/remote');
+    await expect(staticProject ? page.getByRole('status').filter({ hasText: 'keeps everything in this browser' }) : page.getByRole('region', { name: 'Remote', exact: true })).toBeVisible();
+    await expect(backdrop(page)).toHaveCount(0);
+    await page.goto('/#/settings');
+    await page.getByRole('heading', { level: 1 }).waitFor();
+    await expect.poll(() => drift(page)).toEqual(DRIFTING);
+  });
+
+  test('stands at rest under reduced motion, and in a test build that did not ask for the drift', async ({ page }) => {
+    // As every other test loads it: the lights are there, held at their place of rest.
+    await page.goto('/');
+    await page.getByRole('heading', { level: 1, name: 'Pick your next session' }).waitFor();
+    await expect(backdrop(page)).toHaveAttribute('data-held');
+    expect(await drift(page)).toEqual([]);
+    expect(await light(page)).toBe('none');
+    // As a production build loads it for somebody who asked the system for less motion.
+    await asksForTheDrift(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.reload();
+    await page.getByRole('heading', { level: 1, name: 'Pick your next session' }).waitFor();
+    await expect(backdrop(page)).not.toHaveAttribute('data-held');
+    expect(await drift(page)).toEqual([]);
+    expect(await light(page)).toBe('none');
+    // The setting is followed while the page is open.
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect.poll(() => drift(page)).toEqual(DRIFTING);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect.poll(() => drift(page)).toEqual([]);
   });
 });

@@ -43,6 +43,8 @@ npm run test:e2e:static # the static projects alone
 ```
 
 Browser tests drive the player through an injected clock (`window.__openwodTest`) that exists only in test builds, so a 20-minute workout runs in seconds.
+A test build holds the drifting background (UI-39) at rest: a click waits for the page's frames, and a runner that draws without a graphics card would draw the lights in every one of them. What that would cost was not measured.
+A test that is about the drift sets `window.__openwodDrift` before the page loads (`tests/e2e/library.spec.ts`), and from there on the page does what a production build does.
 The Playwright configuration starts the API with `DATABASE_PATH=:memory:` and test scopes enabled, and every test sends its own `X-OpenWOD-Scope` header, so parallel workers never share data and a reload within a test keeps its own.
 The `api` fixture talks to the same scope for seeding and assertions.
 A spec that needs the login says `test.use({ login: true })`: its scope is then named `login-…`, which the test server starts with the login on and one admin (`ADMIN` in `tests/e2e/fixtures.ts`), beside the scopes without a login that every other spec uses.

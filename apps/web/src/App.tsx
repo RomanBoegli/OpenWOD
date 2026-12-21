@@ -46,6 +46,9 @@ import { sessionsCsv } from '../../../packages/household/src/csv';
 import { downloadBlob } from './download';
 import type { Athlete } from '../../../packages/household/src/athletes';
 
+/** Set by a browser test before the page loads: the test build lets the background drift as a production build does (UI-39). */
+declare global { interface Window { __openwodDrift?: boolean } }
+
 const BUNDLED_IDS = new Set(bundledWorkouts.map(workout => workout.id));
 /** The deployment shape in the footer, with a one-line explainer on hover or focus. */
 const SHAPE_LABELS = { server: 'Server', static: 'Static' } as const;
@@ -344,7 +347,12 @@ export default function App() {
   const backTarget = route.name === 'athlete' ? { href: ATHLETES_HREF, label: 'Athletes', aria: 'Back to the athletes' } : route.name === 'play' && route.id === QUICK_TIMER_ID ? { href: TIMER_HREF, label: 'Timer', aria: 'Back to the quick timer' } : current && (route.name === 'play' || route.name === 'edit' || route.name === 'copy') ? { href: workoutHref(current.workout.id), label: 'Overview', aria: 'Back to workout overview' } : current || route.name === 'new' || route.name === 'timer' || route.name === 'settings' || route.name === 'draft' || route.name === 'historyPlay' || route.name === 'remote' || route.name === 'athletes' || route.name === 'notFound' || (route.name !== 'library' && data.loaded) ? { href: '#/', label: 'Library', aria: 'Back to library' } : undefined;
 
   // `data-athlete-changes` counts the changes to athletes not yet stored: zero says that what the screen shows of them is what the household holds.
-  return <div className={styles.app} data-performing={performing} data-athlete-changes={data.athletes.waiting}>
+  // The background drifts behind every page but the training views and the remote, where only the clock may move (UI-39).
+  // A test build holds it at rest unless the test asks for the drift (`window.__openwodDrift`): every click of the browser
+  // suite waits for the page's frames, and a runner that draws without a graphics card would draw the lights in each of them.
+  const backdrop = route.name !== 'play' && route.name !== 'historyPlay' && route.name !== 'remote';
+  return <div className={styles.app} data-performing={performing} data-drift={backdrop || undefined} data-athlete-changes={data.athletes.waiting}>
+    {backdrop && <div className={styles.backdrop} data-testid="backdrop" data-held={(__OPENWOD_TEST__ && !window.__openwodDrift) || undefined} aria-hidden="true" />}
     <header className={styles.header}>
       <a href="#/" className={styles.brand} aria-label="OpenWOD library"><BrandMark className={styles.brandMark} /><span className={styles.wordmarkBlock}><span className={styles.wordmark}>Open<b>WOD</b></span><span className={styles.brandVersion}>v{appVersion}</span></span></a>
       {backTarget ? <a href={backTarget.href} className={styles.backLink} aria-label={backTarget.aria}><Icon name="back" size={17} /><span>{backTarget.label}</span></a> : <span className={styles.headerNote}>Not born. <em className={styles.made}>Made.</em></span>}
