@@ -47,7 +47,7 @@ Pick a session from the library, press Start, and put the phone down.
 
 ### Features
 
-- [x] **All yours**: open it and train. No account, no subscription, no ads, no tracking, and what you build and log stays with you
+- [x] **All yours**: open it and train. No sign-up, no subscription, no ads, and what you build and log stays with you
 - [x] **Proper CrossFit and HYROX timers** with a voice and beeps that count you in and call work, rest and every switch
 - [x] **Put the phone down**: the voice names the next movement before it starts, and the screen reads from across the room
 - [x] **Alone or with a partner**: each of you has a side of the screen, and the timer says who is up
@@ -59,6 +59,7 @@ Pick a session from the library, press Start, and put the phone down.
 - [x] **A logbook for each of you**: what you trained and when, your best times with a trend, your one-rep maxes, and any session again with one tap
 - [x] **Make it yours**: five voices, light or dark, your own colours, and a difficulty scale tuned to your fitness
 - [x] **On your phone's home screen** like an app, with nothing to install
+- [x] **No cloud, no third-party account, no tracking**
 
 With your own server at home, which is optional:
 
