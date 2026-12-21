@@ -1,6 +1,6 @@
 # Home Workout Player System Requirements and Implementation Plan
 
-Version 1.30 · 21 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
+Version 1.31 · 21 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
 
 Build a self-hosted responsive web application for collecting, composing, sharing, and performing home workouts, especially solo and partner CrossFit-style and HYROX-style sessions. Initial development and UX review take place in desktop Safari and Firefox, including a Safari window occupying approximately half a monitor. The same application adapts to iPad, iPhone, and other narrow viewports. A shared iPad placed approximately two metres away remains an intended workout display. The app combines a reusable workout library with an execution engine, a context-sensitive player, a perimeter timer, and spoken cues.
 
@@ -35,7 +35,7 @@ Success means the couple can create a workout once, select it on the iPad, press
 
 - A shared household movement and workout library, plus named collections of workouts.
 
-- One or two athlete profiles, mapped to stable A and B positions at session start.
+- The athletes of the household, with or without a login, mapped to stable A and B positions at session start (LIB-10, UI-36).
 
 - Structured workouts containing sections, ordered activities, repeat blocks, timed work, rest, and completion-driven work.
 
@@ -63,7 +63,7 @@ Ideas beyond this scope are tracked as GitHub issues with the `enhancement` labe
 | Decision | Baseline |
 | - | - |
 | Interface and speech | English; kg or lb, metres, kilometres, and machine calories. |
-| Athlete identities | A and B are session roles; display names are editable. A stays left, B stays right. |
+| Athlete identities | A and B are session roles. With athletes in the household (LIB-10) a lane is named by the athlete picked for it (UI-36), and a lane nobody is picked for by the editable name of the settings. A stays left, B stays right. |
 | Access | One shared library per household. With the admin variables set (DEP-20) every device signs in as a member of the household (NFR-09, API-04), and without them the server runs open for a trusted home network. Athlete profiles are not security boundaries and are separate from the accounts. |
 | Display | Responsive web app; desktop Safari/Firefox and half-width windows first for UX review, with tablet and phone reflow from the start. A dark and a light theme, both high-contrast. |
 | Timer perimeter | Remaining time drains clockwise from a full border to empty. |
@@ -134,6 +134,7 @@ The interface calls a section a block, while the code and the file format keep `
 **LIB-04** Search SHALL cover titles, tags, and movement names. Filters SHALL include solo/pair, format, and equipment. The library SHALL distinguish exact duration, capped duration, and unknown/estimated duration.
 
 **LIB-05** Starting a session SHALL create an immutable snapshot of the selected workout revision and athlete overrides. Subsequent edits affect future sessions only.
+Since 1.10.0 the start also fixes who trains, the athletes on lane A and lane B (ENG-17).
 
 **LIB-06** Authors SHALL be master data like equipment and movements: Settings lists the authors library workouts name, with how many workouts each, and SHALL offer New, Rename, Merge and Delete, with Undo for merges and Restore for deletions. Renames and merges map every spelling to the one kept, and a deleted author is no longer shown. The library SHALL apply this in the workout pages, the search (typo-tolerant, like titles and movements), an Author filter and the editor, whose author field SHALL suggest known authors as the user types and nudge a near-duplicate spelling. Workout files SHALL keep their own text (LIB-02), and saving an edited workout stores the kept spelling.
 
@@ -147,6 +148,24 @@ The timer plays in the normal training view (UI-30) as an ordinary solo workout 
 The numbers last set are kept in the browser, each kind its own, so the page opens where it was left.
 A finished timer is logged like any session, under a title that carries its numbers ("Tabata: 8 × 0:20 / 0:10"), and Repeat in the Logbook plays it again.
 A reload of its player restores an interrupted timer (ENG-12), and Start on the timer's page plays the numbers just set instead.
+
+**LIB-10** The household SHALL keep its athletes: the people who train, each with a name and whose loads they are shown, the men's or the women's.
+An athlete needs no login, and the static shape, which has none, keeps athletes all the same.
+With no athlete at all the app SHALL behave as it did before athletes: the lanes read by the names of the settings, no lineup shows, and a session names nobody.
+Removing an athlete SHALL archive them: gone from every picker, still named on their sessions, and restorable.
+An athlete SHALL be changed by small operations that can each be repeated without harm (create, rename, set loads, archive and restore, set and clear a level, add and remove a max), never by writing the whole record, so two devices that change the same athlete never overwrite each other.
+An operation made while the household cannot be reached, or asks for a sign-in first, SHALL show at once, wait on the device, and go up in the order it was made (DAT-16).
+On a server with a login an account links to at most one athlete and an athlete to at most one account, set in Settings → Members as Trains as: a new athlete of the member's name, an existing one, or nobody.
+A household keeps up to 100 athletes, removed ones included, and a name has up to 40 characters.
+
+**LIB-11** An athlete SHALL keep a load level per movement and dated one-rep maxes, and a load SHALL read by them for whoever is on its lane.
+A load written with levels shows the level the lane's athlete chose for that movement as one weight, or the nearest level the load has, the lighter of two equally near.
+A tap on that weight shows the other levels, and choosing one is remembered for that athlete and that movement. Without a choice every level shows as written, and a tap on one chooses it.
+A load written as a percentage of a one-rep max shows as a weight once the athlete has a max for that movement: the nearest 2.5 kg or 5 lb, with the percentage beside it. Without a max the percentage shows.
+A max belongs to its own movement: a variant never reads the max of its family.
+Each max has a weight and the day it was lifted. The one dated last is the current one, and the earlier ones are kept.
+A level and a max name their movement by its catalogue record, where it has one, and always by name. They are found through the catalogue as it is now, so merging or renaming a movement rewrites nothing.
+An athlete keeps a level for up to 500 movements and up to 2000 maxes.
 
 ## 5.2 Builder
 
@@ -248,7 +267,7 @@ Implement named formats using a bounded set of shared behaviours: sequence/repea
 | Activity | Stable node ID, copied prescription, targets, athlete assignments, content anchor. |
 | Block | Stable node ID, type, children, repeat/interval/cap settings, completion and transition policies. |
 | Program | ID, name, ordered workout references, notes. |
-| Athlete profile | ID, display name, preferred units; profile is separate from login identity. |
+| Athlete profile | ID, display name, whose loads are shown (the men's or the women's), a load level per movement, dated one-rep maxes, and when it was removed. Separate from login identity: an account links to one athlete, and an athlete needs no account (LIB-10, LIB-11). |
 | Session | ID, workout snapshot, mapped athletes, settings, engine version, state, clocks, active occurrence, completion acknowledgements. |
 | Session event | ID, increasing sequence, session ID, occurrence ID, event type, monotonic offset, wall timestamp, payload. |
 | Result | Outcome, Interrupted and Modified flags, scores by section/athlete/team, elapsed/paused time, modifications, notes, snapshot reference. |
@@ -358,6 +377,7 @@ The previous device SHALL step aside at its next save or list read: pause, write
 Exactly one result SHALL be stored: the finished record removes the live row, an aborted record from a device that no longer controls the session is acknowledged and not stored while a completed or capped one is kept, a session that ends without a record removes its own row, and a row expires 12 hours after its last write.
 Leaving the player mid-session SHALL pause it and save, so the library offers it at once.
 The play route SHALL decide once, on entry, whether it restores a session, so a later read of the checkpoints never swaps the player under a live session.
+The checkpoint carries who trains (ENG-17): a session keeps its lineup on the device that continues it, and that device's own lineup stays as it was.
 The static shape has no hand-over.
 
 **ENG-16** In the server shape a second device SHALL be usable as a remote for a session another device runs, without taking the session over.
@@ -372,6 +392,14 @@ The running device SHALL show that a remote is open, send its view only while on
 A remote's command SHALL NOT unlock sound on the running device, which takes a tap there.
 The static shape has no remote.
 Where the server asks for a sign-in (NFR-09), a remote is a member's like every other page: the phone that opens the remote's address signs in first, once, and an app on an iPhone's or iPad's Home Screen keeps a sign-in of its own.
+
+**ENG-17** A session SHALL keep who trains from its start.
+The lineup is taken from the device (UI-36) when the session starts and is fixed from then on, exactly as its start time is: through a reload, a recovery and a hand-over (ENG-12, ENG-15), whatever the device's lineup becomes meanwhile.
+A solo workout records lane A only, and a session started while nobody is picked names nobody.
+A session restored or taken over without a lineup, from a page loaded before 1.10.0, SHALL stay unassigned and SHALL NOT be filled in from the device that continues it.
+Train again starts a new session, with the device's lineup as it stands then.
+The quick timer has no lineup and names nobody (UI-30).
+The record SHALL name each athlete by id and by the name they had at the start, so a lane reads right on a device that no longer knows the athlete.
 
 # 8 Workout player and visibility requirements
 
@@ -476,6 +504,7 @@ A field with a visible label carries no example or hint inside it.
 **UI-29** A solo session SHALL have a layout made for one athlete, not the pair layout with one side left empty.
 In the training view its station is one row across the stage: the target on the left (or the seconds of a timed movement), the movement in the middle and its load on the right, with no badge and no athlete name, under the heading "YOUR STATION".
 On a phone the target and the load share the first line and the movement has the next one.
+With an athlete on lane A the load reads as that athlete's amount alone, at the level they chose (LIB-11). Without one it reads as the men's amount with the women's in brackets, as written.
 The game plan of the context view SHALL list a solo session's movements in one column, with no column and no dash for a second athlete.
 In the editor a solo movement's target and load SHALL stand side by side from tablet width.
 The workout page shows one movement column for a solo workout.
@@ -525,6 +554,31 @@ A control an account may not use SHALL NOT be offered: without Edit the library 
 Starting, repeating and exporting a workout are everyone's.
 In the static shape there is no login, and every action is offered.
 
+**UI-36** Who trains SHALL be remembered per device and shown beside Start: in the library, on a workout's page, on the player's ready screen and on the athletes' page.
+The control names lane A and lane B, for a solo workout lane A alone, and one tap on it opens the lanes to pick from. A pick is taken at once, and picking the athlete of the other lane swaps the two.
+Start stays one tap (UI-25) and takes the lineup as it stands.
+Lane A starts as the signed-in account's athlete when the device has no lineup, or one that was stored while another account was signed in. An athlete removed since drops out once the athletes are known.
+The lanes SHALL be named by who trains: before Start by the device's lineup, from then on by the session's own (ENG-17), on the stations, the Done buttons, Switch, the game plan, the recovery prompt, the remote's view and the workout's page. A lane nobody is on reads by the name of the settings.
+A pair lane shows its athlete's loads, and a solo station those of lane A's athlete (UI-29, LIB-11).
+The names of the lanes in Settings → General are offered only while the household has no athlete.
+The logbook SHALL name who trained on each row, narrow to one athlete or to the sessions nobody is assigned to, and offer Assign athletes on a row and for every unassigned session listed, to an account that may fix the logbook (DAT-16).
+Without any athlete no lineup shows anywhere.
+
+**UI-37** The app SHALL have an Athletes page at `#/athletes`, behind an icon in the header, and a page per athlete at `#/athletes/<id>`.
+The list shows every athlete with whose loads they are shown and, on a server with a login, the account that signs in as them. New athlete, Rename and Remove are offered to whoever may (LIB-10, API-05), and removed athletes are listed apart with Restore.
+An athlete's page holds what is kept for them, in one place: the profile (name, loads shown for, the linked account), the totals (sessions, active time, last trained), the bests of every workout they did with its trend and how often (UI-38), the one-rep maxes, the load levels, and the recent sessions with the logbook as CSV (DAT-17).
+One-rep maxes: per movement the current max with its date, the history as a small line and as a list, Add and Remove. The movements the library prescribes as a percentage and the athlete has no max for are listed to add.
+Load levels: per movement, change or clear.
+The header's four actions and the wordmark SHALL fit one row at 320 px.
+
+**UI-38** A workout's page SHALL show, for each athlete of the device's lineup, how often and when they did it and, per scored block, the best result with its date, the last results, and a small trend line.
+What counts as a best: for For time the lowest time of a block that was completed, for an AMRAP the most rounds and then reps of a block that ran to its cap, for You go, I go the most team rounds of a block that ran to its cap or its rounds.
+A block that was ended early or skipped never counts, nor a session whose steps were skipped or repeated, nor a quick timer.
+A result SHALL compare only with results of the same work, the block as it is written now (DAT-16). Editing the block starts its bests anew, and what was scored before stays listed as an earlier version.
+Timed circuits, EMOM and strength keep no score: for them it is how often, and when.
+A pair's result is the team's and counts for both athletes (DAT-04).
+The numbers are plain: no badges and no streaks. The trend line is drawn in the theme's own tokens, with its newest point in the accent.
+
 # 9 Audio and spoken cues
 
 **AUD-01** Settings SHALL offer Voice plus beeps, Beeps only, and Silent. Users SHALL be able to test sound before starting and select the voice and its volume, with no speed option since 1.6.0. Choosing a voice or a beep tone SHALL play it. The beeps SHALL have their own volume and a choice of tones (version 1.11). The voice, the beeps and both together SHALL each be testable on their own. No microphone permission is needed.
@@ -569,10 +623,13 @@ It is no cue: a pause, a new slot or a hidden page SHALL NOT cut it short, it ho
 **DAT-03** Synchronisation SHALL use stable session/event IDs and idempotent writes. Repeated upload after a timeout SHALL not duplicate sessions or results. A reconnect SHALL upload pending events in order without resetting the active player. Uploads SHALL contain commands, transitions, and results only; the per-second progress record of ENG-11 stays local. Events SHOULD be uploaded in batches rather than one request per event.
 
 **DAT-04** Results SHALL distinguish final outcomes Completed, Capped, and Aborted, with separate Interrupted and Modified flags. Recovery sets Interrupted without predetermining the final outcome: a recovered session may subsequently be Completed or Capped. Ending a recovered session without resuming records Aborted with Interrupted flagged. Store actual overrides and relevant scores: time, rounds plus reps, reps, distance, load, and optional notes. Scores may be per athlete or team, explicitly labelled. Completion of a timer is not proof that prescribed reps were completed.
+Since 1.10.0 a session says who trained (ENG-17, DAT-16). A block's result is the team's: the engine keeps no score per athlete, so a pair's result counts for both athletes (UI-38).
 
-**DAT-05** Users SHALL see recent sessions, reopen the workout snapshot, and repeat it as a new session. Correcting a score SHALL preserve the prior value and correction timestamp. Basic history is P0; charts and personal-record inference are P1.
+**DAT-05** Users SHALL see recent sessions, reopen the workout snapshot, and repeat it as a new session. Correcting a score SHALL preserve the prior value and correction timestamp. Basic history is P0.
+Since 1.10.0 bests and their trend per athlete are part of the app (UI-38), read from the logged results and never inferred from anything else.
 
 **DAT-06** JSON export/import SHALL include schema version and selectable workouts/programs, and support a full application-data export excluding authentication secrets. Imports SHALL validate before applying, show counts/conflicts, and be transactional. Default import creates copies with remapped IDs; explicit replacement requires confirmation. Unknown future schema versions SHALL be rejected with a useful message.
+The `openwod.export` document is at format version 2 since 1.10.0: it carries the athletes and, on each session, who trained (DAT-16). A version 1 document restores as before, with no athletes.
 
 **DAT-07** The deployment SHALL provide consistent SQLite backup and restore procedures. Online backup must use SQLite-supported snapshot/backup facilities; copying a live database file without handling its journal is insufficient. A pre-migration backup SHALL be created and a restore rehearsal SHALL be part of release acceptance.
 
@@ -581,8 +638,10 @@ It is no cue: a pause, a new slot or a hidden page SHALL NOT cut it short, it ho
 **DAT-09** Archiving/deleting a workout SHALL not invalidate session snapshots. Clearing browser storage SHALL not erase already-synchronised server data; unsynchronised data is local-only and must be labelled accordingly.
 
 **DAT-10** In the static shape the library SHALL live in IndexedDB of the browser profile, behind the same `Backend` interface as the server client, with the same revision, import and correction semantics, and the Settings page SHALL say where the data lives and offer persistent storage. The interface SHALL label the library as this browser's, without server wording. The static shape SHALL keep at least the newest 2000 sessions, pruning the oldest beyond that and reporting what a restore pruned.
+Bests (UI-38) reach back as far as the sessions it keeps.
 
 **DAT-11** The `openwod.export` JSON SHALL restore into either shape, replacing everything after an explicit confirmation that shows the counts and export date. The server SHALL write a pre-restore SQLite backup first. Restore SHALL be validated and all-or-nothing.
+Athletes are household data and are replaced with the rest. On a server an account linked to an athlete the backup does not hold is linked to nobody, in the same transaction (DAT-16).
 
 **DAT-12** In the server shape the settings SHALL belong to the household: one revisioned settings document on the server that every device follows, where the last change wins, picked up on start, on focus, on reconnect and on reload. Each device SHALL keep a copy for an instant and offline start, mark a change it could not upload and send it later, and validate the server's copy field by field. The first device with settings of its own SHALL seed an empty server. In the static shape the settings SHALL stay in the browser.
 
@@ -600,6 +659,20 @@ A queued write SHALL carry the account that made it. Refused for want of a permi
 A page loaded before the login existed marks an upload answered with 401 as refused for good, a player an upgrade did not reload included (NFR-13). The message of that answer SHALL never change, and the app SHALL queue again every rejected item that carries it.
 A member who may not change the household's settings SHALL still change them for the device they are on: the fields they changed are kept there over the household's settings, nothing of it is sent, and the settings page says so. The device SHALL follow the household in full again once that member may change its settings or another account signs in. An empty server takes its first settings only from an account that may change them (DAT-12).
 
+**DAT-16** Athletes SHALL be household data in both shapes: stored with the library, carried by the `openwod.export` document from format version 2 on, and replaced by a restore (DAT-11).
+A session record SHALL say who trained, by lane. The household takes it as the device fixed it and never refuses an upload over it, since a refused upload is lost: a name is cut to 40 characters, lane B is dropped where it names lane A's athlete or the workout is for one, and an id it does not know is kept.
+Sessions logged before 1.10.0 stay unassigned.
+An account that may fix the logbook SHALL be able to say who trained in a logged session afterwards, in one session or in up to 200 at once: by the athletes' ids, under the names they have then. The last assignment stands, and it is no score correction: the session's revision stays and no history of it is kept.
+The session list SHALL narrow to one athlete, on either lane, or to the sessions nobody is assigned to.
+The household SHALL sign the scored blocks of every session from the workout as played: a short hash of the work a block compiles to, without its names, notes and ids and without what follows it. Results are compared by it (UI-38), and the same work saved again signs the same.
+On the server, schema version 6 adds the athletes, who trained with a column per lane to filter by, the signatures, and the athlete an account trains as. Sessions already stored are signed once, inside that migration.
+In the static shape the IndexedDB version SHALL stay at 3, since a new version closes the database under a page loaded before the upgrade (NFR-13): the athletes are one more row of the `master` store, one athlete's sessions are found by walking the list, and a session stored without signatures is signed when it is listed.
+What still waits to go up for an athlete is kept on the device under a key of its own and not in the outbox, where a page from before 1.10.0 would take an entry of a kind it does not know for uploaded. It is held and sent like the outbox's entries: in order, after the next sign-in, and for its author where another account may not (DAT-15).
+
+**DAT-17** The logbook SHALL be downloadable as a CSV file in both shapes: one row per session with its date in the device's time, the workout, athlete A, athlete B, the outcome, the active time and the score.
+It is offered beside the backup in Settings → General for every session, and on an athlete's page for theirs. Every member may download it, as every member may read the logbook.
+Every cell SHALL be quoted, and a cell that starts with `=`, `+`, `-` or `@` SHALL be written so that a spreadsheet takes it for text and not for a formula.
+
 ## 10.1 Portable WOD sharing
 
 SQLite remains the live datastore. YAML files are portable exchange documents; sharing a workout SHALL NOT require copying the database, accessing the container filesystem, or running another service.
@@ -608,7 +681,7 @@ SQLite remains the live datastore. YAML files are portable exchange documents; s
 
 **SHR-02** A single-workout document SHALL use the discriminator `format: "openwod.workout"`, an integer `formatVersion`, and one `workout` conforming to the separately versioned domain schema. The current file version 3 writes durations as human-readable strings such as `40s`, `1m30s` or `1:30` under keys without the Ms suffix (`duration`, `prep`, `betweenChildrenRest`, `trailingRest`, `betweenIterationsRest`); a bare number means seconds. The internal model stays integer milliseconds (section 6.2); file versions 1 and 2 predate the first release and are refused with a message to export the workout again. A pack SHALL use `format: "openwod.workoutPack"`, `formatVersion`, and workout/program collections. Files SHALL contain the complete prescriptions, targets, units, repeats, rests, section policies, A/B roles, and required movement names/short/spoken names. Referenced exercise definitions SHALL be included or resolved into copied prescriptions during export. Files SHALL remain usable on an empty compatible installation without source-server access, catalogue IDs, household athlete profiles, or linked external assets.
 
-**SHR-03** Shared files SHALL contain workout/program content and optional author-entered attribution only. They SHALL exclude household profile identities, session history/results, authentication data, deployment configuration, and local draft state. Any author/source URL or workout notes intentionally included SHALL be visible in the export preview. Household A/B names SHALL export as role labels. Full application-data export under DAT-06 SHALL be a separate, clearly labelled administrative operation and SHALL NOT use the workout-sharing discriminator.
+**SHR-03** Shared files SHALL contain workout/program content and optional author-entered attribution only. They SHALL exclude household profile identities, session history/results, authentication data, deployment configuration, and local draft state. Any author/source URL or workout notes intentionally included SHALL be visible in the export preview. Household A/B names SHALL export as role labels. The household's athletes, their load levels and one-rep maxes, and who trained in a session are no part of a shared file (LIB-10). Full application-data export under DAT-06 SHALL be a separate, clearly labelled administrative operation and SHALL NOT use the workout-sharing discriminator.
 
 **SHR-04** Import SHALL preview titles, formats, athlete roles, timing summary, equipment, attribution, and conflicts before confirmation. Validation SHALL complete before a transactional import; invalid or unsupported files SHALL produce actionable errors without partial changes. Default import creates independent local copies, remaps local workout/program/node/reference IDs consistently, and preserves separate sharing provenance. Reimport detection SHALL use provenance identity/revision when available, not titles alone, and offer Skip or Import another copy. The preview SHALL follow the library while it is open, so a file picked before the library has loaded is recognised once it has, and a choice made meanwhile is kept while its row still offers it. Explicit replacement SHALL identify the local target, require its expected revision and confirmation, and preserve existing session snapshots. Importing SHALL never start a session automatically.
 
@@ -665,7 +738,7 @@ flowchart TD
 
 ## 11.2 Minimum API contract
 
-**API-01** The server SHALL expose versioned JSON endpoints under `/api/v1` for workouts, master data (collections, movements, authors, equipment), settings, sessions/results, live sessions (ENG-15), import/export, backup and health. The following operations are required.
+**API-01** The server SHALL expose versioned JSON endpoints under `/api/v1` for workouts, master data (collections, movements, authors, equipment), settings, sessions/results, athletes (API-05), live sessions (ENG-15), import/export, backup and health. The following operations are required.
 
 | Operation | Contract |
 | - | - |
@@ -678,6 +751,7 @@ flowchart TD
 | Health/live | Process responsiveness. |
 | Health/ready | Database available, migrations complete, service ready. |
 | Sign in, sign out, members | API-04. |
+| Athletes, who trained | API-05. |
 
 **API-02** Failed requests SHALL return structured errors with a machine code, readable message, and field path where applicable. Conflicts SHALL return a conflict response; validation failures SHALL not create partial records.
 
@@ -703,6 +777,19 @@ With the login on, a write (the sign-in included) that a browser sends from anot
 Ending a sign-in (Sign out, Sign out other devices, a new password, Sign out everywhere, a removed member) SHALL also close the event streams opened under it. A new password, set by its owner or by an admin, ends the account's other sign-ins.
 The admin of the stack variables SHALL keep its username and password from there (409 `SET_BY_STACK`), nobody removes themselves or takes their own admin role (409 `OWN_ACCOUNT`), and a username in use answers 409 `USERNAME_TAKEN`.
 A server without the admin variables SHALL ask for nothing, as before it had a login, and answers the sign-in and the members routes with 409 `LOGIN_OFF`.
+
+**API-05** The server SHALL expose the athletes and who trained under `/api/v1`. Each write is one repeatable operation that answers the athlete after it (LIB-10).
+
+| Access | Routes |
+| - | - |
+| Any member | `GET athletes`, `PUT athletes/:id/loads`, `PUT` and `DELETE athletes/:id/levels/:key`, `POST athletes/:id/maxes`, `DELETE athletes/:id/maxes/:maxId`, `GET sessions` with `athleteId` (an id, or `none`), and `PUT athletes/:id` (the name) for an admin or the account that trains as that athlete. |
+| Fix the logbook | `PUT sessions/:id/athletes`, `POST sessions/athletes` for up to 200 ids. |
+| Admin | `POST athletes`, `DELETE athletes/:id` (which archives), `POST athletes/:id/restore`, and `athleteId` on `POST accounts` and `PATCH accounts/:id`, also for the admin of the stack variables. |
+
+Every member reads athletes and sets anyone's loads, levels and maxes, since one signed-in tablet trains two people.
+`GET athletes` answers every athlete, removed ones included, and who is linked to whom. An account's `athleteId` comes with its sign-in state (`GET login`), and a device remembers it for a start without a connection.
+Linking an account to an athlete that is not there answers 400 `UNKNOWN_ATHLETE`, and to one another account trains as 409 `ATHLETE_LINKED`.
+Without a login every route is everybody's, as before.
 
 # 12 GitHub Docker and Portainer deployment
 
@@ -841,7 +928,7 @@ Tests below define release gates at their applicable milestones. Unit tests use 
 | AT-33 | Import a workout whose Tabata block has a 10 s rest of its own after each movement and whose For time block has a timed stretch: its overview offers Edit and Duplicate, the editor shows the rests as rows and the stretch as timed, a changed rest and an added two-round group change the live summary by their exact time, and the saved workout reopens with both. Every bundled workout and 300 generated trees reopen and save with the same work, rounds and rests between works. | BLD-03/15, MOD-01 |
 | AT-34 | Start a session on device A and play into round 1. Device B, already on the library, shows "Session running on A" after a focus event without a reload. Continue here on B: the player opens paused with "Continued from A", the block, round and clock of A, and Resume continues at that clock. A's next save makes it show "Continued on B." and ignore Space. B finishes: exactly one session in the logbook, no live row, and A offers nothing after a reload. Hide the app mid-session: the other devices read it as paused. End a session too short to count: no live row remains. Take a session back on A: it asks first and B steps aside. | ENG-15, ENG-12, ENG-14, DAT-03 |
 | AT-35 | In the editor choose Metres and delete the amount: the kind and the field stay, and 25 saves as 25 m, while 1,5 km saves as 1.5 km. Delete and retype a men's level of a bundled levelled load, change kg to lb and switch Levels off: the women's amounts stay. Tap a movement suggestion: it is picked and the field keeps the focus. Type romanian deadlifts and leave the field: it reads Romanian Deadlifts, and it did not change while it was typed. Switch a pair draft to Solo and back: athlete B's movement returns. Leave the editor straight after an edit: the draft has it. | BLD-16, BLD-17, BLD-11 |
-| AT-36 | Play Fran at 1180 by 820: the station is headed "YOUR STATION", has no badge and no "Athlete A", and shows the target, the movement and the load in one row with the movement in the middle of the card. The context view's active row has three cells and the game plan no dash. At 390 by 844 the movement stands under the target. | UI-29, UI-04 |
+| AT-36 | Play Fran at 1180 by 820: the station is headed "YOUR STATION", has no badge and no "Athlete A", and shows the target, the movement and the load in one row with the movement in the middle of the card. The context view's active row has three cells and the game plan no dash. At 390 by 844 the movement stands under the target. With no athlete on lane A the load reads as written, every level with the women's amount in brackets, and with one it is that athlete's amount at their level alone. | UI-29, UI-04, LIB-11 |
 | AT-37 | From the library open the quick timer and set a Tabata of 2 rounds, 0:05 work and 0:05 rest: Start opens the player counting down, with no station, no Up next and no view switch, and the ring reads round 1 of 2, then 2 of 2. The Logbook lists "Tabata: 2 × 0:05 / 0:05", Repeat plays it again, and the library counts the workouts it counted before. An AMRAP timer lists two counted rounds with their times, the later on top, and loses the third when it is undone. A For Time timer stops on Done, and an EMOM shows no Done. A reload mid-timer restores it, and Start with other numbers plays those. | LIB-09, UI-30 |
 | AT-38 | The fun buttons are on by default. Switched off, a running session shows no horn button. Switch them on again: the button is there once the session runs, not on the ready screen, and nothing of the horn is loaded yet in a test build. H asks for `dj-airhorn.m4a` once, and further taps ask for nothing more. The clock reads what it read. In Silent mode the button is gone. | UI-31, AUD-11 |
 | AT-39 | With the fun buttons on, tap Just do it in a running session: the clip's file is asked for only then, `just-do-it.mov` in WebKit and `just-do-it.webm` elsewhere, and never the other. Its layer takes no pointer events, the clock runs on, and Pause under it still works. With reduced motion there is no Just do it button and no video element. | UI-32, ENG-11 |
@@ -853,11 +940,16 @@ Tests below define release gates at their applicable milestones. Unit tests use 
 | AT-45 | On a server with the login on, the library's address shows the sign-in screen and nothing of the household, with fields a password manager fills. A wrong password says so and keeps the username. After the sign-in the library shows, and still after a reload. Settings names the account and its role. A second device of the account, signed out from the first with Sign out other devices, shows the sign-in screen at its next load while the first stays signed in. Sign out starts the page over on the sign-in screen, and the household's cached library is gone from the device. | NFR-09, API-04, UI-35 |
 | AT-46 | The admin adds a member in Settings → Members, whose four switches start on, and leaves only Fix the logbook on. Signed in on another device, that member finds no New workout, Create with AI or Import, no Edit, Duplicate or Remove on a workout's page but Start and Export, the editor's addresses opening the workout's page and the library, no Members section, no backup, export or restore, and the authors list without New author. Requests forced past the page are answered 403 with the permission. A theme the member chooses shows on that device, stays through a reload, and never reaches the server or the admin's device. | API-04, UI-35, DAT-15 |
 | AT-47 | A member starts a pair session and the admin signs them out everywhere a minute in. The device learns of it from its next request: the training view shows no sign-in screen and the clock runs on to the end of the workout. Nothing of the session is on the server yet. Leaving the training view brings the sign-in screen, which says that one change waits, and after the sign-in the completed session is in the logbook without a refused upload. | UI-35, DAT-15, DAT-02, NFR-05 |
+| AT-48 | Add two athletes and put them on lane A and lane B from a library card. Start on that card begins the session with one tap. The stations carry the two names, a reload mid-session keeps them although the device's lineup was cleared meanwhile, and the logbook row names both. A household without athletes shows no lineup, plays under the names of the settings and logs a session that names nobody. | LIB-10, ENG-17, UI-36 |
+| AT-49 | Two devices, each with a lineup of its own. A session started on the first is continued on the second: its lanes read the first device's athletes there, the stored session names them, and the second device's own lineup is as it was. | ENG-17, ENG-15, UI-36 |
+| AT-50 | Three sessions were logged before any athlete existed. Assign two athletes to one of them on its row, then one athlete to the two listed under Nobody assigned. No row reads Corrected, the filter lists what each athlete trained, and a reload keeps it. | DAT-16, UI-36 |
+| AT-51 | With an athlete on lane A play Fran three times, in 4:00, 3:30 and 4:30, and a fourth time ended with Finish block after 20 s. Fran's page shows the best 03:30, the last results with the ended one marked, and a trend of three. After the block's cap is edited the best is gone and the earlier results read as an earlier version, and the next run is the best. | UI-38, DAT-16, DAT-05 |
+| AT-52 | In a pair session pick Heavy for the kettlebell swings on lane B: the station shows that weight alone, the other athlete still sees every level, and the next session after a reload shows it again. Add a one-rep max of 100 kg for the pause front squat on the athlete's page: its 60, 65 and 70 % read 60, 65 and 70 kg with the percentage beside. The logbook as CSV has one row for the session, with both athletes. | LIB-11, UI-37, DAT-17 |
 
 # 15 Where things stand
 
-Recorded 21 December 2026, plan version 1.30.
-All P0 requirements and the 47 acceptance scenarios are implemented with automated tests at their applicable layers.
+Recorded 21 December 2026, plan version 1.31.
+All P0 requirements and the 52 acceptance scenarios are implemented with automated tests at their applicable layers.
 The detailed change history lives in the git log, the release notes under `docs/releases/` and `docs/validation.md`.
 
 **Releases.**
@@ -940,20 +1032,31 @@ A review of the whole codebase in eight areas (engine and compiler, household se
 - SQLite schema version 5 (`accounts and sign-ins`). An image of 1.9.x refuses it, so going back needs the pre-migration backup.
 - A test scope named `login-…` is a household with the login on (docs/development.md).
 - The design and the decisions behind it are in [docs/plans/household-login.md](docs/plans/household-login.md).
-- Planned for the same release and not started: athletes as household members, picked at Start and named on each session, with bests and history (#5), load levels (#8), one-rep maxes (#7) and the logbook as CSV (#12). The plan is [docs/plans/athletes.md](docs/plans/athletes.md).
+- Athletes (LIB-10, LIB-11, ENG-17, DAT-16, DAT-17, API-05, UI-36 to UI-38, AT-48 to AT-52, issues #5, #7, #8 and #12): the people of the household who train, with or without a login, behind an Athletes icon in the header and each with a page of their own. On a server an account links to one athlete (Settings → Members, Trains as).
+- Who trains is remembered per device and shown beside every Start, which stays one tap. A session keeps it from its start through a reload, a recovery and a hand-over, and the logbook names it, filters by it and assigns it to sessions logged before.
+- A workout's page shows each athlete's best, last results and trend per scored block. A block is compared by the work it compiles to, so editing it starts its bests anew and saving it again does not.
+- A levelled load shows the level the lane's athlete chose, a percentage shows as the weight it comes to from their one-rep max, and a solo station shows its athlete's amount.
+- The logbook downloads as a CSV file, for the household in Settings → General and per athlete on their page.
+- With no athlete the app is as it was: the lanes of the settings, no lineup, sessions that name nobody.
+- SQLite schema version 6 (`athletes, who trained, block signatures`) and JSON export format version 2. IndexedDB stays at version 3, so a page loaded before the upgrade keeps storing its session (NFR-13).
+- The header has a fourth action, and on a phone the wordmark is a size smaller to make room for it.
+- The line under the title of the settings page is one line in every section, so the sections and cards below never move.
+- Left out of this release by decision: a sessions-per-week chart, estimating a max from logged sets (no load is logged), and bests on the finish screen.
+- The design, with what was built otherwise than planned, is in [docs/plans/athletes.md](docs/plans/athletes.md).
 
 **Schema and storage versions today.**
 
-- Workout model `schemaVersion` 2, workout file `formatVersion` 3 (`openwod.workout`), pack `formatVersion` 1, JSON export `formatVersion` 1.
-- SQLite schema version 5: migration 2 added household settings, migration 3 (`deleted sessions`) the `deleted_sessions` tombstone table, migration 4 (`live sessions`) the `live_sessions` table of ENG-15, and migration 5 (`accounts and sign-ins`) the `accounts` and `sign_ins` tables of NFR-09.
-- IndexedDB version 3, which adds the `deletedSessions` store to version 2's `workouts`, `master` and `sessions`.
+- Workout model `schemaVersion` 2, workout file `formatVersion` 3 (`openwod.workout`), pack `formatVersion` 1, JSON export `formatVersion` 2 (version 1, from before athletes, still restores).
+- SQLite schema version 5: migration 2 added household settings, migration 3 (`deleted sessions`) the `deleted_sessions` tombstone table, migration 4 (`live sessions`) the `live_sessions` table of ENG-15, migration 5 (`accounts and sign-ins`) the `accounts` and `sign_ins` tables of NFR-09, and migration 6 (`athletes, who trained, block signatures`) the `athletes` table, the columns `athletes`, `athlete_a`, `athlete_b` and `signatures` of `sessions`, and `accounts.athlete_id` (DAT-16).
+- IndexedDB version 3, which adds the `deletedSessions` store to version 2's `workouts`, `master` and `sessions`. Since 1.10.0 the `master` store holds the athletes as a second row, and the `meta` store the changes to athletes that wait to go up, under `athlete-ops` (DAT-16).
 - Editor drafts live in `localStorage` under `openwod.drafts.v2` since 1.5.3, moved once from `openwod.drafts.v1`.
 - The quick timer's numbers live in `localStorage` under `openwod.quick-timer.v1`, in this browser only.
 - The stations' zoom lives in `localStorage` under `openwod.stage-zoom.v1`, in this browser only (UI-33).
 - The sessions that ended on this device without a record, the last twenty, live in `localStorage` under `openwod.ended.v1` since 1.9.1 (ENG-12).
 - A session's checkpoint keeps the block's time of each counted round (the laps of UI-30) as an optional field, so a checkpoint of an earlier build still restores.
-- An image of 1.9.x or older refuses a database migrated to version 5, so going back needs the pre-migration backup the server writes under `/data/backups/`.
+- An image of 1.9.x or older refuses a database migrated to version 5 or 6, so going back needs the pre-migration backup the server writes under `/data/backups/`.
 - The sign-in state of a device lives in `localStorage` under `openwod.account.v1`, and the settings a member keeps for one device under `openwod.preferences.own` (DAT-15).
+- Who trains on a device lives in `localStorage` under `openwod.lineup.v1`, with the account that stored it (UI-36).
 
 **Open gates on the user's side.**
 
@@ -973,7 +1076,8 @@ Every other idea is a GitHub issue with the `enhancement` label (`gh issue list 
 - The user tags and releases. Since 16 November 2026 Claude may commit finished, verified work on `main` by itself, as co-author, and does not push.
 - Release images are built by the GitHub release workflow, and a local multi-architecture push is an emergency exit only. The workflow also creates the GitHub Release and never overwrites an existing one.
 - No runtime cloud service, no analytics and no cloud AI (NFR-11).
-- The login is switched on by the admin variables and off without them (DEP-20). Accounts are household members, and athlete profiles stay a separate thing (section 6.2).
+- The login is switched on by the admin variables and off without them (DEP-20). Accounts are household members, and athlete profiles stay a separate thing (section 6.2): an account links to one athlete, and an athlete needs no account (LIB-10).
+- An athlete is changed by small repeatable operations, never as a whole record, and a session's lineup is fixed at its start like its start time (LIB-10, ENG-17).
 - The server is authoritative and each device is a cache with an outbox. Session events ride along with the finished session rather than streaming, and only the running session's checkpoint is mirrored to the server for a hand-over (ENG-15). The remote (ENG-16) is relayed between open connections and never stored.
 - Local browser tests run with `--project=firefox --project=webkit`, since headless Chromium fails locally while CI uses Chromium; `npm run test:e2e:changed` and `npm run test:e2e:area` run what a change reaches. A push runs the browser tests its changes reach, every Monday and every manual run run them all, and a release runs what its tagged commit changes since the last green Check of `main`, which for a commit of version and notes is nothing (docs/development.md, "Running what a change reaches" and "Cutting a release"). Push the work, wait for green, then tag. Temporary specs go in `tests/e2e/zz-*.spec.ts` and are deleted afterwards.
 - Timing is verified under the injected clock and by the production smoke, and the real-duration 60-minute run is no release gate.
@@ -985,7 +1089,7 @@ Every other idea is a GitHub issue with the `enhancement` label (`gh issue list 
 - The first 277 bundled records keep the ids they shipped with (`push-up` for Push-Ups). A record added from 1.8.0 on has the slug of its name as its id (`diamond-push-ups`), which is the id the app gives a household's own record of that name.
 - A session counts as done when it finishes or reaches 80 % of a timed or capped workout.
 - The working title is gone for good, and `npm run check` guards against its return.
-- Requirement IDs are never renumbered. New ones are appended after the highest: the next free IDs are API-05, AUD-12, BLD-18 (BLD-13 reserved for the generator), DAT-16, DEP-21, ENG-17, LIB-10, MOD-06, NFR-15, SHR-08, UI-36 and AT-48.
+- Requirement IDs are never renumbered. New ones are appended after the highest: the next free IDs are API-06, AUD-12, BLD-18 (BLD-13 reserved for the generator), DAT-18, DEP-21, ENG-18, LIB-12, MOD-06, NFR-15, SHR-08, UI-39 and AT-53.
 - Out of scope: teams of three or four athletes, celebrity or Australian voices, and default loads on movement records.
 - Markdown style: one sentence per line and no semicolons.
 

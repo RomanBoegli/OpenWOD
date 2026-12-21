@@ -402,7 +402,11 @@ test.describe('what is kept for an athlete', () => {
     await stored(page);
     await page.goto('/#/wod/fran');
     await expect(page.getByRole('button', { name: 'Light, 15 kg. Change level' }).first()).toBeVisible();
-    await page.goBack();
+    // The solo station reads the same: her amount at her level, alone, where it read every level with the women's in brackets.
+    await page.goto('/#/wod/fran/play'); await ready(page);
+    await expect(page.getByRole('region', { name: 'Station' }).getByRole('button', { name: 'Light, 15 kg. Change level' })).toHaveText('L15 kg');
+    await page.goto(ATHLETES);
+    await list(page).getByRole('link', { name: 'Anna', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Anna' })).toBeVisible();
     await page.getByRole('button', { name: 'Clear the level for Thrusters' }).click();
     await expect(page.getByText('No level picked yet.')).toBeVisible();

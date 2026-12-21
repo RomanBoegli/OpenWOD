@@ -112,6 +112,11 @@ An admin may make another member an admin.
 - Behind a reverse proxy, set `TRUST_PROXY` to the proxy's address rather than `true`.
   The server allows five wrong passwords per address and username in 15 minutes, and counts the address the proxy reports only when it trusts that proxy.
 - The static site has no server and no login.
+- Athletes are the people who train, and an athlete needs no login: a guest or a child trains without one.
+  Under Settings → Members, Trains as links a member to an athlete, so a device they sign in on starts with them on lane A.
+  Every member reads the athletes and sets anyone's loads, load levels and one-rep maxes, since one signed-in tablet trains two people.
+  Adding, renaming and removing athletes is an admin's, and a member also renames the athlete they train as.
+  Saying who trained in a session already logged needs Fix the logbook.
 
 Removing the two variables switches the login off again and keeps the members for the next time.
 
@@ -174,6 +179,9 @@ A phone used as a remote for a running session (the Remote button in the trainin
 It uses event streams under `/api/v1`, so a reverse proxy in front must not buffer responses of type `text/event-stream`; the server asks for that with `X-Accel-Buffering: no`.
 The phone must reach the server by the same address the tablet uses, and on an iPhone a scanned code opens in Safari, where a certificate of your own has to be trusted as on every other device.
 Preferences such as names, theme and sound are the household's and follow every device (DAT-12).
+The athletes of the household live in the database as well, each with their load levels and one-rep maxes, and every session says who trained.
+The JSON export carries them.
+Who trains on a device, lane A and lane B, is that device's own and is kept in its browser.
 With the [login](#login) on, the members and the devices each is signed in on live in the database too: passwords as scrypt hashes, sign-ins as the hash of a random token.
 The JSON export never carries them, and a restore from it leaves them as they are.
 
@@ -218,6 +226,8 @@ After the confirmation it replaces the household's whole library, for every devi
 With the [login](#login) on, restoring is for admins, and it changes neither the members nor who is signed in.
 The server first writes a copy of the current database under `/data/backups/`, named `pre-restore-<timestamp>.sqlite`, and then replaces everything in one transaction, so an invalid file or a failure changes nothing.
 A file written by a newer OpenWOD is refused with a request to update first.
+An export written before 1.10.0 (format version 1) restores as before and leaves the household without athletes.
+The athletes are replaced with the rest, and a member who trained as an athlete the backup does not hold trains as nobody until an admin links them again.
 The same restore is `POST /api/v1/import/restore` with the export as the body.
 
 ## Restore into a fresh stack
@@ -250,6 +260,10 @@ Watch the container logs for the line `Database migrated.` and the health check 
 Schema version 4 adds the table `live_sessions` for the hand-over between devices and changes no existing table.
 Schema version 5 adds the tables `accounts` and `sign_ins` for the [login](#login) and changes no existing table.
 An upgrade to it locks nobody out: the login stays off until both admin variables are set.
+Schema version 6 adds the table `athletes`, four columns to `sessions` (who trained, and a signature of each scored block, by which bests are compared) and one to `accounts`.
+It signs the sessions already stored inside the migration, so on a logbook of some thousand sessions the first start takes a moment longer before the health check turns healthy.
+Sessions logged before stay without athletes until somebody assigns them in the logbook.
+The JSON export is at format version 2 from 1.10.0 on, which an older OpenWOD refuses to restore.
 A running player is not interrupted by a redeploy: its assets are content-hashed and already loaded, and the session is checkpointed on the device.
 Still, finish the session first when you can.
 
@@ -274,7 +288,7 @@ If the schema is newer than that image supports, the old image refuses to start 
 Then restore the matching pre-migration backup from `/data/backups/` as above.
 Schema version 4 is such a case: a 1.5.x image supports schema version 3 at most and refuses a database that a newer image has migrated.
 Going back to 1.5.x therefore needs the backup the server wrote by itself before that migration, `/data/backups/pre-migration-v3-to-v4-<timestamp>.sqlite`.
-Schema version 5 is another: a 1.9.x image supports schema version 4 at most, and going back to it needs `/data/backups/pre-migration-v4-to-v5-<timestamp>.sqlite`.
+Schema versions 5 and 6 are another, and both arrive with 1.10.0: a 1.9.x image supports schema version 4 at most, and going back to it needs `/data/backups/pre-migration-v4-to-v6-<timestamp>.sqlite`.
 Anything written after that migration is lost by that restore, so decide knowingly.
 
 Stopping or recreating a stack keeps its named volume.

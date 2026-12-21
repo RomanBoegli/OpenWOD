@@ -19,8 +19,8 @@ Nothing is installed globally.
 | `apps/web/` | React app: library, overview, editor, player, logbook, settings (one file per section under `src/settings/`), the household data layer under `src/data/` (API client, IndexedDB, outbox, checkpoints, session lock, the hand-over between devices), theme, audio, wake lock. |
 | `apps/server/` | Fastify: the household API over SQLite (`db.ts` migrations, `store.ts`, `routes.ts`), configuration, health, and the built app. |
 | `packages/domain/` | TypeBox schema (the single source for types, validators and published JSON Schemas), YAML exchange, compiler, outline, difficulty, library summaries and filters, editor builder model, load formatting, the generated workout bundle. |
-| `packages/engine/` | Pure session state machine with an injected clock. |
-| `packages/household/` | The household's rules as `class Household` over the synchronous `HouseholdTables` port, implemented by the server's SQLite store and the browser's `local-backend.ts`, plus the `openwod.export` document with its validation for restore. |
+| `packages/engine/` | Pure session state machine with an injected clock, the session record with the one reading of a score (`records.ts`), and the bests computed from logged sessions (`bests.ts`). |
+| `packages/household/` | The household's rules as `class Household` over the synchronous `HouseholdTables` port, implemented by the server's SQLite store and the browser's `local-backend.ts`, plus the `openwod.export` document with its validation for restore, the athletes with their operations (`athletes.ts`, `athlete-loads.ts`) and the logbook as CSV (`csv.ts`). |
 | `workouts/` | The workout registry: one hand-written `.wod.yaml` per workout, in a folder per bundled collection (`collection.yaml` names it). `npm run workouts:bundle` regenerates `packages/domain/src/generated/bundled.ts`, and `npm run check` fails when it is stale, a file is invalid, or a movement name is not in the catalogue. See [workouts/README.md](../workouts/README.md). |
 | `schemas/` | Generated JSON Schemas. `npm run schemas:generate` after editing the schema. |
 | `tests/` | Unit tests (Vitest, including the server and store against an in-memory database), browser tests (Playwright: one spec per area sharing `e2e/helpers.ts` and the scope fixture in `e2e/fixtures.ts`, plus the screenshot pass) and the production smoke test. Configs live beside them. |
@@ -50,14 +50,14 @@ The `api` fixture signs in as that admin before its first call, and `api.as(user
 Every `page.goto` of a test waits until the app has drawn the screen of the address it went to (`waitsForItsScreen` in `tests/e2e/fixtures.ts`, against a mark the test build writes): a change of the address alone is finished for the browser before the screen has changed, and an assertion right after it could be answered by the screen that is leaving. A page a test opens in a context of its own is wrapped with the same function.
 Do not edit a source file while a browser run is under way: the development server reloads the pages of the tests in it.
 The static projects (`static-chromium`, `static-firefox`, `static-webkit`) run against a `static-test` dev server on port 5175 with no API behind it.
-They rerun the player, editor, settings, tabs, library, recovery and quick-timer specs, without the tests tagged `@layout` (pure geometry, which the server shape measures in three engines and `static/session-layout.spec.ts` in the static one), and add `tests/e2e/static/` (library, cards, packs, history, backup, migration, strings, settings, session layout, time fields), and `serverOnly()` from `e2e/fixtures.ts` skips a test that needs the API.
+They rerun the player, editor, settings, tabs, library, recovery, quick-timer and athletes specs, without the tests tagged `@layout` (pure geometry, which the server shape measures in three engines and `static/session-layout.spec.ts` in the static one), and add `tests/e2e/static/` (library, cards, packs, history, backup, migration, strings, settings, session layout, time fields), and `serverOnly()` from `e2e/fixtures.ts` skips a test that needs the API.
 `tests/unit/local-backend.test.ts` runs the shared household suite against IndexedDB through `fake-indexeddb`.
 The production smoke takes `OPENWOD_PRODUCTION_MODE=static` for the static site, for example `OPENWOD_PRODUCTION_URL=http://127.0.0.1:4173/ OPENWOD_PRODUCTION_MODE=static npm run test:production` against `preview:static`.
 WebKit stands in for Safari's engine. `SCREENS=1 npx playwright test --project=webkit tests/e2e/screens.spec.ts` captures a screenshot set of every screen in both themes for visual review; without `SCREENS=1` that spec is no part of a run or of its listing.
 
 ### Running what a change reaches
 
-The suite is 152 tests in the server shape and 108 in the static one, per engine, and few changes can break all of them.
+The suite is 175 tests in the server shape and 122 in the static one, per engine, and few changes can break all of them.
 `scripts/e2e-areas.ts` sorts the specs into five areas (player, editor, library, settings, household) and `select` turns a list of changed files into the specs to run:
 
 - Documentation, release notes, the version number alone, unit tests, the production smoke, packaging files and the other workflows: nothing.

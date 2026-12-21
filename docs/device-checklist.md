@@ -63,6 +63,19 @@ Record the device, OS version, browser and the result of each line in the releas
 - [ ] Sign the member out everywhere from the admin's device while they train: their clock runs on, and after the workout the sign-in screen says one change waits. After the sign-in the session is in the logbook once (AT-47).
 - [ ] Start the tablet with Wi-Fi off: the library shows and a workout starts, signed in as before.
 
+## Athletes
+
+- [ ] The header on the iPhone: the wordmark, the way back and four actions in one row, in portrait, on an inner page (UI-37).
+- [ ] Add two athletes on the phone: the name field does not zoom the page, and the list shows them at once.
+- [ ] On the tablet's ready screen, change who trains with wet hands and at arm's length: each name is hit at the first try, and picking the other lane's athlete swaps the two (UI-36).
+- [ ] Start from a library card with one tap: the stations carry both names (AT-48).
+- [ ] Mid-workout, tap a load with three levels and pick one, with wet hands: it shows alone, the clock does not stop, and nothing else on the stage moves (AT-52).
+- [ ] Tap the chosen level again and pick another: the other levels come back in place.
+- [ ] Continue the session on another device: the lanes keep their names there (AT-49).
+- [ ] On an athlete's page on the phone, add a one-rep max of 62,5 with the phone's keypad (a comma, where the keypad has one) and pick the day: the max shows, and a percentage in a workout reads as a weight.
+- [ ] Download the logbook as CSV on the iPhone and open it in Numbers: the dates, the names and the active time read as such, and no cell is a formula.
+- [ ] With the tablet's Wi-Fi off, change an athlete's loads: it shows at once and is on the other device after the Wi-Fi is back.
+
 ## Household
 
 - [ ] Save a workout on one device and see it on another within a reload.

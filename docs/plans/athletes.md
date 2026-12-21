@@ -1,14 +1,12 @@
 # Plan: athletes, with bests, loads and CSV (release 1.10.0)
 
-## For the session that implements this
+Planned on 21 December 2026 and built that day, in nine commits on `main` that each leave the app working.
+The requirements are in AGENT.md (LIB-10, LIB-11, ENG-17, DAT-16, DAT-17, API-05, UI-36 to UI-38, AT-48 to AT-52), and this file keeps the reasons.
+Where the build chose otherwise than the plan, "As built" at the end says so.
+The plan was checked against the code by a second reading before it was written, and the points it found are folded in: the bests rule for an AMRAP, the block signature, `roundLoad`, no IndexedDB version bump, no new outbox kind, no revision bump on assigning, the lineup fixed at the first save.
 
-- Planned on 21 December 2026 and approved for implementation in a new session. Nothing of it is built yet.
-- State of the repository then: `main` at `962f179`, pushed. The household login is built and documented (`docs/plans/household-login.md`), the version is still 1.9.1, and `docs/releases/v1.10.0.md` and the validation record hold the login's part of 1.10.0.
-- This file is the plan. Keep it in step with what is built, and add an "As built" section at the end, as `docs/plans/household-login.md` has.
-- Read before writing code: `AGENT.md` (the normative spec: requirement IDs are appended, never renumbered, one sentence per line, no semicolons), `docs/development.md` (checks, the browser suite, dependencies), and the login's code for the patterns this plan reuses (`apps/server/src/access.ts`, `apps/web/src/data/auth.ts`, `apps/web/src/settings/MemberSettings.tsx`, `tests/e2e/login.spec.ts` with `test.use({ login: true })`).
-- Working rules, also in the project memory: commit finished, verified work on `main` and do not push. Local browser tests with `--project=firefox --project=webkit`, new ones repeated and under load, the whole suite left to GitHub. Do not edit a web source file while a browser run is under way. No new dependency without the audit in `docs/development.md`. Colours from the accent tokens only. Load the `dataviz` skill before writing `Sparkline.tsx`.
-- Not yet done from the login and still open before the tag: `scripts/rehearse-restore.sh` has to pass once in its Docker stack, and the version bump.
-- This plan was checked against the code by a second reading before it was written. The points it found are already folded in (the bests rule for an AMRAP, the block signature, `roundLoad`, no IndexedDB version bump, no new outbox kind, no revision bump on assigning, the lineup fixed at the first save).
+Still open before the 1.10.0 tag: `scripts/rehearse-restore.sh` has to pass once in its Docker stack (its steps passed by hand against the server from source, with an athlete and a linked member), the version bump, and the device checklist.
+Issues #5, #7, #8 and #12 are closed with a comment once the work is pushed.
 
 ## Context
 
@@ -191,3 +189,26 @@ The release can be cut after any step from 5 on.
 - Every existing spec stays green unchanged, since with no athlete the app behaves as today. The affected areas run locally, the whole suite on GitHub.
 - Looked at by screenshot: the header with its fourth icon at 320 and 390 px, the lineup control, the athlete's page on a phone and a tablet, the level picker inside the training view.
 - By hand on the owner's iPhone and iPad: changing the lineup and a level with wet hands and at arm's length.
+
+## As built
+
+- **File names.** The control beside Start is `LineupControl.tsx`, not `Lineup.tsx`: beside `lineup.ts` the two differ by case alone, which the Mac's file system cannot tell apart.
+- **The signature reads the compiled plan, not the tree.** The editor saves the same work in another layout (a single task becomes a list of one), so a signature of the tree changed for five bundled workouts on a save that changed nothing, and would have reset their bests. A block is signed by what it compiles to: format, cap, rounds and turns, and every step with its timing, movements, targets and loads. Left out besides names, notes and ids: the rest after the block, the wait for Ready, and whether an AMRAP counts reps. A unit test holds every bundled workout to it through an editor round trip.
+- **An edited block's earlier results** are found by the block's id or, since the editor gives a saved block a new id, by its place among the scored blocks. They are listed as "earlier version" and never count.
+- **No backfill in the static shape.** A session without signatures is signed when it is listed, from the snapshot it carries. That also covers a session a page from before the upgrade stores after the upgrade, which a backfill at the first start would have missed. On the server the backfill runs inside migration 6 (a `then` step of the migration, in its transaction), so it is all there or not at all.
+- **A percentage of a max** rounds to the nearest 2.5 kg or 5 lb (`percentOfMax`), which is what plates make. `roundLoad` rounds a kilogram value to whole kilograms, which suits a converted Rx weight and not a bar. Under 20 kg it is `roundLoad`.
+- **Routes.** A max is removed at `DELETE athletes/:id/maxes/:maxId`. An assignment names athletes by id (`{ A, B }`, null for nobody) and the household writes their names, so a device cannot write a name of its own. Linking answers `UNKNOWN_ATHLETE` or `ATHLETE_LINKED`: an athlete is one account's at most.
+- **One call for every operation.** `Backend.athleteOp(operation)` takes the operation, and `remote.ts` maps it to its route. The household checks it (`parseAthleteOp`), so both shapes refuse the same things.
+- **The level picker** also answers the first choice: while nothing is chosen every level shows as written, and a tap on one chooses it.
+- **The lineup** also shows on the athletes' page, and on the finish screen beside Train again, which starts a new session with it.
+- **The logbook's assign dialog** shows lane B only where a session may be a pair's: the list does not say how many trained, so it goes by the workout in the library and by who is assigned already.
+- **CSV.** The active time is written as `0:12:34`, which a spreadsheet reads as a duration where `12:34` would be a time of day. The date is the device's local time. The file starts with a byte-order mark, so a spreadsheet reads it as UTF-8.
+- **The header on a phone.** Four actions did not fit beside the wordmark at 320 and 390 px. The wordmark and its mark are a size smaller under 620 px, the buttons narrower, and a test measures the room that is left.
+- **The movement picker** (`MovementPicker.tsx`) takes no "add to the catalogue" in the max form: a max keeps the name it was given.
+- **Stored signal for tests.** The app's root carries `data-athlete-changes`, the number of changes to athletes not yet stored. A browser test waits for zero before it reloads.
+- **Tests.** The load tests are in `tests/unit/loads.test.ts`, where the earlier ones are. AT-52 carries the CSV, and a further browser test walks an athlete's page.
+- **Asked for meanwhile by the owner:** the line under the title of the settings page is one line in every section (a commit of its own).
+
+## Verification as run
+
+Recorded in `docs/validation.md` under "Athletes, 21 December 2026".

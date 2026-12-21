@@ -184,6 +184,7 @@ The QR code of the remote's address is drawn by `uqr`, the one dependency this a
 The household server asks for a sign-in when `ADMIN_USERNAME` and `ADMIN_PASSWORD` are set (NFR-09, DEP-20), and for nothing without them.
 `Store.ensureAdmin` creates the admin they name at every start, or renames it and hashes its password again when the variables changed, and from then on `store.loginRequired` is true.
 Accounts and sign-ins are two tables of the server's database (migration 5) and plain SQL in `apps/server/src/store.ts`, like the settings and the live sessions: no part of the `Household` core, of the JSON export or of its restore, and unknown to the static shape.
+An account may link to one athlete (`accounts.athlete_id`, migration 6), which is the only thing a restore changes about an account: a link to an athlete the backup does not hold is cleared.
 
 `apps/server/src/auth.ts` holds what needs no route: scrypt hashes from `node:crypto` with their cost stored beside them and computed off the event loop, a random token of 32 bytes whose SHA-256 is all the database keeps, the cookie (`openwod_sid`, `HttpOnly`, `SameSite=Strict`, `Path=/api/v1`, 400 days, `Secure` over HTTPS), and a sliding-window limiter in memory.
 The login adds no dependency.
@@ -203,6 +204,48 @@ A server that asks for a sign-in refuses nothing for good (DAT-15): the outbox h
 While signed out the outbox, the live-session poll and the event streams rest, and the `signin` event of `authEvents` starts them again.
 Each outbox item carries the account that queued it, so a 403 under another account's sign-in leaves it queued for its author.
 `useSharedPreferences` keeps the fields a member without the settings permission changed for that device alone (`openwod.preferences.own`) and lays them over the household's settings at every pull.
+
+## Athletes
+
+The athletes of a household (LIB-10, LIB-11) are an entity of the household core, in both shapes: `packages/household/src/athletes.ts` holds the record, its schema and its operations.
+An athlete is never written as a whole record.
+Every change is one small operation (create, rename, set loads, archive and restore, set and clear a level, add and remove a max), and `applyAthleteOp` applies it the same way on the server, in the browser's own library and on screen, returning the same object when nothing changed.
+Each operation can be repeated without harm, so two devices never conflict and a retry never doubles anything.
+They are not master data, for four reasons: a master-data write needs the library permission, a tab from before the upgrade would drop a field it does not know, a removal does not survive `mergeMasterData`, and levels and maxes need writes per key.
+
+Storage follows the shape.
+On the server migration 6 adds the table `athletes`, and in the browser the athletes are one more row of the existing `master` store.
+IndexedDB stays at version 3 on purpose: a new version would close the database under a page that was loaded before the upgrade, which then could not store the session it is running (NFR-13).
+For the same reason one athlete's sessions are found by walking the session list with a filter and not through a new index, and operations that wait for the server are kept in the `meta` store under a key of their own (`apps/web/src/data/use-athletes.ts`) and not in the outbox, where a page from before the upgrade deletes a kind it does not know as uploaded.
+
+A session says who trained (ENG-17): `SessionRecord.athletes` names lane A and lane B by id and by the name each had at the start.
+`use-workout.ts` fixes it exactly as it fixes `startedAt`: taken from the device's lineup at the first save, kept in the checkpoint, restored from it, and reset by Train again.
+A session restored without it stays unassigned.
+The checkpoint type, the `LiveCheckpoint` wire type and the server's strict checkpoint schema gained the field together, since that schema refuses what it does not know and a field left out would have broken every hand-over.
+`Household.putSession` copies fields by name, so it copies the athletes too, tidied and never refused (`sanitiseSessionAthletes`), because a refused upload is lost.
+SQLite keeps the lanes as JSON and as two plain columns to filter by.
+Assigning athletes to a logged session (`assignSessions`) writes those columns and nothing else: no revision, no correction.
+
+Who trains on a device is that device's own (`apps/web/src/lineup.ts`): two athlete ids in `localStorage`, tagged with the account that stored them, so a tablet several people sign in on starts each of them on lane A.
+`LineupControl.tsx` is the control beside Start.
+The lanes are labelled through `laneLook`: before Start by the device's lineup, afterwards by the session's own, and by the names of the settings where nobody is picked.
+
+Loads are drawn for the athlete on the lane.
+`packages/domain/src/prescription.ts` has `roundLoad`, taken out of `convertLoad`, and `resolveLoad`, which picks the chosen level or the nearest one a load has and turns a percentage into a weight when a one-rep max is known (`percentOfMax`, to the nearest 2.5 kg or 5 lb).
+`packages/household/src/athlete-loads.ts` finds an athlete's level and max for a movement through the catalogue as it is now, so a merged or renamed movement needs no rewrite.
+One closure, `loadOf(role, prescription)` from `apps/web/src/load-view.ts`, answers how a load reads, and every place that draws one asks it: the stations and block lists through `StageLook`, the game plan, the remote's view and the workout's page.
+The level picker is the load itself (`LevelChip.tsx`).
+
+Bests (UI-38) are computed, never stored.
+`packages/engine/src/bests.ts` takes the sessions of one workout and one athlete and answers per scored block the best, the last results and the trend.
+A result is compared only with results of the same work, told by a signature (`packages/domain/src/signature.ts`): a short hash of what the block compiles to, without names, notes, ids and what follows the block.
+It reads the compiled plan and not the tree, because the editor saves the same work in another layout, and a save would otherwise reset a best.
+The household signs every session's scored blocks when it stores it, migration 6 signs the sessions already stored inside its own transaction, and the browser signs a session without signatures when it lists it.
+`sectionScore` in `packages/engine/src/records.ts` is the one reading of a result, for the logbook, the finish screen, the bests and the CSV.
+`Sparkline.tsx` draws the trend and the history of a max in the theme's own tokens.
+
+The CSV (DAT-17) is `packages/household/src/csv.ts`, pure text: every cell quoted, and a cell that starts like a formula written as text.
+It is fed by paging through `backend.listSessions`, so one path serves both shapes.
 
 ## Two deployment shapes
 

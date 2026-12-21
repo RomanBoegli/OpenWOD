@@ -64,6 +64,7 @@ Pick a session from the library, press Start, and put the phone down.
 - [x] **Your phone as a remote**: with the household server, scan a code and tap Done, Switch or Pause from the floor while the session stays on the tablet
 - [x] **Signed releases**: every image and download is signed by GitHub, so you can check that what you run is what was built here
 - [x] **A login for the household**: on your own server every family member signs in with their own name, and you decide who may change the library, the logbook and the settings
+- [x] **Athletes**: say who trains, and each of you gets your own bests with a trend, your load level per movement, your one-rep maxes and your logbook as a spreadsheet file
 - [x] **No cloud, no third-party account, no tracking**
 
 > [!NOTE]
@@ -131,6 +132,21 @@ A workout under way never waits for a sign-in.
 Forgot the admin's password? Change `ADMIN_PASSWORD` and redeploy.
 A member's password is set anew by an admin under Settings → Members.
 The details, a reverse proxy and what a backup holds are in [Login](docs/deploy.md#login).
+
+### Athletes
+
+Add the people who train under the Athletes icon in the header. An athlete needs no login, so a guest or a child trains too.
+
+1. Open Athletes and add each person, with whose loads they are shown: the men's or the women's.
+2. Beside any Start, tap the names to say who is on lane A and lane B. The device remembers it, and Start stays one tap.
+3. Train. The stations carry your names, and the logbook says who trained.
+
+From then on a workout's page shows each athlete's best, last results and a trend for every scored block.
+Tap a load that has levels to pick yours, and it shows alone from then on.
+On your own page, add a one-rep max and every percentage of it shows as a weight.
+Your page also has your totals, your recent sessions and your logbook as a CSV file. The whole household's is under Settings → General.
+Sessions from before can be assigned in the logbook, one by one or all the unassigned at once.
+With the login on, Settings → Members links a member to the athlete they train as.
 
 ### On a phone or tablet
 

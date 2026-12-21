@@ -3,7 +3,8 @@
 # save a workout, download a consistent backup, destroy the stack and its volume, bring an empty stack up,
 # copy the backup into the volume, start, and check the workout is back. Exits non-zero on any mismatch.
 # The stack runs with the login on (NFR-09, DAT-15): the backup is an admin's, so the member added before it signs in
-# to the restored stack, while the cookie of the stack that was destroyed opens nothing.
+# to the restored stack, while the cookie of the stack that was destroyed opens nothing. The member trains as an athlete
+# (LIB-10, DAT-16), and both the athlete and the link come back with the backup.
 set -eu
 export ADMIN_USERNAME=admin
 export ADMIN_PASSWORD=rehearsal-password
@@ -33,10 +34,11 @@ sign_in() {
 }
 status_of() { curl --silent -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE$1"; }
 
-echo "2. Sign in as the admin, add a member, and save a workout through the API"
+echo "2. Sign in as the admin, add an athlete and a member who trains as them, and save a workout through the API"
 test "$(curl --silent -o /dev/null -w '%{http_code}' "$BASE/workouts")" = "401"
 sign_in "$ADMIN_USERNAME" "$ADMIN_PASSWORD"
-curl --fail --silent -b "$JAR" -H 'content-type: application/json' --data '{"name":"Kim","username":"kim","password":"kims-password"}' "$BASE/accounts" >/dev/null
+curl --fail --silent -b "$JAR" -H 'content-type: application/json' --data '{"id":"rehearsal-athlete","name":"Kim"}' "$BASE/athletes" >/dev/null
+curl --fail --silent -b "$JAR" -H 'content-type: application/json' --data '{"name":"Kim","username":"kim","password":"kims-password","athleteId":"rehearsal-athlete"}' "$BASE/accounts" >/dev/null
 cat > "$WORK/workout.json" <<JSON
 {"document":{"schemaVersion":2,"id":"rehearsal","revision":1,"title":"Rehearsal","equipment":[],"participants":1,"prepMs":10000,"sections":[{"id":"s","title":"Main","format":"timedCircuit","transitionAfter":"manualReady","body":{"id":"seq","type":"sequence","children":[{"id":"t","type":"timed","durationMs":30000,"assignments":{"A":{"name":"Burpees"}}}]}}]}}
 JSON
@@ -63,9 +65,13 @@ docker run --rm -v "${PROJECT}_openwod-data:/data" -v "$WORK:/in" alpine sh -c '
 HTTP_PORT=$PORT $COMPOSE start >/dev/null
 wait_ready
 
-echo "6. Check the workout and the member are back, and that no sign-in came with the backup"
+echo "6. Check the workout, the member and their athlete are back, and that no sign-in came with the backup"
 test "$(curl --silent -o /dev/null -w '%{http_code}' -b "$WORK/old-cookies" "$BASE/workouts")" = "401"
 sign_in kim kims-password
 TITLE="$(curl --fail --silent -b "$JAR" "$BASE/workouts/rehearsal" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).document.title))')"
 test "$TITLE" = "Rehearsal"
-echo "Restore rehearsal passed: the workout and the member survived backup, volume loss and restore."
+ATHLETE="$(curl --fail --silent -b "$JAR" "$BASE/login" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).account.athleteId))')"
+test "$ATHLETE" = "rehearsal-athlete"
+NAME="$(curl --fail --silent -b "$JAR" "$BASE/athletes" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).athletes[0].name))')"
+test "$NAME" = "Kim"
+echo "Restore rehearsal passed: the workout, the member and their athlete survived backup, volume loss and restore."
