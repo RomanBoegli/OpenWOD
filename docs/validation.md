@@ -528,3 +528,14 @@ Asked for by the owner after the push: the remote (ENG-16) shows the training vi
 | The server | The same file: a view with a span is taken and relayed, one without it as before, and a span with a negative rest, no length or an unknown field is refused. |
 | In the browser | `tests/e2e/remote.spec.ts`, one new, three times in Firefox and WebKit: four seconds into a slot of forty the frame is in the work colour with a faint pulse. Paused ten seconds before the end it stands at exactly three quarters, amber, with a quarter of the ring. Two seconds before the end it is red and nearly full. The transition takes the rest's colour and a new ring, and nothing scrolls sideways. The six tests the remote had pass unchanged. |
 | Looked at | The phone at 390 px in both themes: paused, mid-slot, at the amber and the red mark, and in the transition. |
+
+### The Check after the athletes, 21 December 2026
+
+The first Check with the athletes' tests failed in Chromium (one test) and in WebKit (one failed, one passed on its retry). Both were reproduced in the Playwright image for Linux with the runner's font (`fonts-dejavu-core`), four processors and three workers, and pass there with the changes below.
+
+| What | Evidence |
+| --- | --- |
+| The header at 390 px, Chromium | The runner draws the wordmark in DejaVu Sans, 98 px wide (75 px in the image's own fallback font, with which the test passed), and Chromium on Linux keeps 15 px for the scrollbar: the row needed 341 px and had 339, so the actions stood 2 px over the edge. Up to 400 px the header's edges are now the page's 15 px and the wordmark is set a pixel smaller, which leaves 17 px to spare there. The test is unchanged and passes at 320 and 390 px in the three engines. |
+| AT-48 and AT-51, WebKit | No assertion failed: both ran out of their 30 seconds. After a change of the screen the first four to eight frames of WebKit on Linux take 60 to 300 ms each, with or without animations, filters and shadows, and a click waits for the button to stand still: 200 to 400 ms for each Done of Fran, where Chromium takes 20. Beside two other workers the three longest of the athletes' tests took 28 to 40 seconds there (three runs each). WebKit now has 90 seconds for a test, the other engines their 30. |
+| Under the runner's settings | `athletes.spec.ts` twice in Chromium and WebKit with `CI=1` in that image: 44 of 44 pass without a retry, the longest in 43 seconds. |
+| Left to the Check workflow | The rest of the browser suite. |

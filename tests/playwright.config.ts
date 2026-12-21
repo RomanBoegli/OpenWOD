@@ -17,6 +17,13 @@ const STATIC_SPECS = ['static/**/*.spec.ts', ...[...STATIC_SHARED, ...(SCREENS ?
  * layer only, so it does not measure them again. Its own layout check is static/session-layout.spec.ts.
  */
 const STATIC = { testMatch: STATIC_SPECS, grepInvert: /@layout/ };
+/**
+ * WebKit on Linux takes a few hundred milliseconds to draw a changed screen where the other two take a frame, and a click
+ * waits for that. Beside two other workers a long test (five whole runs of Fran in AT-51) took up to 40 seconds there,
+ * measured in the Playwright image; in Chromium and Firefox the same test takes under ten. The half minute stays the
+ * measure for those two, and WebKit gets three times that, so no test is cut off there for the engine's sake.
+ */
+const WEBKIT = { timeout: 90_000 };
 
 export default defineConfig({
   testDir: './e2e',
@@ -32,11 +39,11 @@ export default defineConfig({
   projects: [
     { name: 'chromium', testIgnore: ['static/**', ...NO_SCREENS], use: { ...devices['Desktop Chrome'] } },
     { name: 'firefox', testIgnore: ['static/**', ...NO_SCREENS], use: { ...devices['Desktop Firefox'] } },
-    { name: 'webkit', testIgnore: ['static/**', ...NO_SCREENS], use: { ...devices['Desktop Safari'] } },
+    { name: 'webkit', ...WEBKIT, testIgnore: ['static/**', ...NO_SCREENS], use: { ...devices['Desktop Safari'] } },
     // The static shape: the library in the browser's IndexedDB, no API. Its own specs plus the shared ones that never call the server.
     { name: 'static-chromium', ...STATIC, use: { ...devices['Desktop Chrome'], baseURL: STATIC_URL } },
     { name: 'static-firefox', ...STATIC, use: { ...devices['Desktop Firefox'], baseURL: STATIC_URL } },
-    { name: 'static-webkit', ...STATIC, use: { ...devices['Desktop Safari'], baseURL: STATIC_URL } },
+    { name: 'static-webkit', ...STATIC, ...WEBKIT, use: { ...devices['Desktop Safari'], baseURL: STATIC_URL } },
   ],
   // Three processes: the API with one in-memory database per test scope, Vite proxying /api to it, and the static-test build on its own port.
   webServer: [

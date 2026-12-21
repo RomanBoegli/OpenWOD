@@ -53,7 +53,7 @@ The static projects (`static-chromium`, `static-firefox`, `static-webkit`) run a
 They rerun the player, editor, settings, tabs, library, recovery, quick-timer and athletes specs, without the tests tagged `@layout` (pure geometry, which the server shape measures in three engines and `static/session-layout.spec.ts` in the static one), and add `tests/e2e/static/` (library, cards, packs, history, backup, migration, strings, settings, session layout, time fields), and `serverOnly()` from `e2e/fixtures.ts` skips a test that needs the API.
 `tests/unit/local-backend.test.ts` runs the shared household suite against IndexedDB through `fake-indexeddb`.
 The production smoke takes `OPENWOD_PRODUCTION_MODE=static` for the static site, for example `OPENWOD_PRODUCTION_URL=http://127.0.0.1:4173/ OPENWOD_PRODUCTION_MODE=static npm run test:production` against `preview:static`.
-WebKit stands in for Safari's engine. `SCREENS=1 npx playwright test --project=webkit tests/e2e/screens.spec.ts` captures a screenshot set of every screen in both themes for visual review; without `SCREENS=1` that spec is no part of a run or of its listing.
+WebKit stands in for Safari's engine. A test has 30 seconds in Chromium and Firefox and 90 in WebKit, which on Linux takes a few hundred milliseconds to draw a changed screen, so a long test runs two to three times as long there (`WEBKIT` in `tests/playwright.config.ts`). `SCREENS=1 npx playwright test --project=webkit tests/e2e/screens.spec.ts` captures a screenshot set of every screen in both themes for visual review; without `SCREENS=1` that spec is no part of a run or of its listing.
 
 ### Running what a change reaches
 
