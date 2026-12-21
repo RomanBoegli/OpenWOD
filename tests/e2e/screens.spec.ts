@@ -6,7 +6,43 @@ import { serialisePackFile } from '../../packages/domain/src/pack';
 const OUT = process.env.SCREENS_DIR ?? 'test-results/screens';
 const ready = (page: Page) => page.waitForFunction(() => Boolean(window.__openwodTest));
 const advance = (page: Page, ms: number) => page.evaluate(ms => window.__openwodTest!.advance(ms), ms);
+/** Two athletes of the household, added through their page, and Anna with a level and a max to show. */
+async function athletes(page: Page) {
+  await page.goto('/#/athletes');
+  for (const name of ['Anna', 'Ben']) {
+    await page.getByRole('button', { name: 'New athlete' }).click();
+    await page.getByRole('dialog').getByLabel('Name').fill(name);
+    await page.getByRole('dialog').getByRole('button', { name: 'Add athlete' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  }
+  await page.getByRole('button', { name: /^Who trains/ }).click();
+  await page.getByRole('dialog').getByRole('group', { name: 'Lane A' }).getByRole('button', { name: 'Anna' }).click();
+  await page.getByRole('dialog').getByRole('group', { name: 'Lane B' }).getByRole('button', { name: 'Ben' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
+}
 const shots: [string, (page: Page) => Promise<void>][] = [
+  ['athletes', athletes],
+  ['athlete', async page => {
+    await athletes(page);
+    await page.goto('/#/wod/fran'); await page.getByRole('button', { name: 'Heavy, 43 kg' }).first().click();
+    await page.goto('/#/wod/fran/play'); await ready(page);
+    for (const seconds of [40, 35, 38]) {
+      await page.getByRole('button', { name: seconds === 40 ? 'Start workout' : 'Train again', exact: true }).click();
+      if (seconds !== 40) await page.getByRole('button', { name: 'Start workout', exact: true }).click();
+      await advance(page, 10_000);
+      for (let set = 0; set < 6; set++) { await advance(page, seconds * 1000); await page.getByTestId('done').click(); }
+    }
+    await page.goto('/#/athletes'); await page.getByRole('link', { name: 'Anna', exact: true }).click();
+    for (const [kg, day] of [['80', '2026-10-01'], ['85', '2026-12-01']]) {
+      await page.getByRole('button', { name: kg === '80' ? 'Add max' : 'Add a max for Back Squat', exact: true }).click();
+      if (kg === '80') { await page.getByRole('dialog').getByRole('combobox', { name: 'Movement' }).fill('back squ'); await page.getByRole('dialog').getByRole('option', { name: /^Back Squat/ }).first().click(); }
+      await page.getByRole('dialog').getByLabel('Weight in kg').fill(kg);
+      await page.getByRole('dialog').getByLabel('Lifted on').fill(day);
+      await page.getByRole('dialog').getByRole('button', { name: 'Add max' }).click();
+      await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    }
+  }],
+  ['overview-bests', async page => { await athletes(page); await page.goto('/#/wod/partner-circuit'); await page.getByRole('heading', { level: 1 }).waitFor(); }],
   ['library', async page => { await page.goto('/'); await page.getByRole('heading', { level: 1 }).waitFor(); }],
   ['overview-cindy', async page => { await page.goto('/#/wod/cindy'); await page.getByRole('heading', { level: 1 }).waitFor(); }],
   ['overview-fran', async page => { await page.goto('/#/wod/fran'); await page.getByRole('heading', { level: 1 }).waitFor(); }],

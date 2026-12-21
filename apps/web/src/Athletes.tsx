@@ -4,6 +4,8 @@ import { ATHLETE_NAME_MAX, type Athlete } from '../../../packages/household/src/
 import { useAuth } from './data/auth';
 import { athleteHref } from './router';
 import type { AthleteData } from './data/use-athletes';
+import type { DeviceLineup } from './lineup';
+import { LineupControl } from './LineupControl';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Icon } from './Icon';
 import { FormDialog } from './settings/FormDialog';
@@ -25,7 +27,7 @@ export function LoadsChoice({ athlete, onChange }: { athlete: Pick<Athlete, 'id'
  * athlete is shown. Adding, renaming and removing are an admin's where the server has a login, and an account also
  * renames the athlete it trains as. A removed athlete stays on their sessions and can be brought back.
  */
-export function Athletes({ athletes }: { athletes: AthleteData }) {
+export function Athletes({ athletes, lineup }: { athletes: AthleteData; /** Who trains on this device (UI-36): shown here as beside every Start. */ lineup: DeviceLineup }) {
   const auth = useAuth();
   const mayManage = auth.can('admin');
   const own = auth.account?.athleteId;
@@ -44,6 +46,11 @@ export function Athletes({ athletes }: { athletes: AthleteData }) {
   return <div className={styles.page}>
     <div className={shared.workoutHeading}><div><div className={shared.eyebrow}><a href="#/">YOUR LIBRARY</a> <span>/</span> ATHLETES</div><h1>Who trains here</h1><p className={shared.description}>The people of this household who train, with or without a login. Each has a page with their bests, one-rep maxes and load levels.</p></div></div>
     <div className={settings.content}>
+      {athletes.active.length > 0 && <section className={settings.card} aria-labelledby="lineup-card-title">
+        <h2 id="lineup-card-title">On this device</h2>
+        <p className={settings.hint}>Who trains here: lane A and lane B, remembered on this device and shown beside every Start. A session keeps who trained from its start.</p>
+        <div className={settings.rowActions}><LineupControl device={lineup} pair /></div>
+      </section>}
       <section className={settings.card} aria-labelledby="athletes-title">
         <div className={settings.cardHeading}><h2 id="athletes-title">Athletes</h2><span className={settings.hint}>{plural(athletes.active.length, 'athlete')}{athletes.waiting > 0 ? ` · ${plural(athletes.waiting, 'change')} waiting to upload` : ''}</span></div>
         {mayManage && <div className={settings.listTop}><span /><button type="button" className={shared.primaryButton} onClick={() => setForm({ name: '', loads: 'men' })}><Icon name="plus" size={16} />New athlete</button></div>}

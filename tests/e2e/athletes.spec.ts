@@ -60,6 +60,11 @@ test.describe('the athletes of a household', () => {
     await expect(list(page).getByRole('listitem')).toHaveText([/^Anna/, /^Benjamin/]);
     await expect(page.getByRole('list', { name: 'Removed athletes' })).toHaveCount(0);
     await stored(page);
+    // The page also shows who trains on this device, as every Start does.
+    await page.getByRole('button', { name: 'Who trains: Who trains?' }).click();
+    await page.getByRole('dialog', { name: 'Who trains' }).getByRole('group', { name: 'Lane B' }).getByRole('button', { name: 'Benjamin' }).click();
+    await page.getByRole('dialog', { name: 'Who trains' }).getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByRole('button', { name: 'Who trains: Nobody and Benjamin' })).toBeVisible();
     // The header leads here from every page.
     await page.goto('/');
     await page.getByRole('link', { name: 'Athletes', exact: true }).click();

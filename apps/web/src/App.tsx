@@ -373,7 +373,7 @@ export default function App() {
         : route.name === 'play' && (recovery || current || quick) ? <Player key={`${route.id}:${played?.turn ?? 0}`} workout={recovery ? recovery.checkpoint.workout : (current?.workout ?? quick)!} recovery={recovery} live={elsewhere} lineup={lineup} athletes={data.athletes} audio={audio} preferences={preferences} catalogue={catalogue} onPreferencesChange={setPreferences} onPerformingChange={setPerforming} onSessionEnd={recordSession} onSessionClear={clearSession} onShortcuts={showShortcuts} />
         : route.name === 'historyPlay' ? <SnapshotPlayer sessionId={route.id} fetchSession={data.fetchSession} live={elsewhere} lineup={lineup} athletes={data.athletes} audio={audio} preferences={preferences} catalogue={catalogue} onPreferencesChange={setPreferences} onPerformingChange={setPerforming} onSessionEnd={recordSession} onSessionClear={clearSession} onShortcuts={showShortcuts} />
         : route.name === 'remote' ? <Remote />
-        : route.name === 'athletes' ? <Athletes athletes={data.athletes} />
+        : route.name === 'athletes' ? <Athletes athletes={data.athletes} lineup={lineup} />
         : route.name === 'athlete' && athlete ? <AthletePage key={athlete.id} athlete={athlete} athletes={data.athletes} entries={entries} catalogue={catalogue} loadUnit={preferences.loadUnit} listed={sessions} onSessions={data.allSessions} onCsv={exportCsv} />
         : route.name === 'athlete' && data.settled ? <div className={styles.notice} role="status">That athlete is not in this household. <a href={ATHLETES_HREF}>Back to the athletes</a>.</div>
         : route.name === 'athlete' ? <p className={styles.headerNote}>Loading the athletes…</p>
