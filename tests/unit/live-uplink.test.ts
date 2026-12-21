@@ -29,6 +29,18 @@ function harness(options: { keepaliveBytes?: number } = {}) {
 }
 
 describe('live uplink (ENG-15)', () => {
+  it('sends a checkpoint again after a sign-in, instead of giving up on it as refused (NFR-09)', async () => {
+    const { uplink, failures, carried } = harness();
+    failures.push(new ApiError(401, 'UNAUTHENTICATED', 'Sign in to the household server.'));
+    await expect(uplink.write({ checkpoint: checkpointOf(3) })).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+    // Signed in again: the same revision goes, where an invalid one would never be sent a second time.
+    expect(await uplink.write({ checkpoint: checkpointOf(3) })).toBe('sent');
+    failures.push(new ApiError(400, 'VALIDATION_FAILED', 'No.'));
+    expect(await uplink.write({ checkpoint: checkpointOf(4) })).toBe('refused');
+    expect(await uplink.write({ checkpoint: checkpointOf(4) })).toBe('refused');
+    expect(carried()).toEqual(['C3', 'C3', 'C4']);
+  });
+
   it('sends the whole checkpoint when its revision is new to the server and the progress record alone otherwise', async () => {
     const { uplink, sends, carried } = harness();
     expect(await uplink.write({ checkpoint: checkpointOf(3) })).toBe('sent');

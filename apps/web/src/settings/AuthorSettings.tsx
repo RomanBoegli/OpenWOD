@@ -8,12 +8,15 @@ import { Icon } from '../Icon';
 import styles from '../Settings.module.css';
 import shared from '../App.module.css';
 import { type SettingsProps, plural } from './shared';
+import { useAuth } from '../data/auth';
 
 /**
  * Authors as master data (LIB-06): the names library workouts carry, after merges, plus those added by hand. Renames,
  * merges and deletions change what the library shows, searches and suggests; workout files keep their own text.
  */
 export function AuthorSettings({ masterData, onMasterDataChange, entries }: SettingsProps) {
+  // Without the permission to edit the library the lists are read, not changed (UI-35): the server would refuse the change anyway.
+  const editable = useAuth().can('library');
   const [query, setQuery] = useState('');
   const [selection, setSelection] = useState<string[]>([]);
   const [mergeTarget, setMergeTarget] = useState('');
@@ -58,7 +61,7 @@ export function AuthorSettings({ masterData, onMasterDataChange, entries }: Sett
       <p className={styles.hint}>Who wrote or published your workouts. Rename an author, or tick two or more and merge them into one spelling used on every page, in search, in the filters and in the editor’s suggestions. Workout files keep their own text.</p>
       <div className={styles.listTop}>
         <label className={`${styles.field} ${styles.search}`}>Find<input type="search" value={query} aria-label="Find authors" onChange={event => setQuery(event.target.value)} /></label>
-        <button type="button" className={shared.primaryButton} onClick={() => setAdding('')}><Icon name="plus" size={16} />New author</button>
+        {editable && <button type="button" className={shared.primaryButton} onClick={() => setAdding('')}><Icon name="plus" size={16} />New author</button>}
       </div>
       {selection.length >= 2 && <div className={styles.mergeBar} role="group" aria-label="Merge selected authors">
         <span>{selection.length} selected</span>
@@ -67,19 +70,21 @@ export function AuthorSettings({ masterData, onMasterDataChange, entries }: Sett
         <button type="button" className={shared.primaryButton} onClick={merge}><Icon name="check" />Merge {selection.length}</button>
         <button type="button" className={shared.quietButton} onClick={() => setSelection([])}>Clear</button>
       </div>}
-      <MasterList label="Authors in the library" selectable actionsWidth="220px" empty={query.trim() ? `Nothing matches “${query}”.` : 'No workout names an author yet.'}
+      <MasterList label="Authors in the library" selectable={editable} actionsWidth={editable ? '220px' : '0px'} empty={query.trim() ? `Nothing matches “${query}”.` : 'No workout names an author yet.'}
         columns={[{ key: 'name', caption: 'Name' }, { key: 'usage', caption: 'Workouts', width: '96px', align: 'center' }]}
         rows={visible.map(name => ({
           id: name,
           cells: { name: <strong>{name}</strong>, usage: used(name) },
-          select: { checked: selection.includes(name), label: `Select ${name}`, onChange: checked => setSelection(current => checked ? [...current, name] : current.filter(item => item !== name)) },
-          actions: <span className={styles.rowActions}>
-            <button type="button" className={shared.quietButton} aria-label={`Rename ${name}`} onClick={() => setRenaming({ from: name, to: name })}><Icon name="edit" size={14} />Rename</button>
-            <button type="button" className={shared.quietButton} aria-label={`Delete ${name}`} onClick={() => setRemoving(name)}><Icon name="trash" size={14} />Delete</button>
-          </span>,
+          ...(editable ? {
+            select: { checked: selection.includes(name), label: `Select ${name}`, onChange: (checked: boolean) => setSelection(current => checked ? [...current, name] : current.filter(item => item !== name)) },
+            actions: <span className={styles.rowActions}>
+              <button type="button" className={shared.quietButton} aria-label={`Rename ${name}`} onClick={() => setRenaming({ from: name, to: name })}><Icon name="edit" size={14} />Rename</button>
+              <button type="button" className={shared.quietButton} aria-label={`Delete ${name}`} onClick={() => setRemoving(name)}><Icon name="trash" size={14} />Delete</button>
+            </span>,
+          } : {}),
         }))} />
-      {merges.length > 0 && <ul className={styles.merges} aria-label="Merged author names">{merges.map(([key, name]) => <li key={key}><span>{key} → <strong>{name}</strong></span><span className={styles.rowActions}><button type="button" className={shared.quietButton} onClick={() => onMasterDataChange(data => unmergeAuthor(data, key))}><Icon name="undo" size={14} />Undo</button><button type="button" className={shared.quietButton} title="Keep this for good and drop it from the list" aria-label={`Commit ${key}`} onClick={() => onMasterDataChange(data => commitMerge(data, `author:${key}`))}><Icon name="check" size={14} />Commit</button></span></li>)}</ul>}
-      {deleted.length > 0 && <ul className={styles.merges} aria-label="Deleted authors">{deleted.map(item => <li key={item.key}><span><strong>{item.name}</strong> · {plural(item.count, 'workout')} without an author</span><span className={styles.rowActions}><button type="button" className={shared.quietButton} aria-label={`Restore ${item.name}`} onClick={() => onMasterDataChange(data => restoreAuthor(data, item.key))}><Icon name="undo" size={14} />Restore</button></span></li>)}</ul>}
+      {editable && merges.length > 0 && <ul className={styles.merges} aria-label="Merged author names">{merges.map(([key, name]) => <li key={key}><span>{key} → <strong>{name}</strong></span><span className={styles.rowActions}><button type="button" className={shared.quietButton} onClick={() => onMasterDataChange(data => unmergeAuthor(data, key))}><Icon name="undo" size={14} />Undo</button><button type="button" className={shared.quietButton} title="Keep this for good and drop it from the list" aria-label={`Commit ${key}`} onClick={() => onMasterDataChange(data => commitMerge(data, `author:${key}`))}><Icon name="check" size={14} />Commit</button></span></li>)}</ul>}
+      {editable && deleted.length > 0 && <ul className={styles.merges} aria-label="Deleted authors">{deleted.map(item => <li key={item.key}><span><strong>{item.name}</strong> · {plural(item.count, 'workout')} without an author</span><span className={styles.rowActions}><button type="button" className={shared.quietButton} aria-label={`Restore ${item.name}`} onClick={() => onMasterDataChange(data => restoreAuthor(data, item.key))}><Icon name="undo" size={14} />Restore</button></span></li>)}</ul>}
     </section>
     <FormDialog open={Boolean(renaming)} title={`Rename ${renaming?.from ?? ''}`} submitLabel="Rename" disabled={!renaming?.to.trim()} onSubmit={rename} onClose={() => setRenaming(undefined)}>
       <label>Name<input value={renaming?.to ?? ''} maxLength={160} onChange={event => setRenaming(current => current && { ...current, to: event.target.value })} /></label>

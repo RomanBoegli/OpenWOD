@@ -1,0 +1,9 @@
+.signIn { display: grid; justify-items: center; padding: 6vh 0 40px; }
+.signIn form { display: grid; gap: 18px; width: min(400px, 100%); padding: 30px 28px; background: linear-gradient(150deg, var(--surface-2), var(--surface-1) 80%); border: 1px solid var(--line); border-radius: 20px; }
+.signIn h1 { margin: 0; font-size: 27px; font-weight: 600; letter-spacing: -.7px; }
+.signIn p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--ink-3); }
+.signIn label { display: grid; gap: 7px; font-size: 11px; font-weight: 600; letter-spacing: .8px; text-transform: uppercase; color: var(--ink-3); }
+/* 16 px keeps an iPhone from zooming into the field it focuses. */
+.signIn input { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--input-bg); color: var(--ink); font-size: 16px; letter-spacing: 0; text-transform: none; font-weight: 400; }
+.signIn p[role=alert] { color: var(--error-text); font-size: 13.5px; }
+@media (max-width: 620px) { .signIn { padding-top: 12px; } .signIn form { padding: 22px 18px; } }

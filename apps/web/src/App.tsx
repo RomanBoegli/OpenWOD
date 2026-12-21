@@ -27,6 +27,8 @@ import { Icon } from './Icon';
 import { BrandMark } from './BrandMark';
 import { installFeel } from './feel';
 import { useLibraryData, type SaveResult } from './data/use-library-data';
+import { checkLogin, useAuth } from './data/auth';
+import { SignIn } from './SignIn';
 import { useSharedPreferences } from './data/shared-preferences';
 import { ShortcutsDialog } from './Shortcuts';
 import { useLiveSessions } from './data/use-live-sessions';
@@ -58,6 +60,17 @@ export default function App() {
   const [clipsReady, setClipsReady] = useState<boolean>();
   const [packs, setPacks] = useState<{ id: string; label: string }[]>([]);
   const data = useLibraryData();
+  // Who this device is signed in as, where the household server asks (NFR-09). The server is asked at the start and
+  // whenever the page comes back, so a permission the admin changed meanwhile shows without a reload.
+  const auth = useAuth();
+  const mayEdit = auth.can('library');
+  useEffect(() => {
+    void checkLogin();
+    const back = () => { if (document.visibilityState === 'visible') void checkLogin(); };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('online', back);
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('online', back); };
+  }, []);
   // Sessions running on other devices of the household, which this one may continue (ENG-15). Empty in the static shape.
   const live = useLiveSessions();
   const { saved, masterData, sessions, updateMasterData } = data;
@@ -126,13 +139,14 @@ export default function App() {
   const ensureSharing = useCallback(async (workout: Workout): Promise<Workout> => {
     if (workout.sharing) return workout;
     const existing = saved.find(item => item.id === workout.id);
-    if (!existing) return workout;
+    // The identity is a change to the workout: an account that may not edit the library exports the file without one.
+    if (!existing || !mayEdit) return workout;
     // A copy taken before the workout got its identity (a second tap, a pack dialog opened earlier) gets the one it has now.
     if (existing.document.sharing) return { ...workout, sharing: existing.document.sharing };
     const shared = { ...workout, revision: existing.revision + 1, sharing: { id: newId(), sourceRevision: existing.revision + 1 } };
     const result = await data.saveWorkout(shared, existing.revision);
     return result === 'saved' || result === 'queued' ? shared : workout;
-  }, [saved, data]);
+  }, [saved, data, mayEdit]);
   const exportOne = useCallback(async (workout: Workout) => exportWorkoutFile(await ensureSharing(workout)), [ensureSharing]);
   const [exportRequest, setExportRequest] = useState<{ title: string; workouts: Workout[]; collections: PackCollection[] }>();
   /** Opens the export preview (SHR-03): what leaves the household is listed with its attribution before the file is written. */
@@ -279,7 +293,8 @@ export default function App() {
   const current = route.name === 'copy' ? entries.find(entry => entry.workout.id === route.id) : route.name === 'library' || route.name === 'new' || route.name === 'timer' || route.name === 'settings' || route.name === 'draft' || route.name === 'historyPlay' || route.name === 'remote' || route.name === 'notFound' ? undefined : entries.find(entry => entry.workout.id === route.id);
   const importedDraft = route.name === 'draft' ? drafts.find(draft => draft.id === route.id) : undefined;
   // Editor inputs: a resumed draft wins; otherwise the workout itself, or a titled copy for Duplicate.
-  const editing = route.name === 'new' ? { id: NEW_DRAFT_ID, mode: 'create' as const, initial: drafts.find(draft => draft.id === NEW_DRAFT_ID)?.draft ?? emptyDraft(2) }
+  // The editor's addresses are for accounts that may edit the library (UI-35): for anyone else they open the workout's page, or the library.
+  const editing = !mayEdit ? undefined : route.name === 'new' ? { id: NEW_DRAFT_ID, mode: 'create' as const, initial: drafts.find(draft => draft.id === NEW_DRAFT_ID)?.draft ?? emptyDraft(2) }
     : importedDraft ? { id: importedDraft.id, mode: 'create' as const, initial: importedDraft.draft, importedFrom: importedDraft.importedFrom }
     : route.name === 'edit' && current ? (() => {
       const stored = drafts.find(draft => draft.id === current.workout.id && draft.mode === 'replace');
@@ -300,6 +315,12 @@ export default function App() {
   // editor and the player take their workout once, when they open, so they wait for that.
   const waitForLibrary = !data.settled && (route.name === 'edit' || route.name === 'copy' || (route.name === 'play' && !recovery)) && BUNDLED_IDS.has(route.id);
   const notice = [data.notice, storageError, importReport, live.notice].filter(Boolean).join(' ');
+  // The sign-in screen takes the place of every page but a training view: a session under way never waits for a sign-in,
+  // and the screen comes once it has ended. The quick timer needs no household at all.
+  const training = route.name === 'play' || route.name === 'historyPlay' || route.name === 'timer';
+  const signInFirst = data.mode === 'server' && auth.status === 'signed-out' && !training;
+  // A device that never heard from this server waits for its first answer, so no library shows ahead of a sign-in screen.
+  const askingServer = data.mode === 'server' && auth.status === 'unknown' && !data.loaded && !training;
   const pendingCount = data.pendingIds.size;
   // The version this page runs. A home-screen app that stays open is not reloaded by a deploy: when the server runs another
   // version, the page says so and offers the reload (never in the player, whose session must not be cut short).
@@ -312,8 +333,9 @@ export default function App() {
       <a href="#/" className={styles.brand} aria-label="OpenWOD library"><BrandMark className={styles.brandMark} /><span className={styles.wordmarkBlock}><span className={styles.wordmark}>Open<b>WOD</b></span><span className={styles.brandVersion}>v{appVersion}</span></span></a>
       {backTarget ? <a href={backTarget.href} className={styles.backLink} aria-label={backTarget.aria}><Icon name="back" size={17} /><span>{backTarget.label}</span></a> : <span className={styles.headerNote}>Not born. <em className={styles.made}>Made.</em></span>}
       <div className={styles.headerActions}>
-        {data.mode === 'server' && (data.connection === 'offline' || data.connection === 'unreachable' || pendingCount > 0) && <span className={styles.pill} data-state={data.connection} title={data.connection === 'online' ? 'Changes are waiting to be uploaded' : 'The household server cannot be reached; this device keeps working and uploads later'}>
-          <Icon name={data.connection === 'online' ? 'upload' : 'alert'} size={14} />{data.connection === 'offline' ? 'Offline' : data.connection === 'unreachable' ? 'Server unreachable' : 'Syncing'}{pendingCount > 0 && ` · ${pendingCount} ${pendingCount === 1 ? 'change' : 'changes'} waiting`}
+        {/* The sign-in screen says it itself: the pill is for the training view, which goes on signed out. */}
+        {data.mode === 'server' && !signInFirst && (data.connection === 'offline' || data.connection === 'unreachable' || data.connection === 'signedOut' || pendingCount > 0) && <span className={styles.pill} data-state={data.connection === 'signedOut' ? 'unreachable' : data.connection} title={data.connection === 'online' ? 'Changes are waiting to be uploaded' : data.connection === 'signedOut' ? 'This device is signed out; it keeps what waits and uploads after the next sign-in' : 'The household server cannot be reached; this device keeps working and uploads later'}>
+          <Icon name={data.connection === 'online' ? 'upload' : 'alert'} size={14} />{data.connection === 'offline' ? 'Offline' : data.connection === 'unreachable' ? 'Server unreachable' : data.connection === 'signedOut' ? 'Signed out' : 'Syncing'}{pendingCount > 0 && ` · ${pendingCount} ${pendingCount === 1 ? 'change' : 'changes'} waiting`}
         </span>}
         <button className={styles.quietButton} onClick={() => void audio.test()} disabled={preferences.soundMode === 'silent'}><Icon name="sound" /><span>Test sound</span></button>
         <a className={styles.iconButton} aria-label="Logbook" href={LOGBOOK_HREF}><Icon name="clock" /></a>
@@ -327,7 +349,8 @@ export default function App() {
       {live.notice && route.name !== 'library' && <div className={styles.notice} role="alert" style={{ marginBottom: 18 }}>{live.notice} <button type="button" className={styles.quietButton} onClick={live.clearNotice}>Dismiss</button></div>}
       {/* A change made on a settings page that did not go through is told there, not only in the library. */}
       {(data.notice || storageError) && route.name === 'settings' && <div className={styles.notice} role="alert" style={{ marginBottom: 18 }}>{[data.notice, storageError].filter(Boolean).join(' ')} <button type="button" className={styles.quietButton} onClick={() => { data.clearNotice(); setStorageError(''); }}>Dismiss</button></div>}
-      {waitForLibrary ? <p className={styles.headerNote}>Loading the library…</p>
+      {signInFirst ? <SignIn waiting={pendingCount} />
+        : askingServer || waitForLibrary ? <p className={styles.headerNote}>Loading the library…</p>
         : route.name === 'play' && (played?.id !== route.id || lockKnown === 'checking') ? <p className={styles.headerNote}>Checking for an interrupted session…</p>
         : route.name === 'play' && recovery && lockKnown === 'held' ? <section className={styles.recovery} role="region" aria-label="Session in another tab"><div><strong>“{recovery.checkpoint.workout.title}” is running in another tab.</strong><p>Only one tab controls a session. Take it over here and the other tab pauses and hands over, or go back and use that tab.</p></div><div className={styles.dialogActions}><a className={styles.quietButton} href={workoutHref(recovery.checkpoint.workoutId)}>Back to overview</a><button className={styles.primaryButton} onClick={() => void takeOver()}><Icon name="play" />Take over here</button></div></section>
         : route.name === 'play' && (recovery || current || quick) ? <Player key={`${route.id}:${played?.turn ?? 0}`} workout={recovery ? recovery.checkpoint.workout : (current?.workout ?? quick)!} recovery={recovery} live={elsewhere} audio={audio} preferences={preferences} catalogue={catalogue} onPreferencesChange={setPreferences} onPerformingChange={setPerforming} onSessionEnd={recordSession} onSessionClear={clearSession} onShortcuts={showShortcuts} />
@@ -336,12 +359,12 @@ export default function App() {
         : route.name === 'timer' ? <QuickTimerPage />
         : route.name === 'settings' ? <Settings section={route.section} preferences={preferences} onPreferencesChange={setPreferences} masterData={masterData} onMasterDataChange={updateMasterData} catalogue={catalogue} entries={entries} clipsReady={clipsReady} packs={packs} audio={audio} household={{ mode: data.mode, stats: data.stats, onRestore: data.restore, onExportAll: data.exportAll, connection: data.connection, schemaVersion: data.schemaVersion, serverVersion: data.serverVersion, pendingCount, legacy: data.legacy, migrating: data.migrating, onMigrate: data.migrateDevice, onRefresh: data.refresh, exportPack: requestPackExport }} logbook={{ sessions, onCorrect: data.correctSession, onDelete: data.deleteSession, onLoadMore: data.loadMoreSessions, fetchSession: data.fetchSession }} />
         : editing ? <Editor key={`${editing.id}:${editing.mode}`} mode={editing.mode} workoutId={editing.mode === 'replace' ? editing.id : undefined} initial={editing.initial} importedFrom={'importedFrom' in editing ? editing.importedFrom : undefined} catalogue={catalogue} difficulty={preferences.difficulty} onAddMovement={addMovement} authors={authors} authorSpelling={authorSpelling(masterData)} savedAt={draftsUnsaved ? undefined : editingDraft?.updatedAt} draftUnsaved={draftsUnsaved} baseRevision={'baseRevision' in editing ? editing.baseRevision : undefined} onAutosave={(draft, base) => autosaveDraft(editing.id, editing.mode, draft, base)} onSave={(draft, base) => saveDraft(editing.id, editing.mode, draft, base)} onDiscard={() => { discardDraft(editing.id); window.location.hash = editing.mode === 'replace' ? workoutHref(editing.id) : route.name === 'copy' ? workoutHref(route.id) : '#/'; }} />
-        : route.name === 'draft' ? <div className={styles.notice} role="status">That imported draft is no longer on this device. <a href="#/">Back to the library</a>.</div>
-        : (route.name === 'edit' || route.name === 'copy') && current ? <div className={styles.notice} role="status">“{current.summary.title}” uses a structure the editor cannot change yet. You can still export it or read through it. <a href={workoutHref(current.workout.id)}>Back to the overview</a>.</div>
+        : route.name === 'draft' && mayEdit ? <div className={styles.notice} role="status">That imported draft is no longer on this device. <a href="#/">Back to the library</a>.</div>
+        : (route.name === 'edit' || route.name === 'copy') && current && mayEdit ? <div className={styles.notice} role="status">“{current.summary.title}” uses a structure the editor cannot change yet. You can still export it or read through it. <a href={workoutHref(current.workout.id)}>Back to the overview</a>.</div>
         : current ? <Overview key={current.workout.id} entry={current} names={preferences.names} collections={collections.filter(collection => collection.workoutIds.includes(current.workout.id))} sessions={sessions.filter(session => session.workoutId === current.workout.id)} live={elsewhere} loadsFor={preferences.loadsFor} loadUnit={preferences.loadUnit} onRemove={removeWorkout} onExport={workout => { void exportOne(workout); }} />
         : route.name === 'notFound' ? <NotFound />
         : route.name !== 'library' && !data.loaded ? <p className={styles.headerNote}>Loading the library…</p>
-        : route.name !== 'library' ? <NotFound missingId={'id' in route ? route.id : undefined} />
+        : route.name !== 'library' && !((route.name === 'new' || route.name === 'draft') && !mayEdit) ? <NotFound missingId={'id' in route ? route.id : undefined} />
         : <Library mode={data.mode} entries={entries} collections={collections} sessions={sessions} onImportPack={importPack} onImportDraft={importDraft} onExportLibrary={exportLibrary} notice={notice} onClearNotice={() => { data.clearNotice(); setStorageError(''); setImportReport(''); live.clearNotice(); }} drafts={drafts} onDiscardDraft={discardDraft} preferences={preferences} onPreferencesChange={setPreferences} catalogue={catalogue} connection={data.connection} legacy={data.legacy} migrating={data.migrating} onMigrate={data.migrateDevice} conflicts={data.conflicts} rejected={data.rejected} onResolveConflict={data.resolveConflict} onDismissRejected={data.dismissRejected} recoveries={data.recoveries} onDiscardRecovery={data.clearRecovery} live={elsewhere} onDiscardLive={live.discard} />}
       <ConfirmDialog open={Boolean(exportRequest)} title={`Export “${exportRequest?.title ?? ''}” as a pack?`} confirmLabel={`Export ${exportRequest?.workouts.length ?? 0} ${exportRequest?.workouts.length === 1 ? 'workout' : 'workouts'}`} cancelLabel="Cancel" onClose={() => setExportRequest(undefined)} onConfirm={confirmPackExport}>
         <p>The file carries the workouts below with their attribution. Household names, results and settings stay here.</p>

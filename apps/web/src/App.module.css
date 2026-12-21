@@ -187,6 +187,8 @@
 .fieldNote { color: var(--ink-3); font-size: 12px; line-height: 1.55; font-weight: 400; letter-spacing: 0; text-transform: none; }
 /* Labelled switch (Switch.tsx): text left, toggle right; the track fills with the accent when on. */
 .switchRow { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; margin: 0 !important; font-size: 14px !important; font-weight: 500 !important; letter-spacing: 0 !important; text-transform: none !important; color: var(--ink) !important; }
+/* In a dialog a switch keeps its row: the dialog's own rule for labels would stack the toggle under its text. */
+.dialog .switchRow { display: flex; }
 .switchRow[data-compact] { min-height: 0; padding: 0; border-top: 0; justify-content: end; gap: 10px; font-size: 12px !important; font-weight: 600 !important; color: var(--ink-2) !important; white-space: nowrap; }
 .switchText { display: grid; gap: 3px; }
 .switchText small { font-size: 12px; font-weight: 400; color: var(--ink-3); line-height: 1.5; }

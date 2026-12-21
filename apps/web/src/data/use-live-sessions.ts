@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { adoptSession, type Checkpoint, type Recovery } from './checkpoints';
-import { ApiError } from './client';
+import { authEvents, signedOut } from './auth';
+import { ApiError, isSignedOut } from './client';
 import { idbPut, StorageUnavailableError } from './idb';
 import { controlledElsewhere, handoverNote, HANDOVER, liveSessions, type LiveSessionItem } from './live-sessions';
 
@@ -36,7 +37,7 @@ export type LiveOffers = Pick<LiveSessions, 'sessions' | 'ageMs'> & { onContinue
 const POLL_MS = 10_000;
 const GONE = 'That session is no longer running. It was finished or discarded.';
 const NO_STORAGE = 'This browser cannot store anything, so the session cannot continue here. Take it back on the other device.';
-const reason = (error: unknown) => error instanceof StorageUnavailableError ? NO_STORAGE : error instanceof ApiError && (error.status === 404 || error.status === 409) ? GONE : error instanceof Error ? error.message : String(error);
+const reason = (error: unknown) => error instanceof StorageUnavailableError ? NO_STORAGE : isSignedOut(error) ? 'This device is signed out. Sign in to go on.' : error instanceof ApiError && (error.status === 404 || error.status === 409) ? GONE : error instanceof Error ? error.message : String(error);
 
 export function useLiveSessions(): LiveSessions {
   const [sessions, setSessions] = useState<LiveSessionItem[]>([]);
@@ -49,7 +50,8 @@ export function useLiveSessions(): LiveSessions {
   const turn = useRef(0);
 
   const refresh = useCallback(async () => {
-    if (!HANDOVER) return;
+    // Signed out, the list would only be refused: the last one stays until somebody signs in.
+    if (!HANDOVER || signedOut()) return;
     const mine = ++turn.current;
     try {
       const list = await liveSessions.list();
@@ -62,7 +64,7 @@ export function useLiveSessions(): LiveSessions {
       setSessions(current => current.length || next.length ? next : current);
     } catch (error) {
       // Offline, the last list stays (a claim would say so). A server that does not know the route has no live sessions.
-      if (mine === turn.current && error instanceof ApiError) setSessions(current => current.length ? [] : current);
+      if (mine === turn.current && error instanceof ApiError && !isSignedOut(error)) setSessions(current => current.length ? [] : current);
     }
   }, []);
 
@@ -74,8 +76,9 @@ export function useLiveSessions(): LiveSessions {
     document.addEventListener('visibilitychange', visible);
     window.addEventListener('focus', again);
     window.addEventListener('online', again);
+    authEvents.addEventListener('signin', again);
     const timer = setInterval(visible, POLL_MS);
-    return () => { turn.current++; document.removeEventListener('visibilitychange', visible); window.removeEventListener('focus', again); window.removeEventListener('online', again); clearInterval(timer); };
+    return () => { turn.current++; document.removeEventListener('visibilitychange', visible); window.removeEventListener('focus', again); window.removeEventListener('online', again); authEvents.removeEventListener('signin', again); clearInterval(timer); };
   }, [refresh]);
 
   const ageMs = useCallback((session: LiveSessionItem) => Math.max(0, Date.now() + offset.current - Date.parse(session.updatedAt)), []);

@@ -15,6 +15,18 @@ export class NetworkError extends Error {
   constructor(message = 'The household server is not reachable.') { super(message); this.name = 'NetworkError'; }
 }
 
+/**
+ * The server asks for a sign-in and this device has none (any more): 401 UNAUTHENTICATED. Nothing that waits to go up
+ * is lost over it. It is held like an upload the network kept back, and goes after the next sign-in. Wrong credentials
+ * typed into a form are another code and never this.
+ */
+export const isSignedOut = (error: unknown): boolean => error instanceof ApiError && error.status === 401 && error.code === 'UNAUTHENTICATED';
+/** Away for now, either way: the server cannot be reached, or it asks for a sign-in first. What was meant for it waits. */
+export const isAway = (error: unknown): boolean => error instanceof NetworkError || isSignedOut(error);
+const signInLost = new Set<() => void>();
+/** Hears every answer that says this device is signed out (data/auth.ts keeps the state). */
+export function onSignInLost(listener: () => void): () => void { signInLost.add(listener); return () => { signInLost.delete(listener); }; }
+
 export interface RequestOptions {
   body?: unknown; ifMatch?: number; timeoutMs?: number; signal?: AbortSignal;
   /** Lets the browser finish the request after the page is hidden or closed (a last save on the way out). Browsers cap such bodies at about 64 KB in all. */
@@ -44,12 +56,15 @@ export async function request<T>(method: 'GET' | 'PUT' | 'POST' | 'PATCH' | 'DEL
   if (!response.ok) {
     const error = (parsed as { error?: { code?: string; message?: string; path?: string } } | undefined)?.error;
     if (response.status >= 500 && !error) throw new NetworkError(`The household server answered ${response.status}.`);
-    throw new ApiError(response.status, error?.code ?? 'HTTP_ERROR', error?.message ?? `The server answered ${response.status}.`, error?.path, (error ?? parsed ?? {}) as Record<string, unknown>);
+    const failure = new ApiError(response.status, error?.code ?? 'HTTP_ERROR', error?.message ?? `The server answered ${response.status}.`, error?.path, (error ?? parsed ?? {}) as Record<string, unknown>);
+    if (isSignedOut(failure)) for (const listener of signInLost) listener();
+    throw failure;
   }
   return parsed as T;
 }
 
 /** Downloads a server file through the browser: the API streams it, the page saves it. */
 export function downloadUrl(path: string): string {
-  return `/api/v1${path}`;
+  // A link carries the sign-in cookie by itself, but no header: a test build names its household in the query, as a stream does.
+  return `/api/v1${path}${__OPENWOD_TEST__ && window.__openwodScope ? `?scope=${encodeURIComponent(window.__openwodScope)}` : ''}`;
 }

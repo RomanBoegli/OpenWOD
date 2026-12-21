@@ -20,7 +20,7 @@ export const AREAS: Record<Area, { entries: readonly string[]; specs: readonly s
   editor: { entries: ['apps/web/src/Editor.tsx'], specs: ['editor', 'static/time-fields'] },
   library: { entries: ['apps/web/src/Library.tsx', 'apps/web/src/Overview.tsx', 'apps/web/src/History.tsx', 'apps/web/src/ImportPreview.tsx', 'apps/web/src/QuickTimer.tsx'], specs: ['library', 'packs', 'quick-timer', 'static/library', 'static/cards', 'static/history', 'static/packs'] },
   settings: { entries: ['apps/web/src/Settings.tsx'], specs: ['settings', 'static/settings', 'static/strings', 'static/backup'] },
-  household: { entries: [], specs: ['household', 'handover', 'remote', 'migration', 'packs', 'static/migration', 'static/backup'] },
+  household: { entries: [], specs: ['household', 'handover', 'remote', 'migration', 'packs', 'login', 'static/migration', 'static/backup'] },
 };
 /** Where the whole web app starts, and the server: the two graphs a file is looked up in besides the areas'. */
 export const SHELL_ENTRY = 'apps/web/src/main.tsx';

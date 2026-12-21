@@ -1,6 +1,6 @@
 import type { LiveController, LiveSession, LiveSessionAck, LiveSessionClaim, LiveSessionItem, LiveSessionList, LiveSessionPut } from '../../../../packages/household/src/types';
 import { WriteQueue, type Checkpoint, type Progress } from './checkpoints';
-import { ApiError, request } from './client';
+import { ApiError, isSignedOut, request } from './client';
 import { deviceId, deviceLabel } from './device';
 import { DATA_MODE } from './mode';
 
@@ -133,6 +133,8 @@ export function createUplink({ send, device, onTakenOver, onFinished, keepaliveB
       if (error instanceof ApiError && error.status === 409 && error.code === 'SESSION_FINISHED') { ended = true; onFinished?.(); return 'ended'; }
       // The row is gone (discarded on another device, or 12 hours old): the checkpoint goes again in full.
       if (error instanceof ApiError && error.status === 404 && !body.checkpoint) { sent = undefined; return write(state); }
+      // A server that asks for a sign-in first refuses nothing: the checkpoint goes again once the device is signed in.
+      if (isSignedOut(error)) throw error;
       // A checkpoint the server will never take (invalid, too large) is not sent every few seconds; the next revision tries again.
       if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 404 && body.checkpoint) { refused = { sessionId, revision }; return 'refused'; }
       throw error;

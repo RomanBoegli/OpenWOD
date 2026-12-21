@@ -7,13 +7,14 @@ import type { SessionRecord } from '../../../../packages/engine/src/records';
 import { loadMasterData } from '../master-data';
 import { loadSavedWorkouts } from '../library-store';
 import { loadSessions } from '../session-log';
-import { ApiError, NetworkError } from './client';
+import { authEvents } from './auth';
+import { ApiError, isAway, isSignedOut, NetworkError } from './client';
 import { deviceId } from './device';
 import { idbGet, idbPut, StorageUnavailableError } from './idb';
 import type { ExportDocument, RestoreReport } from '../../../../packages/household/src/types';
 import { backend, type BackendCounts } from './backend';
 import { DATA_MODE, type DataMode } from './mode';
-import { clearOutbox, deleteSessionItemId, enqueue, flush, listOutbox, MASTER_ITEM_ID, outboxEvents, removeOutboxItem, requeue, sessionItemId, type OutboxItem } from './outbox';
+import { clearOutbox, deleteSessionItemId, enqueue, flush, listOutbox, MASTER_ITEM_ID, outboxEvents, removeOutboxItem, requeue, sessionItemId, wakeOutbox, type OutboxItem } from './outbox';
 import { clearSession, finishSession, listRecoveries, type Recovery } from './checkpoints';
 import { liveSessions } from './live-sessions';
 import type { DeviceImportReport, PackDecision, PackImportReport, SessionListItem, StoredWorkout } from './remote';
@@ -24,7 +25,8 @@ import type { DeviceImportReport, PackDecision, PackImportReport, SessionListIte
  * In the static shape (mode.ts) the backend is this browser's IndexedDB: there is no cache, nothing goes offline,
  * and the outbox empties as soon as it is flushed.
  */
-export type Connection = 'starting' | 'online' | 'offline' | 'unreachable';
+/** `signedOut`: the server answers, and asks for a sign-in first (NFR-09). The device keeps what it has and what waits to go up. */
+export type Connection = 'starting' | 'online' | 'offline' | 'unreachable' | 'signedOut';
 export type SaveResult = 'saved' | 'queued' | 'failed' | { conflict: { revision: number; document?: Workout } };
 export interface SessionView extends SessionListItem { pending?: boolean }
 export interface LegacyData { workouts: Workout[]; masterData: MasterData; sessions: SessionRecord[] }
@@ -163,7 +165,7 @@ export function useLibraryData(): LibraryData {
       // What the flush uploads leaves the outbox and its overlay: read again so it stays listed.
       void flush().then(result => { if (result.uploaded.length) void fetchAll().catch(() => undefined); });
     } catch (error) {
-      setConnection(error instanceof NetworkError || (error instanceof ApiError && error.status === 503) ? (navigator.onLine === false ? 'offline' : 'unreachable') : 'unreachable');
+      setConnection(isSignedOut(error) ? 'signedOut' : error instanceof NetworkError || (error instanceof ApiError && error.status === 503) ? (navigator.onLine === false ? 'offline' : 'unreachable') : 'unreachable');
     }
     setLoaded(true);
   }, [fetchAll]);
@@ -214,11 +216,15 @@ export function useLibraryData(): LibraryData {
     // The static shape never goes offline: the network does not matter to it.
     if (!STATIC) { window.addEventListener('online', online); window.addEventListener('offline', offline); window.addEventListener('focus', comeBack); }
     document.addEventListener('visibilitychange', visible);
-    return () => { outboxEvents.removeEventListener('change', onChange); window.removeEventListener('online', online); window.removeEventListener('offline', offline); window.removeEventListener('focus', comeBack); document.removeEventListener('visibilitychange', visible); };
+    // Somebody signed in: the household is read again, and what waited for a sign-in goes up at once, whatever its backoff said.
+    const signedIn = () => { void wakeOutbox().then(refresh); };
+    authEvents.addEventListener('signin', signedIn);
+    return () => { authEvents.removeEventListener('signin', signedIn); outboxEvents.removeEventListener('change', onChange); window.removeEventListener('online', online); window.removeEventListener('offline', offline); window.removeEventListener('focus', comeBack); document.removeEventListener('visibilitychange', visible); };
   }, [readOutbox, refresh, fetchAll]);
   const pendingCount = outbox.filter(item => item.state === 'pending').length;
   useEffect(() => {
-    if (!pendingCount) return;
+    // Signed out, nothing can go up: the timer rests until the sign-in starts it again.
+    if (!pendingCount || connection === 'signedOut') return;
     const timer = setInterval(() => { void flush().then(result => { if (result.uploaded.length) { void fetchAll().catch(() => undefined); if (connection !== 'online') void refresh(); } }); }, 15_000);
     return () => clearInterval(timer);
   }, [pendingCount, fetchAll, refresh, connection]);
@@ -237,7 +243,8 @@ export function useLibraryData(): LibraryData {
       return 'saved';
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) { setSaved(previous); return { conflict: (error.payload?.current ?? { revision: 0 }) as { revision: number; document?: Workout } }; }
-      if (error instanceof NetworkError) {
+      // Away for now, offline or signed out: the edit waits in the outbox, as it does offline.
+      if (isAway(error)) {
         try { await queue({ id: `workout:${workout.id}`, kind: 'workout', body: workout, expectedRevision }); void flush(); return 'queued'; } catch { setSaved(previous); return 'failed'; }
       }
       setSaved(previous);
@@ -250,8 +257,10 @@ export function useLibraryData(): LibraryData {
     const existing = saved.find(item => item.id === id);
     setSaved(current => current.filter(item => item.id !== id));
     try { await backend.archiveWorkout(id, existing?.revision); } catch (error) {
-      if (error instanceof NetworkError) { try { await queue({ id: `archive:${id}`, kind: 'archive', body: { id }, expectedRevision: existing?.revision }); } catch { /* noticed */ } return; }
+      if (isAway(error)) { try { await queue({ id: `archive:${id}`, kind: 'archive', body: { id }, expectedRevision: existing?.revision }); } catch { /* noticed */ } return; }
       if (error instanceof ApiError && error.status === 404) return;
+      // Refused (not this account's to remove): the workout is back at once, whatever the read below does.
+      if (existing) setSaved(current => current.some(item => item.id === id) ? current : [existing, ...current]);
       setNotice(error instanceof Error ? error.message : String(error));
       void fetchAll().catch(() => undefined);
     }
@@ -270,13 +279,14 @@ export function useLibraryData(): LibraryData {
         setMasterRevision(result.revision);
         return;
       }
-      if (error instanceof NetworkError) { await queue({ id: MASTER_ITEM_ID, kind: 'master', body: document, expectedRevision: expected }); return; }
+      if (isAway(error)) { await queue({ id: MASTER_ITEM_ID, kind: 'master', body: document, expectedRevision: expected }); return; }
       throw error;
     }
   }, [queue]);
 
   const updateMasterData = useCallback((change: (current: MasterData) => MasterData) => {
-    const next = change(masterRef.current.document);
+    const previous = masterRef.current.document;
+    const next = change(previous);
     const expected = masterRef.current.revision;
     masterRef.current = { document: next, revision: expected };
     setMasterData(next);
@@ -284,6 +294,8 @@ export function useLibraryData(): LibraryData {
     // would show changes that are stored nowhere: it goes back to the household's copy, and says why.
     void pushMaster(next, expected).catch(error => {
       setNotice(`That change was not saved: ${error instanceof Error ? error.message : String(error)}`);
+      // Back to what it was at once, unless a later change was built on it: the read below then brings the household's copy.
+      setMasterData(current => current === next ? previous : current);
       void fetchAll().catch(() => undefined);
     });
   }, [pushMaster, fetchAll]);
@@ -309,6 +321,7 @@ export function useLibraryData(): LibraryData {
     } catch (error) {
       if (error instanceof ApiError && error.status === 409 && error.code === 'REVISION_CONFLICT') { void fetchAll().catch(() => undefined); return 'The score was corrected on another device meanwhile. Close this and open it again to see that correction.'; }
       if (error instanceof NetworkError) return 'The household server cannot be reached. Try again when it is back.';
+      if (isSignedOut(error)) return 'This device is signed out. Sign in and correct the score again.';
       return error instanceof Error ? error.message : String(error);
     }
   }, [fetchAll]);
@@ -328,7 +341,7 @@ export function useLibraryData(): LibraryData {
       void fetchAll().catch(() => undefined);
       return true;
     } catch (error) {
-      if (error instanceof NetworkError) { try { await queue({ id: deleteSessionItemId(id), kind: 'deleteSession', body: { id } }); return true; } catch { return false; } }
+      if (isAway(error)) { try { await queue({ id: deleteSessionItemId(id), kind: 'deleteSession', body: { id } }); return true; } catch { return false; } }
       setNotice(error instanceof Error ? error.message : String(error));
       void fetchAll().catch(() => undefined);
       return false;

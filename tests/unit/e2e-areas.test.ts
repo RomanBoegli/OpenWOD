@@ -60,7 +60,7 @@ describe('browser suite by what changed', () => {
     const selection = runs('apps/server/src/store.ts', 'apps/server/src/remote.ts');
     expect(selection).toMatchObject({ everything: false, specs: [], serverSpecs: [...AREAS.household.specs].sort() });
     expect(projectSpecs('static-chromium', selection)).toEqual([]);
-    expect(projectSpecs('webkit', selection)).toEqual(['handover', 'household', 'migration', 'packs', 'remote']);
+    expect(projectSpecs('webkit', selection)).toEqual(['handover', 'household', 'login', 'migration', 'packs', 'remote']);
     expect(matrixOf(CI, selection).map(entry => entry.project)).toEqual(['chromium', 'firefox', 'webkit']);
   });
 

@@ -1,3 +1,4 @@
+import { useAuth } from './data/auth';
 import { Fragment, useMemo, useState } from 'react';
 import { formatDuration } from '../../../packages/domain/src';
 import { compileWorkout, type Phase } from '../../../packages/domain/src/compiler';
@@ -47,6 +48,8 @@ const targetText = (value: Prescription) => value.reps || value.calories || valu
 /** The study view: everything the athletes will see, round by round, before anyone presses Start. */
 export function Overview({ entry, names, collections, sessions, loadsFor, loadUnit, onRemove, onExport, live }: OverviewProps) {
   const { workout, summary, source, editable } = entry;
+  // Editing, duplicating and removing are for accounts that may edit the library (UI-35). Starting and exporting are everyone's.
+  const mayEdit = useAuth().can('library');
   /** Shipped with the app, edited or not: removing it only hides it. */
   const builtIn = source === 'bundled' || entry.bundled === true;
   const cell = (value: Prescription | undefined, role: 'A' | 'B') => value ? <>{value.name}{targetText(value) ? <small>{targetText(value)}</small> : null}{value.load ? <small><LoadLevels load={value.load} unit={loadUnit} sex={workout.participants === 2 ? loadsFor[role] : undefined} /></small> : null}</> : null;
@@ -86,10 +89,10 @@ export function Overview({ entry, names, collections, sessions, loadsFor, loadUn
         </div>
         <div className={styles.actions}>
           <a className={shared.primaryButton} href={playHref(workout.id)} onClick={event => start(event, workout.id, workout)} aria-busy={starting === workout.id || undefined}><Icon name={starting === workout.id ? 'loading' : 'play'} />Start workout</a>
-          {editable && <a className={shared.quietButton} href={editHref(workout.id)}><Icon name="edit" size={16} />Edit</a>}
-          {editable && <a className={shared.quietButton} href={copyHref(workout.id)}><Icon name="copy" size={16} />Duplicate</a>}
+          {editable && mayEdit && <a className={shared.quietButton} href={editHref(workout.id)}><Icon name="edit" size={16} />Edit</a>}
+          {editable && mayEdit && <a className={shared.quietButton} href={copyHref(workout.id)}><Icon name="copy" size={16} />Duplicate</a>}
           <button className={shared.quietButton} onClick={() => onExport(workout)}><Icon name="download" size={17} />Export</button>
-          <button className={shared.quietButton} onClick={() => setRemoving(true)}><Icon name="trash" size={17} />Remove</button>
+          {mayEdit && <button className={shared.quietButton} onClick={() => setRemoving(true)}><Icon name="trash" size={17} />Remove</button>}
         </div>
       </div>
     </div>

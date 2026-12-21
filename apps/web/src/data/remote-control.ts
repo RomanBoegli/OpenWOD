@@ -1,5 +1,5 @@
 import { REMOTE_COMMANDS, type RemoteCommand, type RemoteCommandType, type RemoteControl, type RemoteHandled, type RemoteReport, type RemoteSession, type RemoteState, type RemoteView, type RemoteWatchers } from '../../../../packages/household/src/types';
-import { ApiError, NetworkError, request } from './client';
+import { ApiError, isSignedOut, NetworkError, request } from './client';
 import { deviceId, deviceLabel } from './device';
 import { HANDOVER } from './live-sessions';
 import { openStream, streamUrl, type Stream, type StreamOptions } from './stream';
@@ -87,7 +87,8 @@ export function hostLink({ sessionId, onCommand, onWatchers, view, settled, repo
         failures = 0;
       } catch (error) {
         // The server's own refusal (the session is another device's now, or over) is final; the uplink hears the same and the player steps aside.
-        if (error instanceof ApiError) continue;
+        // One that only asks for a sign-in is no refusal: like a server that is away, the answers are owed a little longer.
+        if (error instanceof ApiError && !isSignedOut(error)) continue;
         // Offline or a server that is away: the answers are owed for a few seconds only, after which their remote has stopped waiting.
         if (++failures > 3) { dirty = false; break; }
         handled = [...batch, ...handled];
@@ -132,7 +133,7 @@ export function hostLink({ sessionId, onCommand, onWatchers, view, settled, repo
 // ---- The remote ---------------------------------------------------------------------------------------------
 
 /** What became of a tap on a remote. */
-export type RemoteOutcome = 'taken' | 'refused' | 'away' | 'silent' | 'gone' | 'offline';
+export type RemoteOutcome = 'taken' | 'refused' | 'away' | 'silent' | 'gone' | 'offline' | 'signedOut';
 
 /** What a control sends. `done:A` is a Done with its athlete, `count:rep` a count with its unit. */
 export function commandOf(control: RemoteControl): Pick<RemoteCommand, 'type' | 'athlete' | 'unit'> {
@@ -149,6 +150,7 @@ export async function sendRemoteCommand(sessionId: string, command: RemoteComman
   } catch (error) {
     if (error instanceof NetworkError) return 'offline';
     if (!(error instanceof ApiError)) return 'offline';
+    if (isSignedOut(error)) return 'signedOut';
     if (error.code === 'CONTROLLER_AWAY') return 'away';
     if (error.code === 'CONTROLLER_SILENT') return 'silent';
     return error.status === 404 ? 'gone' : 'refused';
@@ -164,6 +166,7 @@ export function outcomeText(outcome: RemoteOutcome, device: string): string {
     case 'silent': return `${device} did not answer.`;
     case 'gone': return 'That session is over.';
     case 'offline': return 'The household server is not reachable.';
+    case 'signedOut': return 'This device is signed out. Sign in to go on.';
   }
 }
 

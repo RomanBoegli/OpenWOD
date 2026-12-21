@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react';
 import type { Preferences } from '../preferences';
 import { CALIBRATION_RANGES, DEFAULT_CALIBRATION, normaliseCalibration, type DifficultyCalibration } from '../../../../packages/domain/src/difficulty';
 import { DifficultyChip } from '../DifficultyChip';
-import { downloadUrl } from '../data/client';
+import { changePassword, signOut, signOutOthers, useAuth } from '../data/auth';
+import { downloadUrl, NetworkError } from '../data/client';
+import { PASSWORD_MIN } from '../../../../packages/household/src/types';
+import { ConfirmDialog } from '../ConfirmDialog';
+import { FormDialog } from './FormDialog';
 import { downloadBlob } from '../download';
 import { IDB_VERSION } from '../data/idb';
 import { Icon } from '../Icon';
@@ -79,25 +83,80 @@ function Message({ message }: { message?: RestoreMessage }) {
 /** The household server this app is served from: connection, the SQLite backup, the JSON export and its restore. */
 function ServerCard({ household }: { household: HouseholdStatus }) {
   const [message, setMessage] = useState<RestoreMessage>();
-  return <section className={styles.card} aria-labelledby="household-title">
+  const auth = useAuth();
+  return <><section className={styles.card} aria-labelledby="household-title">
     <h2 id="household-title">Household server</h2>
     <p className={styles.hint}>Workouts, collections, movements, the session log and these settings live on the server this app is served from, so every device in the household sees the same library and the same settings. This device keeps a copy for offline reading and uploads changes when the server is back.</p>
     <dl className={styles.facts}>
-      <div><dt>Connection</dt><dd>{household.connection === 'online' ? 'Connected' : household.connection === 'offline' ? 'Offline' : household.connection === 'unreachable' ? 'Server unreachable' : 'Checking…'}</dd></div>
+      <div><dt>Connection</dt><dd>{household.connection === 'online' ? 'Connected' : household.connection === 'offline' ? 'Offline' : household.connection === 'unreachable' ? 'Server unreachable' : household.connection === 'signedOut' ? 'Signed out' : 'Checking…'}</dd></div>
       <div><dt>Server</dt><dd>{household.serverVersion ? `OpenWOD ${household.serverVersion}` : '—'}</dd></div>
       <div><dt>Database schema</dt><dd>{household.schemaVersion ?? '—'}</dd></div>
       <div><dt>Waiting to upload</dt><dd>{household.pendingCount}</dd></div>
     </dl>
     <div className={styles.rowActions}>
-      <a className={shared.quietButton} href={downloadUrl('/backup')} download><Icon name="download" size={15} />Download backup</a>
-      <a className={shared.quietButton} href={downloadUrl('/export')} download><Icon name="download" size={15} />Export all data</a>
-      <RestoreFromBackup mode="server" disabled={household.connection !== 'online'} onRestore={household.onRestore} onMessage={setMessage} />
+      {auth.can('backup') && <a className={shared.quietButton} href={downloadUrl('/backup')} download><Icon name="download" size={15} />Download backup</a>}
+      {auth.can('backup') && <a className={shared.quietButton} href={downloadUrl('/export')} download><Icon name="download" size={15} />Export all data</a>}
+      {auth.can('admin') && <RestoreFromBackup mode="server" disabled={household.connection !== 'online'} onRestore={household.onRestore} onMessage={setMessage} />}
       <button type="button" className={shared.quietButton} onClick={() => void household.onRefresh()}><Icon name="undo" size={15} />Reconnect</button>
-      {household.legacy && <button type="button" className={shared.quietButton} disabled={household.migrating || household.connection !== 'online'} onClick={() => void household.onMigrate()}><Icon name="upload" size={15} />{household.migrating ? 'Moving…' : 'Move device data to the server'}</button>}
+      {household.legacy && auth.can('admin') && <button type="button" className={shared.quietButton} disabled={household.migrating || household.connection !== 'online'} onClick={() => void household.onMigrate()}><Icon name="upload" size={15} />{household.migrating ? 'Moving…' : 'Move device data to the server'}</button>}
     </div>
     <Message message={message} />
-    <p className={styles.hint}>The backup is a consistent copy of the SQLite database, taken with the SQLite backup API while the server keeps running. The export is the same data as JSON: it is not a sharing file, but it restores into any OpenWOD, a household server or a browser.</p>
-    <p className={styles.hint}>Restore from backup reads such an export and replaces the household’s whole library with it, for every device. Before it does, the server writes a copy of the current database under /data/backups.</p>
+    {auth.can('backup') && <p className={styles.hint}>The backup is a consistent copy of the SQLite database, taken with the SQLite backup API while the server keeps running. The export is the same data as JSON: it is not a sharing file, but it restores into any OpenWOD, a household server or a browser.</p>}
+    {auth.can('admin') && <p className={styles.hint}>Restore from backup reads such an export and replaces the household’s whole library with it, for every device. Before it does, the server writes a copy of the current database under /data/backups.</p>}
+  </section>
+  {auth.loginOn && auth.account && <AccountCard pending={household.pendingCount} />}
+  </>;
+}
+
+const said = (error: unknown) => error instanceof NetworkError ? 'The household server cannot be reached. Try again when it is back.' : error instanceof Error ? error.message : String(error);
+
+/** Who this device is signed in as (UI-35), with the ways out: this device, the account's other devices, and a new password. */
+function AccountCard({ pending }: { pending: number }) {
+  const { account, can } = useAuth();
+  const [message, setMessage] = useState<RestoreMessage>();
+  const [leaving, setLeaving] = useState(false);
+  const [password, setPassword] = useState<{ current: string; next: string }>();
+  const [passwordError, setPasswordError] = useState('');
+  const [saving, setSaving] = useState(false);
+  if (!account) return null;
+  const others = async () => {
+    try { const { signedOut } = await signOutOthers(); setMessage({ text: signedOut ? `Signed out on ${plural(signedOut, 'other device')}.` : 'No other device was signed in.', tone: 'status' }); } catch (error) { setMessage({ text: said(error), tone: 'alert' }); }
+  };
+  const savePassword = async () => {
+    if (!password || saving) return;
+    setSaving(true);
+    setPasswordError('');
+    try { await changePassword(password.current, password.next); setPassword(undefined); setMessage({ text: 'The password is changed. Your other devices ask for it again.', tone: 'status' }); } catch (error) { setPasswordError(said(error)); } finally { setSaving(false); }
+  };
+  return <section className={styles.card} aria-labelledby="account-title">
+    <h2 id="account-title">Your account</h2>
+    <dl className={styles.facts}>
+      <div><dt>Signed in as</dt><dd>{account.name}</dd></div>
+      <div><dt>Username</dt><dd>{account.username}</dd></div>
+      <div><dt>Role</dt><dd>{can('admin') ? 'Admin' : 'Member'}</dd></div>
+    </dl>
+    <div className={styles.rowActions}>
+      <button type="button" className={shared.quietButton} onClick={() => setLeaving(true)}>Sign out</button>
+      <button type="button" className={shared.quietButton} onClick={() => void others()}>Sign out other devices</button>
+      {!account.bootstrap && <button type="button" className={shared.quietButton} onClick={() => { setPasswordError(''); setPassword({ current: '', next: '' }); }}>Change password</button>}
+    </div>
+    <Message message={message} />
+    {account.bootstrap && <p className={styles.hint}>This admin’s username and password are ADMIN_USERNAME and ADMIN_PASSWORD in the stack. Change them there and redeploy.</p>}
+    <ConfirmDialog open={leaving} title="Sign out on this device?" confirmLabel="Sign out" onConfirm={async () => {
+      // The page starts over signed out, so nothing of the household stays in its memory either.
+      try { await signOut(); window.location.hash = '#/'; window.location.reload(); } catch (error) { setMessage({ text: said(error), tone: 'alert' }); setLeaving(false); }
+    }} onClose={() => setLeaving(false)}>
+      <p>This device forgets the household’s library until somebody signs in again.{pending > 0 && ` ${plural(pending, 'change')} still ${pending === 1 ? 'waits' : 'wait'} here to be uploaded, and ${pending === 1 ? 'goes' : 'go'} up after the next sign-in.`}</p>
+    </ConfirmDialog>
+    <FormDialog open={Boolean(password)} title="Change password" submitLabel="Change password" disabled={!password?.current || (password?.next.length ?? 0) < PASSWORD_MIN || saving} onSubmit={() => void savePassword()} onClose={() => setPassword(undefined)}>
+      {password && <>
+        {/* A password manager files the new password under this account. */}
+        <input type="text" name="username" autoComplete="username" value={account.username} readOnly hidden />
+        <label>Current password<input type="password" autoComplete="current-password" maxLength={200} value={password.current} onChange={event => setPassword({ ...password, current: event.target.value })} /></label>
+        <label>New password<input type="password" autoComplete="new-password" maxLength={200} placeholder={`At least ${PASSWORD_MIN} characters`} value={password.next} onChange={event => setPassword({ ...password, next: event.target.value })} /></label>
+        {passwordError && <p className={shared.notice} role="alert">{passwordError}</p>}
+      </>}
+    </FormDialog>
   </section>;
 }
 

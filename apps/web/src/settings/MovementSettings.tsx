@@ -14,6 +14,7 @@ import { Icon } from '../Icon';
 import styles from '../Settings.module.css';
 import shared from '../App.module.css';
 import { type SettingsProps, plural } from './shared';
+import { useAuth } from '../data/auth';
 
 type MovementForm = { id?: string; name: string; shortName: string; spokenName: string; aliases: string; family: string; category: '' | MovementCategory; equipment: string[]; notes: string };
 const emptyForm = (): MovementForm => ({ name: '', shortName: '', spokenName: '', aliases: '', family: '', category: '', equipment: [], notes: '' });
@@ -23,6 +24,8 @@ const list = (text: string) => text.split(',').map(item => item.trim()).filter(B
 const ALIAS_LIMIT = 20, ALIAS_LENGTH = 160, EQUIPMENT_LIMIT = 10;
 
 export function MovementSettings({ masterData, onMasterDataChange, catalogue, entries }: SettingsProps) {
+  // Without the permission to edit the library the lists are read, not changed (UI-35): the server would refuse the change anyway.
+  const editable = useAuth().can('library');
   const [query, setQuery] = useState('');
   const [selection, setSelection] = useState<string[]>([]);
   const [mergeTarget, setMergeTarget] = useState('');
@@ -84,7 +87,7 @@ export function MovementSettings({ masterData, onMasterDataChange, catalogue, en
   ].filter(Boolean).join(' ');
 
   return <>
-    {unknown.length > 0 && <section className={styles.card} data-tone="notice" aria-labelledby="unknown-title">
+    {editable && unknown.length > 0 && <section className={styles.card} data-tone="notice" aria-labelledby="unknown-title">
       <h2 id="unknown-title">Not in your catalogue yet</h2>
       <p className={styles.hint}>Movements written in library workouts that no record matches. Add them as they are, or rename a record so its name or an alias matches.</p>
       <ul className={styles.unknownList} aria-label="Movements without a record">{unknown.map(([name, count]) => <li key={name}><span>{name}</span><small>{plural(count, 'workout')}</small><button type="button" className={shared.quietButton} onClick={() => addUnknown([name])} aria-label={`Add ${name}`}><Icon name="plus" size={14} />Add</button></li>)}</ul>
@@ -96,7 +99,7 @@ export function MovementSettings({ masterData, onMasterDataChange, catalogue, en
       <p className={styles.hint}>Variants sit under their family (Hang power cleans under Cleans). Tick two or more to merge them; every merged name keeps resolving to the one you keep.</p>
       <div className={styles.listTop}>
         <label className={`${styles.field} ${styles.search}`}>Find<input type="search" value={query} aria-label="Find movements" onChange={event => setQuery(event.target.value)} /></label>
-        <button type="button" className={shared.primaryButton} onClick={() => edit(emptyForm())}><Icon name="plus" size={16} />New movement</button>
+        {editable && <button type="button" className={shared.primaryButton} onClick={() => edit(emptyForm())}><Icon name="plus" size={16} />New movement</button>}
       </div>
       {selection.length >= 2 && <div className={styles.mergeBar} role="group" aria-label="Merge selected movements">
         <span>{selection.length} selected</span>
@@ -104,7 +107,7 @@ export function MovementSettings({ masterData, onMasterDataChange, catalogue, en
         <button type="button" className={shared.primaryButton} onClick={merge}><Icon name="check" />Merge {selection.length}</button>
         <button type="button" className={shared.quietButton} onClick={() => setSelection([])}>Clear</button>
       </div>}
-      <MasterList label="Movements" selectable actionsWidth="124px" empty={`Nothing matches “${query}”.`}
+      <MasterList label="Movements" selectable={editable} actionsWidth={editable ? '124px' : '0px'} empty={`Nothing matches “${query}”.`}
         columns={[{ key: 'name', caption: 'Movement', width: 'minmax(200px, 2fr)' }, { key: 'equipment', caption: 'Equipment', width: 'minmax(0, 1fr)' }, { key: 'usage', caption: 'Workouts', width: '96px', align: 'center' }]}
         rows={rows.map(({ record, variant, muted }) => ({
           id: record.id, indent: variant, muted,
@@ -113,15 +116,17 @@ export function MovementSettings({ masterData, onMasterDataChange, catalogue, en
             equipment: <span className={styles.chipRow}>{(record.equipment ?? []).map(item => <Chip key={item} kind="neutral">{item}</Chip>)}{!record.equipment?.length && <Chip kind="neutral">Bodyweight</Chip>}</span>,
             usage: usage.get(record.id) ?? 0,
           },
-          select: { checked: selection.includes(record.id), label: `Select ${record.name}`, onChange: checked => setSelection(current => checked ? [...current, record.id] : current.filter(id => id !== record.id)) },
+          ...(editable ? {
+          select: { checked: selection.includes(record.id), label: `Select ${record.name}`, onChange: (checked: boolean) => setSelection(current => checked ? [...current, record.id] : current.filter(id => id !== record.id)) },
           actions: <>
             {/* The record as stored: the spellings merged into it are listed below with their Undo and are not its own. */}
             <button type="button" className={shared.quietButton} onClick={() => edit(toForm(storedMovement(masterData, record.id) ?? record))} aria-label={`Edit ${record.name}`}><Icon name="edit" size={14} />Edit</button>
             <button type="button" className={shared.quietButton} onClick={() => setRemoving(record)} aria-label={`Remove ${record.name}`}><Icon name="trash" size={14} /></button>
           </>,
+          } : {}),
         }))} />
-      {Object.entries(masterData.movementAliases).some(([spelling]) => !masterData.committed.includes(`movement:${spelling}`)) && <ul className={styles.merges} aria-label="Merged movement names">{Object.entries(masterData.movementAliases).filter(([spelling]) => !masterData.committed.includes(`movement:${spelling}`)).map(([spelling, id]) => <li key={spelling}><span>{spelling} → <strong>{catalogue.get(id)?.name ?? id}</strong></span><span className={styles.rowActions}><button type="button" className={shared.quietButton} onClick={() => onMasterDataChange(data => removeMovementAlias(data, spelling))}><Icon name="undo" size={14} />Undo</button><button type="button" className={shared.quietButton} title="Keep this for good and drop it from the list" aria-label={`Commit ${spelling}`} onClick={() => onMasterDataChange(data => commitMerge(data, `movement:${spelling}`))}><Icon name="check" size={14} />Commit</button></span></li>)}</ul>}
-      {customised > 0 && <div><button type="button" className={shared.quietButton} onClick={() => setRestoring(true)}>Restore the bundled movements</button></div>}
+      {editable && Object.entries(masterData.movementAliases).some(([spelling]) => !masterData.committed.includes(`movement:${spelling}`)) && <ul className={styles.merges} aria-label="Merged movement names">{Object.entries(masterData.movementAliases).filter(([spelling]) => !masterData.committed.includes(`movement:${spelling}`)).map(([spelling, id]) => <li key={spelling}><span>{spelling} → <strong>{catalogue.get(id)?.name ?? id}</strong></span><span className={styles.rowActions}><button type="button" className={shared.quietButton} onClick={() => onMasterDataChange(data => removeMovementAlias(data, spelling))}><Icon name="undo" size={14} />Undo</button><button type="button" className={shared.quietButton} title="Keep this for good and drop it from the list" aria-label={`Commit ${spelling}`} onClick={() => onMasterDataChange(data => commitMerge(data, `movement:${spelling}`))}><Icon name="check" size={14} />Commit</button></span></li>)}</ul>}
+      {editable && customised > 0 && <div><button type="button" className={shared.quietButton} onClick={() => setRestoring(true)}>Restore the bundled movements</button></div>}
     </section>
 
     <FormDialog open={Boolean(form)} wide title={form?.id ? `Edit ${catalogue.get(form.id)?.name ?? 'movement'}` : 'New movement'} submitLabel={form?.id ? 'Save movement' : 'Add movement'} disabled={!form?.name.trim()} onSubmit={save} onClose={() => edit(undefined)}>

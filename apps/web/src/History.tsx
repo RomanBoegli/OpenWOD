@@ -1,3 +1,4 @@
+import { useAuth } from './data/auth';
 import { useEffect, useState } from 'react';
 import { displayTime } from '../../../packages/engine/src';
 import type { SectionResult } from '../../../packages/engine/src';
@@ -48,6 +49,8 @@ const PAGE = 50;
  */
 export function Logbook({ mode, sessions, entries, onCorrect, onDelete, onLoadMore, fetchSession }: LogbookProps) {
   const { starting, start } = useStart();
+  // Correcting a score and deleting a session are for accounts that may fix the logbook (UI-35). Repeating is everyone's.
+  const mayFix = useAuth().can('logbook');
   const [correcting, setCorrecting] = useState<SessionView>();
   const [deleting, setDeleting] = useState<SessionView>();
   const [loadingMore, setLoadingMore] = useState(false);
@@ -78,8 +81,8 @@ export function Logbook({ mode, sessions, entries, onCorrect, onDelete, onLoadMo
           </div>
           <div className={styles.actions}>
             <a className={shared.iconButton} href={entry ? playHref(session.workoutId) : snapshotPlayHref(session.id)} onClick={event => start(event, session.workoutId, entry?.workout, session.id)} aria-busy={starting === session.id || undefined} aria-label="Repeat" title={entry ? 'Repeat' : session.workoutId === QUICK_TIMER_ID ? 'Repeat this timer' : 'Repeat the copy saved with the session: the workout is no longer in the library'}><Icon name={starting === session.id ? 'loading' : 'play'} size={16} /></a>
-            {!session.pending && session.results.length > 0 && <button type="button" className={shared.iconButton} aria-label="Correct score" title="Correct score" onClick={() => setCorrecting(session)}><Icon name="edit" size={16} /></button>}
-            <button type="button" className={shared.iconButton} aria-label="Delete" title="Delete" onClick={() => setDeleting(session)}><Icon name="trash" size={16} /></button>
+            {mayFix && !session.pending && session.results.length > 0 && <button type="button" className={shared.iconButton} aria-label="Correct score" title="Correct score" onClick={() => setCorrecting(session)}><Icon name="edit" size={16} /></button>}
+            {mayFix && <button type="button" className={shared.iconButton} aria-label="Delete" title="Delete" onClick={() => setDeleting(session)}><Icon name="trash" size={16} /></button>}
           </div>
         </li>;
       })}

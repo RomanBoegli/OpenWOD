@@ -5,6 +5,8 @@
  * minutes. So the server sends a `ping` every ten seconds, a stream that hears nothing for 25 is opened anew, and so
  * is one found closed when the page comes back into view or the network returns.
  */
+import { authEvents, checkLogin, signedOut } from './auth';
+
 /** The part of EventSource this uses, so a test can stand in for it. */
 export interface EventSourceLike {
   readyState: number;
@@ -24,6 +26,13 @@ export interface StreamHandlers {
 }
 export interface StreamOptions {
   create?: (url: string) => EventSourceLike;
+  /**
+   * Whether this device is signed out, and a way to find out. An EventSource never tells why it failed, so a stream
+   * that fails twice in a row asks, and one whose device is signed out stays down until somebody signs in instead of
+   * asking the server every few seconds for a refusal.
+   */
+  signedOut?: () => boolean;
+  askLogin?: () => void;
   staleMs?: number;
   retryMs?: number;
 }
@@ -42,7 +51,7 @@ export function streamUrl(path: string, query: Record<string, string> = {}): str
   return `/api/v1${path}${search ? `?${search}` : ''}`;
 }
 
-export function openStream(url: string, events: readonly string[], handlers: StreamHandlers, { create = address => new EventSource(address) as EventSourceLike, staleMs = STALE_MS, retryMs = RETRY_MS }: StreamOptions = {}): Stream {
+export function openStream(url: string, events: readonly string[], handlers: StreamHandlers, { create = address => new EventSource(address) as EventSourceLike, staleMs = STALE_MS, retryMs = RETRY_MS, signedOut: out = signedOut, askLogin = () => { void checkLogin(); } }: StreamOptions = {}): Stream {
   let source: EventSourceLike | undefined;
   let closed = false;
   let up = false;
@@ -64,6 +73,8 @@ export function openStream(url: string, events: readonly string[], handlers: Str
     if (closed) return;
     if (retry) { clearTimeout(retry); retry = undefined; }
     source?.close();
+    // Signed out: nothing is opened, and the sign-in opens it.
+    if (out()) { source = undefined; if (stale) clearTimeout(stale); down(); return; }
     const mine = create(url);
     source = mine;
     heard();
@@ -72,7 +83,7 @@ export function openStream(url: string, events: readonly string[], handlers: Str
       if (source !== mine || closed) return;
       down();
       // Still connecting means the browser is trying again itself; closed means it gave up, and this takes over.
-      if (mine.readyState === CLOSED) later();
+      if (mine.readyState === CLOSED) { later(); if (attempts === 2) askLogin(); }
     };
     for (const name of new Set(['ping', ...events])) mine.addEventListener(name, event => {
       if (source !== mine || closed) return;
@@ -84,6 +95,8 @@ export function openStream(url: string, events: readonly string[], handlers: Str
     });
   }
   const back = () => { if (!closed && !up && document.visibilityState === 'visible') { attempts = 0; connect(); } };
+  const signedIn = () => { if (!closed && !up) { attempts = 0; connect(); } };
+  authEvents.addEventListener('signin', signedIn);
   document.addEventListener('visibilitychange', back);
   window.addEventListener('online', back);
   window.addEventListener('pageshow', back);
@@ -93,6 +106,7 @@ export function openStream(url: string, events: readonly string[], handlers: Str
       closed = true;
       if (stale) clearTimeout(stale);
       if (retry) clearTimeout(retry);
+      authEvents.removeEventListener('signin', signedIn);
       document.removeEventListener('visibilitychange', back);
       window.removeEventListener('online', back);
       window.removeEventListener('pageshow', back);

@@ -1,3 +1,4 @@
+import { authEvents } from '../../apps/web/src/data/auth';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bundledWorkout } from '../../packages/domain/src/bundled';
 import { compileWorkout } from '../../packages/domain/src/compiler';
@@ -342,6 +343,36 @@ describe('event stream', () => {
     vi.advanceTimersByTime(60_000);
     expect(FakeSource.all).toHaveLength(4);
   });
+
+  it('stays down while the device is signed out, asks who it is after two failures in a row, and opens with the sign-in', () => {
+    page();
+    let out = false;
+    let asked = 0;
+    const states: string[] = [];
+    const stream = openStream('/api/v1/x', ['state'], { onEvent: () => undefined, onOpen: () => states.push('open'), onDown: () => states.push('down') }, { create, signedOut: () => out, askLogin: () => { asked++; } });
+    FakeSource.last.open();
+    // An EventSource never says why it failed: the first failure may be anything, the second in a row asks the server.
+    FakeSource.last.fail(2);
+    expect(asked).toBe(0);
+    vi.advanceTimersByTime(1000);
+    FakeSource.last.fail(2);
+    expect(asked).toBe(1);
+    // The answer: signed out. The next try opens nothing, and no later one does either.
+    out = true;
+    vi.advanceTimersByTime(5000);
+    expect(FakeSource.all).toHaveLength(2);
+    vi.advanceTimersByTime(120_000);
+    expect(FakeSource.all).toHaveLength(2);
+    // Somebody signs in: the stream opens at once.
+    out = false;
+    authEvents.dispatchEvent(new Event('signin'));
+    expect(FakeSource.all).toHaveLength(3);
+    FakeSource.last.open();
+    expect(states).toEqual(['open', 'down', 'open']);
+    stream.close();
+    authEvents.dispatchEvent(new Event('signin'));
+    expect(FakeSource.all).toHaveLength(3);
+  });
 });
 
 describe('the running device\'s link (ENG-16)', () => {
@@ -452,6 +483,9 @@ describe('remote helpers (ENG-16)', () => {
     expect(await outcome(async () => { throw new ApiError(504, 'CONTROLLER_SILENT', 'x'); })).toBe('silent');
     expect(await outcome(async () => { throw new ApiError(404, 'NOT_FOUND', 'x'); })).toBe('gone');
     expect(await outcome(async () => { throw new NetworkError(); })).toBe('offline');
+    // A server that asks for a sign-in refused nothing: the remote says so instead of "the session had moved on".
+    expect(await outcome(async () => { throw new ApiError(401, 'UNAUTHENTICATED', 'Sign in to the household server.'); })).toBe('signedOut');
+    expect(outcomeText('signedOut', 'iPad')).toBe('This device is signed out. Sign in to go on.');
     expect(outcomeText('taken', 'iPad')).toBe('');
     expect(outcomeText('away', 'iPad · home screen')).toBe('iPad · home screen is not listening. Wake it, or open the session there.');
   });

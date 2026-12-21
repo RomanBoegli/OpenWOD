@@ -1,3 +1,4 @@
+import { authEvents } from './data/auth';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { compileWorkout } from '../../../packages/domain/src/compiler';
 import type { Workout } from '../../../packages/domain/src';
@@ -197,6 +198,8 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
     document.addEventListener('visibilitychange', hidden);
     window.addEventListener('pagehide', leaving);
     window.addEventListener('online', online);
+    // A checkpoint the server would not take while this device was signed out goes up when somebody signs in.
+    authEvents.addEventListener('signin', online);
     if (__OPENWOD_TEST__) window.__openwodTest = {
       advance(ms) { clockOffset.current += ms; schedule(); },
       snapshot() { return { projection: engine.project(), clocks: engine.readClocks(), events: engine.events }; },
@@ -204,7 +207,7 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
       flushCheckpoints: async () => { await queues.checkpoint.flush(); await queues.progress.flush(); await uplink.flush(); },
       checkpointRevision: () => checkpointRevision.current,
     };
-    return () => { disposed = true; if (deadline) clearTimeout(deadline); cancelAnimationFrame(frame); document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', leaving); window.removeEventListener('online', online); if (__OPENWOD_TEST__) delete window.__openwodTest; };
+    return () => { disposed = true; if (deadline) clearTimeout(deadline); cancelAnimationFrame(frame); document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', leaving); window.removeEventListener('online', online); authEvents.removeEventListener('signin', online); if (__OPENWOD_TEST__) delete window.__openwodTest; };
   }, [engine, refresh, offer, audio, queues, uplink, now, systemCommand]);
 
   // Leaving the player mid-session (Back, a link in the header) is a pause: the checkpoint says so at once, on this
