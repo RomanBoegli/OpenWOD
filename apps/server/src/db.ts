@@ -108,6 +108,34 @@ export const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 5,
+    name: 'accounts and sign-ins',
+    // Additive: who may sign in (NFR-09) and on which devices. A password is kept as its scrypt hash and a sign-in as
+    // the SHA-256 of its token, so the file alone signs nobody in. Server shape only: no export or restore carries these.
+    up: `
+      CREATE TABLE accounts (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        admin INTEGER NOT NULL DEFAULT 0,
+        bootstrap INTEGER NOT NULL DEFAULT 0,
+        permissions TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE sign_ins (
+        token_hash TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        device_label TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        renewed_at TEXT NOT NULL,
+        last_used_at TEXT NOT NULL
+      );
+      CREATE INDEX sign_ins_account ON sign_ins(account_id);
+    `,
+  },
 ];
 const latestSchemaVersion = () => MIGRATIONS[MIGRATIONS.length - 1].version;
 

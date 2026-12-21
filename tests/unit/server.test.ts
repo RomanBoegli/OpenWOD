@@ -74,7 +74,7 @@ describe('server', () => {
     const server = await createServer({ webRoot: '/does-not-exist', store });
     const put = (path: string, payload: object, ifMatch?: number) => server.inject({ method: 'PUT', url: path, payload, headers: ifMatch === undefined ? {} : { 'if-match': `"${ifMatch}"` } });
     try {
-      expect((await server.inject('/api/v1/health/ready')).json()).toMatchObject({ persistence: true, schemaVersion: 4 });
+      expect((await server.inject('/api/v1/health/ready')).json()).toMatchObject({ persistence: true, schemaVersion: 5 });
       // Workouts
       expect((await put('/api/v1/workouts/a', { document: own('a') })).statusCode).toBe(201);
       expect((await put('/api/v1/workouts/a', { document: own('a', 2) })).statusCode).toBe(409);
@@ -113,7 +113,7 @@ describe('server', () => {
       // Export and backup
       const exported = await server.inject('/api/v1/export');
       expect(exported.headers['content-disposition']).toContain('openwod-export-');
-      expect(exported.json()).toMatchObject({ format: 'openwod.export', formatVersion: 1, schemaVersion: 4 });
+      expect(exported.json()).toMatchObject({ format: 'openwod.export', formatVersion: 1, schemaVersion: 5 });
       const backup = await server.inject('/api/v1/backup');
       expect(backup.statusCode).toBe(200);
       expect(backup.headers['content-type']).toContain('application/vnd.sqlite3');

@@ -2,6 +2,8 @@ import Fastify, { type FastifyRequest, type FastifyServerOptions } from 'fastify
 import fastifyStatic from '@fastify/static';
 import { existsSync, readFileSync } from 'node:fs';
 import { relative, resolve, sep } from 'node:path';
+import type { Access } from '../../../packages/household/src/types';
+import { registerAccess } from './access';
 import { errorHandler } from './errors';
 import { registerRoutes } from './routes';
 import { Store } from './store';
@@ -37,7 +39,14 @@ export function cacheControl(webRoot: string, filePath: string): string {
   return 'no-store';
 }
 
+declare module 'fastify' {
+  interface FastifyInstance { /** What every route of the API asks of its caller (access.ts). */ routeAccess: { method: string; url: string; access: Access }[] }
+}
+
 const SCOPE_LIMIT = 64;
+/** Test builds only: the prefix of a scope that has the login on, and the admin every such scope starts with. */
+export const LOGIN_SCOPE = 'login-';
+export const TEST_ADMIN = { username: 'admin', password: 'test-password' } as const;
 const SCOPE_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 export async function createServer({ logger = false, webRoot = resolve('dist/web'), trustProxy = false, https, store, scopes = false, version = appVersion() }: ServerOptions = {}) {
@@ -57,13 +66,18 @@ export async function createServer({ logger = false, webRoot = resolve('dist/web
       if (!scopedStore) {
         if (scoped.size >= SCOPE_LIMIT) { const [oldest] = scoped.keys(); scoped.get(oldest)?.close(); scoped.delete(oldest); }
         scopedStore = (await Store.open(':memory:', { appVersion: version })).store;
+        // A scope named login-… is a household with the login on and one known admin, beside the ones without (docs/development.md).
+        if (scope.startsWith(LOGIN_SCOPE)) await scopedStore.ensureAdmin(TEST_ADMIN.username, TEST_ADMIN.password);
         scoped.set(scope, scopedStore);
       }
       (request as FastifyRequest & { scopedStore?: Store }).scopedStore = scopedStore;
     });
     app.addHook('onClose', async () => { for (const item of scoped.values()) item.close(); scoped.clear(); });
   }
-  registerRoutes(app, { storeOf, version });
+  // After the scope hook: the access hook reads the accounts of the request's own datastore.
+  const access = registerAccess(app, storeOf);
+  registerRoutes(app, { storeOf, version, access });
+  app.decorate('routeAccess', access.declared);
   if (existsSync(webRoot)) {
     await app.register(fastifyStatic, {
       root: webRoot,

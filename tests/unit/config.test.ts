@@ -17,6 +17,19 @@ describe('server configuration', () => {
     expect(() => readConfig({ DATABASE_PATH: '  ' })).toThrow(/DATABASE_PATH/);
   });
 
+  it('takes the admin from ADMIN_USERNAME and ADMIN_PASSWORD, both or neither, and names the one at fault (DEP-20)', () => {
+    expect(readConfig({ ADMIN_USERNAME: ' Roman ', ADMIN_PASSWORD: 'correct horse' }).admin).toEqual({ username: 'roman', password: 'correct horse' });
+    // A stack passes its empty defaults: that is unset, and the server runs open.
+    expect(readConfig({ ADMIN_USERNAME: '', ADMIN_PASSWORD: '' }).admin).toBeUndefined();
+    expect(readConfig({ ADMIN_USERNAME: '  ' }).admin).toBeUndefined();
+    expect(() => readConfig({ ADMIN_USERNAME: 'roman' })).toThrow(/^ADMIN_PASSWORD must be set together/);
+    expect(() => readConfig({ ADMIN_PASSWORD: 'correct-horse' })).toThrow(/^ADMIN_USERNAME must be set together/);
+    expect(() => readConfig({ ADMIN_USERNAME: 'roman', ADMIN_PASSWORD: 'seven77' })).toThrow(/^ADMIN_PASSWORD must have 8 to 200 characters/);
+    expect(() => readConfig({ ADMIN_USERNAME: 'roman b', ADMIN_PASSWORD: 'correct-horse' })).toThrow(/^ADMIN_USERNAME must have 1 to 64 characters/);
+    // The password is taken as typed, spaces and all.
+    expect(readConfig({ ADMIN_USERNAME: 'roman', ADMIN_PASSWORD: ' eight ch' }).admin?.password).toBe(' eight ch');
+  });
+
   it('takes the TLS key and certificate as a file path or as PEM text, both or neither', () => {
     const dir = mkdtempSync(join(tmpdir(), 'openwod-tls-'));
     try {

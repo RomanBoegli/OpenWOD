@@ -10,6 +10,7 @@ import type { Workout } from '../../../packages/domain/src/schema';
 import { assertBounded, compileSchema, issuesOf, parseWorkout, WorkoutValidationError } from '../../../packages/domain/src/validate';
 import { roundSessionTimes, SectionResultSchema, SessionRecordSchema, type SessionRecord } from '../../../packages/engine/src/records';
 import { MAX_RESTORE_BYTES } from '../../../packages/household/src/export';
+import type { AccessRoutes } from './access';
 import { ApiError, NotFoundError } from './errors';
 import { registerRemoteRoutes } from './remote';
 import type { LiveSessionClaim, LiveSessionPut, PackDecision, Store } from './store';
@@ -100,67 +101,76 @@ function expectedRevision(request: FastifyRequest): number | undefined {
   return value;
 }
 
-export interface RouteContext { storeOf: (request: FastifyRequest) => Store | undefined; version: string }
+export interface RouteContext { storeOf: (request: FastifyRequest) => Store | undefined; version: string; access: AccessRoutes }
 
-export function registerRoutes(app: FastifyInstance, { storeOf, version }: RouteContext) {
+/** What each route asks of its caller (API-04, access.ts): a sign-in, a permission, or an admin. Health is open to the container's own check. */
+const open = { config: { access: 'public' } } as const;
+const member = { config: { access: 'member' } } as const;
+const library = { config: { access: 'library' } } as const;
+const logbook = { config: { access: 'logbook' } } as const;
+const settings = { config: { access: 'settings' } } as const;
+const backup = { config: { access: 'backup' } } as const;
+const admin = { config: { access: 'admin' } } as const;
+
+export function registerRoutes(app: FastifyInstance, { storeOf, version, access }: RouteContext) {
   const need = (request: FastifyRequest): Store => {
     const store = storeOf(request);
     if (!store) throw new ApiError(503, 'NOT_READY', 'The datastore is not available.');
     return store;
   };
   // The remote (ENG-16) relays between open connections; it hears of every change to the live sessions from here.
-  const remote = registerRemoteRoutes(app, need);
+  const remote = registerRemoteRoutes(app, need, access);
 
-  app.get('/api/v1/health/live', async () => ({ status: 'ok', version }));
-  app.get('/api/v1/health/ready', async (request, reply) => {
+  app.get('/api/v1/health/live', open, async () => ({ status: 'ok', version }));
+  app.get('/api/v1/health/ready', open, async (request, reply) => {
     const store = storeOf(request);
     if (!store) return reply.code(503).send({ status: 'starting', capabilities: ['timed-player'], persistence: false });
     return { status: 'ok', capabilities: ['timed-player', 'persistence'], persistence: true, schemaVersion: store.schemaVersion, version };
   });
 
-  app.get<{ Querystring: { includeArchived?: string } }>('/api/v1/workouts', async request => ({ workouts: need(request).listWorkouts(request.query.includeArchived === '1') }));
-  app.get<{ Params: { id: string } }>('/api/v1/workouts/:id', async request => {
+  app.get<{ Querystring: { includeArchived?: string } }>('/api/v1/workouts', member, async request => ({ workouts: need(request).listWorkouts(request.query.includeArchived === '1') }));
+  app.get<{ Params: { id: string } }>('/api/v1/workouts/:id', member, async request => {
     const workout = need(request).getWorkout(request.params.id);
     if (!workout) throw new NotFoundError(`Workout "${request.params.id}"`);
     return workout;
   });
-  app.put<{ Params: { id: string } }>('/api/v1/workouts/:id', async (request, reply) => {
+  app.put<{ Params: { id: string } }>('/api/v1/workouts/:id', library, async (request, reply) => {
     const { document } = body(validators.document, request.body, 'workout');
     const workout = workoutDocument(document);
     if (workout.id !== request.params.id) throw new ApiError(400, 'ID_MISMATCH', 'The document id must match the path.', '/document/id');
     const result = need(request).putWorkout(workout, expectedRevision(request));
     return reply.code(result.created ? 201 : 200).send({ id: workout.id, revision: result.revision, updatedAt: result.updatedAt });
   });
-  app.delete<{ Params: { id: string } }>('/api/v1/workouts/:id', async (request, reply) => {
+  app.delete<{ Params: { id: string } }>('/api/v1/workouts/:id', library, async (request, reply) => {
     need(request).archiveWorkout(request.params.id, expectedRevision(request));
     return reply.code(204).send();
   });
 
-  app.get('/api/v1/master-data', async request => need(request).getMasterData());
-  app.put('/api/v1/master-data', async request => {
+  app.get('/api/v1/master-data', member, async request => need(request).getMasterData());
+  app.put('/api/v1/master-data', library, async request => {
     const { document } = body(validators.document, request.body, 'master data');
     const data = body(validators.masterData, document, 'master data');
     return need(request).putMasterData(sanitiseMasterData(data), expectedRevision(request));
   });
 
   /** The household's settings. Each device validates them field by field on read, so the server only bounds their size. */
-  app.get('/api/v1/settings', async request => need(request).getSettings());
-  app.put('/api/v1/settings', async request => {
+  app.get('/api/v1/settings', member, async request => need(request).getSettings());
+  app.put('/api/v1/settings', settings, async request => {
     const { document } = body(validators.settings, request.body, 'settings');
     if (JSON.stringify(document).length > SETTINGS_BYTES) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'The settings are larger than 64 KB.');
     return need(request).putSettings(document);
   });
 
-  app.get<{ Querystring: { limit?: string | string[]; before?: string | string[]; beforeId?: string | string[]; workoutId?: string | string[] } }>('/api/v1/sessions', async request => {
+  app.get<{ Querystring: { limit?: string | string[]; before?: string | string[]; beforeId?: string | string[]; workoutId?: string | string[] } }>('/api/v1/sessions', member, async request => {
     const limit = Number(queryValue(request.query.limit));
     return { sessions: need(request).listSessions({ limit: Number.isFinite(limit) && limit > 0 ? limit : undefined, before: queryValue(request.query.before), beforeId: queryValue(request.query.beforeId), workoutId: queryValue(request.query.workoutId) }) };
   });
-  app.get<{ Params: { id: string } }>('/api/v1/sessions/:id', async request => {
+  app.get<{ Params: { id: string } }>('/api/v1/sessions/:id', member, async request => {
     const session = need(request).getSession(request.params.id);
     if (!session) throw new NotFoundError(`Session "${request.params.id}"`);
     return session;
   });
-  app.put<{ Params: { id: string } }>('/api/v1/sessions/:id', { bodyLimit: LARGE_BODY }, async (request, reply) => {
+  app.put<{ Params: { id: string } }>('/api/v1/sessions/:id', { ...member, bodyLimit: LARGE_BODY }, async (request, reply) => {
     // The record schema holds the recursive workout schema, so the snapshot is bounded before Ajv walks it.
     assertBounded((request.body as { workout?: unknown } | null)?.workout);
     const record = body(validators.session, request.body, 'session');
@@ -172,14 +182,14 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
     return reply.code(stored === 'created' ? 201 : 200).send({ id: record.id, stored });
   });
   /** Deletes a session and its score corrections for good (DAT-14). Idempotent: a repeat, or an id not stored yet, also answers 204. */
-  app.delete<{ Params: { id: string } }>('/api/v1/sessions/:id', async (request, reply) => {
+  app.delete<{ Params: { id: string } }>('/api/v1/sessions/:id', logbook, async (request, reply) => {
     const { id } = request.params;
     if (!id || id.length > SESSION_ID_MAX) throw new ApiError(400, 'VALIDATION_FAILED', `A session id has 1 to ${SESSION_ID_MAX} characters.`, '/id');
     need(request).deleteSession(id);
     remote.changed(request);
     return reply.code(204).send();
   });
-  app.patch<{ Params: { id: string } }>('/api/v1/sessions/:id/results', async request => {
+  app.patch<{ Params: { id: string } }>('/api/v1/sessions/:id/results', logbook, async request => {
     const { results, note } = body(validators.correction, request.body, 'correction');
     return need(request).correctSession(request.params.id, results, note, expectedRevision(request));
   });
@@ -194,13 +204,13 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
     if (!id || id.length > SESSION_ID_MAX) throw new ApiError(400, 'VALIDATION_FAILED', `A session id has 1 to ${SESSION_ID_MAX} characters.`, '/id');
     return id;
   };
-  app.get('/api/v1/live-sessions', async request => need(request).listLiveSessions());
-  app.get<{ Params: { id: string } }>('/api/v1/live-sessions/:id', async request => {
+  app.get('/api/v1/live-sessions', member, async request => need(request).listLiveSessions());
+  app.get<{ Params: { id: string } }>('/api/v1/live-sessions/:id', member, async request => {
     const session = need(request).getLiveSession(liveId(request.params.id));
     if (!session) throw new NotFoundError(`Live session "${request.params.id}"`);
     return session;
   });
-  app.put<{ Params: { id: string } }>('/api/v1/live-sessions/:id', { bodyLimit: LARGE_BODY }, async (request, reply) => {
+  app.put<{ Params: { id: string } }>('/api/v1/live-sessions/:id', { ...member, bodyLimit: LARGE_BODY }, async (request, reply) => {
     const id = liveId(request.params.id);
     const { deviceId, deviceLabel, checkpoint, progress } = body(validators.liveSession, request.body, 'live session');
     if (checkpoint && checkpoint.sessionId !== id) throw new ApiError(400, 'ID_MISMATCH', 'The checkpoint must be of the session in the path.', '/checkpoint/sessionId');
@@ -210,7 +220,7 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
     if (checkpoint) remote.changed(request);
     return reply.code(created ? 201 : 200).send(stored);
   });
-  app.post<{ Params: { id: string } }>('/api/v1/live-sessions/:id/claim', async request => {
+  app.post<{ Params: { id: string } }>('/api/v1/live-sessions/:id/claim', member, async request => {
     const claimed = need(request).claimLiveSession(liveId(request.params.id), body(validators.liveClaim, request.body, 'claim'));
     remote.changed(request);
     return claimed;
@@ -219,7 +229,7 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
    * Discards a live session. Idempotent: a repeat, or an id that has no live row, also answers 204. With `?deviceId=`
    * the row goes only while that device controls it, which is how a device ends its own session without a record.
    */
-  app.delete<{ Params: { id: string }; Querystring: { deviceId?: string | string[] } }>('/api/v1/live-sessions/:id', async (request, reply) => {
+  app.delete<{ Params: { id: string }; Querystring: { deviceId?: string | string[] } }>('/api/v1/live-sessions/:id', member, async (request, reply) => {
     const deviceId = queryValue(request.query.deviceId);
     if (deviceId !== undefined && (!deviceId || deviceId.length > 80)) throw new ApiError(400, 'VALIDATION_FAILED', 'A device id has 1 to 80 characters.', '/deviceId');
     need(request).deleteLiveSession(liveId(request.params.id), deviceId);
@@ -227,7 +237,7 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
     return reply.code(204).send();
   });
 
-  app.post('/api/v1/import/device', { bodyLimit: LARGE_BODY }, async request => {
+  app.post('/api/v1/import/device', { ...admin, bodyLimit: LARGE_BODY }, async request => {
     const payload = body(validators.deviceImport, request.body, 'device import');
     const workouts = payload.workouts.map(workoutDocument);
     const masterData = sanitiseMasterData(payload.masterData);
@@ -238,29 +248,33 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version }: Route
     }));
     return need(request).importDevice({ deviceId: payload.deviceId, workouts, masterData, sessions });
   });
-  app.post('/api/v1/import/pack', { bodyLimit: LARGE_BODY }, async request => {
+  app.post('/api/v1/import/pack', { ...library, bodyLimit: LARGE_BODY }, async request => {
     const payload = body(validators.packImport, request.body, 'pack import');
     const workouts = payload.workouts.map(workoutDocument);
     return need(request).importPack({ workouts, collections: payload.collections, decisions: payload.decisions });
   });
 
   /** Replaces the household with a JSON export (DAT-11); the store validates it and keeps a pre-restore copy of the database first. */
-  app.post('/api/v1/import/restore', { bodyLimit: MAX_RESTORE_BYTES }, async request => {
+  app.post('/api/v1/import/restore', { ...admin, bodyLimit: MAX_RESTORE_BYTES }, async request => {
+    access.heavy(request);
     const { backup, ...report } = await need(request).restore(request.body);
     remote.changed(request);
     return { ...report, ...(backup ? { backup: basename(backup) } : {}) };
   });
 
-  app.get('/api/v1/export', async (request, reply) => {
+  app.get('/api/v1/export', backup, async (request, reply) => {
+    access.heavy(request);
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
     // Compact: a household's years of sessions stay well inside what the restore accepts.
     return reply.header('Content-Disposition', `attachment; filename="openwod-export-${stamp}.json"`).type('application/json').send(JSON.stringify(need(request).exportAll()));
   });
-  app.get('/api/v1/backup', async (request, reply) => {
+  app.get('/api/v1/backup', backup, async (request, reply) => {
     const store = need(request);
+    access.heavy(request);
     const dir = await mkdtemp(join(tmpdir(), 'openwod-backup-'));
     const file = join(dir, 'openwod.sqlite');
-    try { await store.backupTo(file); } catch (error) { await rm(dir, { recursive: true, force: true }); throw error; }
+    // Without a login every caller is nobody in particular, and nobody in particular gets no hashes.
+    try { await store.downloadCopy(file, { withPasswords: request.account?.admin === true }); } catch (error) { await rm(dir, { recursive: true, force: true }); throw error; }
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
     const stream = createReadStream(file);
     stream.once('close', () => { void rm(dir, { recursive: true, force: true }); });

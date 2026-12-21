@@ -119,3 +119,35 @@ export interface RemoteWatchers { count: number; labels: string[] }
  */
 export interface RemoteSession { id: string; workoutId: string; title: string; status: Status; deviceId: string; deviceLabel: string; listening: boolean; view?: RemoteView; ageMs?: number }
 export interface RemoteState { sessions: RemoteSession[] }
+
+// ---- Login and members (NFR-09, API-04) -------------------------------------------------------------------------
+// Server shape only: the static shape has no server, no accounts and no login. The shapes are shared so the app and
+// the server name the same permissions.
+
+/** What the admin switches per member. Training, logging a session, the remote and reading are every member's. */
+export const PERMISSIONS = ['library', 'logbook', 'settings', 'backup'] as const;
+export type Permission = typeof PERMISSIONS[number];
+/** What a route asks of its caller: nothing, a sign-in, one permission, or an admin. */
+export type Access = 'public' | 'member' | Permission | 'admin';
+/** The signed-in account as the app knows it. An admin holds every permission, whatever the list says. */
+export interface Account { id: string; username: string; name: string; admin: boolean; /** Set by the stack variables: its username and password change there, not in the app. */ bootstrap: boolean; permissions: Permission[] }
+/** A member as the Members section lists it. */
+export interface Member extends Account { createdAt: string; /** Devices signed in as this member. */ signIns: number; lastUsedAt?: string }
+/** GET /api/v1/login: whether this server asks for a sign-in, and who this device is signed in as. */
+export interface LoginState { required: boolean; account?: Account }
+export interface MemberCreate { name: string; username: string; password: string; admin?: boolean; permissions?: Permission[] }
+export type MemberChange = Partial<MemberCreate>;
+/**
+ * The message of every 401 UNAUTHENTICATED. It never changes: a page loaded before the login existed marks an upload
+ * answered with it as refused for good, and the app that follows finds those uploads by this text and sends them again.
+ */
+export const UNAUTHENTICATED_MESSAGE = 'Sign in to the household server.';
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 200;
+/** A username as stored: lower case, 1 to 64 of a–z, 0–9, dot, underscore, at and hyphen. Undefined when the text is no username. */
+export function normaliseUsername(text: string): string | undefined {
+  const name = text.normalize('NFKC').trim().toLowerCase();
+  return /^[a-z0-9._@-]{1,64}$/.test(name) ? name : undefined;
+}
+export const mayDo = (account: Pick<Account, 'admin' | 'permissions'>, access: Access): boolean =>
+  access === 'public' || access === 'member' || account.admin || (access !== 'admin' && account.permissions.includes(access));

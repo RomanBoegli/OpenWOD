@@ -1,12 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import type { MasterData } from '../../../packages/domain/src/master-data';
 import type { Workout } from '../../../packages/domain/src/schema';
 import type { SectionResult, Status } from '../../../packages/engine/src';
 import type { SessionCorrection, SessionRecord } from '../../../packages/engine/src/records';
 import { Household, type HouseholdTables } from '../../../packages/household/src/core';
 import { EXPORT_VERSION, parseExportDocument } from '../../../packages/household/src/export';
+import { PERMISSIONS, type Account, type Member, type Permission } from '../../../packages/household/src/types';
 import type { DeviceImport, DeviceImportReport, ExportDocument, LiveCheckpoint, LiveProgress, LiveSession, LiveSessionAck, LiveSessionClaim, LiveSessionItem, LiveSessionList, LiveSessionPut, MasterRow, PackImport, PackImportReport, RestoreReport, SessionListItem, StoredSession, StoredWorkout } from '../../../packages/household/src/types';
+import { hashPassword, RENEW_AFTER_MS, SIGN_IN_SECONDS, TOUCH_AFTER_MS, verifyPassword } from './auth';
 import { backupTo, isMemory, migrate, openDatabase, schemaVersion } from './db';
 import { ApiError, NotFoundError } from './errors';
 
@@ -326,4 +329,135 @@ export class Store {
   }
 
   backupTo(path: string): Promise<void> { return backupTo(this.db, path); }
+
+  /**
+   * A copy for download (GET /api/v1/backup): the whole database without its sign-ins, which belong to the devices of
+   * this server and would only go stale in a copy. Password hashes stay for an admin, so a stack restored from the file
+   * keeps its members, and leave for anyone else: nobody but an admin carries the household's hashes away.
+   */
+  async downloadCopy(path: string, { withPasswords }: { withPasswords: boolean }): Promise<void> {
+    await this.backupTo(path);
+    const copy = new DatabaseSync(path);
+    try {
+      // The copy is one file when it is sent: no write-ahead log beside it.
+      copy.exec('PRAGMA journal_mode = DELETE; DELETE FROM sign_ins;');
+      if (!withPasswords) copy.exec("UPDATE accounts SET password_hash = ''");
+      copy.exec('VACUUM');
+    } finally { copy.close(); }
+  }
+
+  // ---- Accounts and sign-ins (NFR-09, API-04) ----------------------------------------------------------------
+  // Server shape only and plain SQL here, like the settings and the live sessions: no part of the household core, of
+  // an export or of a restore, so restoring a backup never changes who may sign in.
+
+  /** Whether this server asks for a sign-in: once its admin is set from the stack variables (ensureAdmin). */
+  loginRequired = false;
+
+  private account(row: AccountRow): StoredAccount {
+    let permissions: Permission[] = [];
+    try { const stored = JSON.parse(row.permissions) as unknown; if (Array.isArray(stored)) permissions = PERMISSIONS.filter(permission => stored.includes(permission)); } catch { /* an unreadable list grants nothing */ }
+    return { id: row.id, username: row.username, name: row.name, admin: row.admin === 1, bootstrap: row.bootstrap === 1, permissions, passwordHash: row.password_hash, createdAt: row.created_at };
+  }
+  accountById(id: string): StoredAccount | undefined {
+    const row = this.db.prepare('SELECT * FROM accounts WHERE id = ?').get(id) as unknown as AccountRow | undefined;
+    return row && this.account(row);
+  }
+  accountByUsername(username: string): StoredAccount | undefined {
+    const row = this.db.prepare('SELECT * FROM accounts WHERE username = ?').get(username) as unknown as AccountRow | undefined;
+    return row && this.account(row);
+  }
+  /** Every member, the admins first, with how many devices each is signed in on and when one was last used. */
+  listMembers(): Member[] {
+    this.pruneSignIns();
+    const rows = this.db.prepare('SELECT a.*, COUNT(s.token_hash) AS sign_ins, MAX(s.last_used_at) AS last_used_at FROM accounts a LEFT JOIN sign_ins s ON s.account_id = a.id GROUP BY a.id ORDER BY a.bootstrap DESC, a.admin DESC, a.name COLLATE NOCASE, a.id').all() as unknown as (AccountRow & { sign_ins: number; last_used_at: string | null })[];
+    return rows.map(row => { const { passwordHash: _hash, ...account } = this.account(row); return { ...account, signIns: row.sign_ins, ...(row.last_used_at ? { lastUsedAt: row.last_used_at } : {}) }; });
+  }
+  createAccount({ username, name, passwordHash, admin = false, bootstrap = false, permissions = [...PERMISSIONS] }: { username: string; name: string; passwordHash: string; admin?: boolean; bootstrap?: boolean; permissions?: Permission[] }): StoredAccount {
+    return this.transaction(() => {
+      if (this.accountByUsername(username)) throw new ApiError(409, 'USERNAME_TAKEN', `The username "${username}" is taken.`, '/username');
+      const id = randomUUID();
+      const stamp = this.now().toISOString();
+      this.db.prepare('INSERT INTO accounts (id, username, name, password_hash, admin, bootstrap, permissions, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, username, name, passwordHash, admin ? 1 : 0, bootstrap ? 1 : 0, JSON.stringify(permissions), stamp, stamp);
+      return this.accountById(id)!;
+    });
+  }
+  updateAccount(id: string, change: { username?: string; name?: string; passwordHash?: string; admin?: boolean; permissions?: Permission[] }): StoredAccount {
+    return this.transaction(() => {
+      const current = this.accountById(id);
+      if (!current) throw new NotFoundError(`Member "${id}"`);
+      if (change.username !== undefined && change.username !== current.username && this.accountByUsername(change.username)) throw new ApiError(409, 'USERNAME_TAKEN', `The username "${change.username}" is taken.`, '/username');
+      this.db.prepare('UPDATE accounts SET username = ?, name = ?, password_hash = ?, admin = ?, permissions = ?, updated_at = ? WHERE id = ?').run(
+        change.username ?? current.username, change.name ?? current.name, change.passwordHash ?? current.passwordHash, (change.admin ?? current.admin) ? 1 : 0, JSON.stringify(change.permissions ?? current.permissions), this.now().toISOString(), id,
+      );
+      return this.accountById(id)!;
+    });
+  }
+  /** Removes a member with every sign-in of theirs. What they logged stays: it is the household's. Answers the sign-ins that ended. */
+  deleteAccount(id: string): string[] {
+    return this.transaction(() => { const ended = this.endSignIns(id); this.db.prepare('DELETE FROM accounts WHERE id = ?').run(id); return ended; });
+  }
+
+  private pruneSignIns(): void { this.db.prepare('DELETE FROM sign_ins WHERE last_used_at < ?').run(new Date(this.now().getTime() - SIGN_IN_SECONDS * 1000).toISOString()); }
+  createSignIn(accountId: string, tokenHash: string, deviceLabel: string): void {
+    const stamp = this.now().toISOString();
+    this.pruneSignIns();
+    this.db.prepare('INSERT INTO sign_ins (token_hash, account_id, device_label, created_at, renewed_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?)').run(tokenHash, accountId, deviceLabel, stamp, stamp, stamp);
+  }
+  /**
+   * The account a token signs in, while the sign-in was used within the cookie's lifetime, and the note of this use.
+   * The last use is written at most once a minute, since a running device asks every few seconds. `renewed` says once
+   * a day that the cookie is due to be sent again, so a device in use never reaches its end.
+   */
+  useSignIn(tokenHash: string): { account: StoredAccount; renewed: boolean } | undefined {
+    const row = this.db.prepare('SELECT account_id, renewed_at, last_used_at FROM sign_ins WHERE token_hash = ?').get(tokenHash) as unknown as { account_id: string; renewed_at: string; last_used_at: string } | undefined;
+    const now = this.now().getTime();
+    if (!row || new Date(row.last_used_at).getTime() < now - SIGN_IN_SECONDS * 1000) return undefined;
+    const account = this.accountById(row.account_id);
+    if (!account) return undefined;
+    const stamp = new Date(now).toISOString();
+    const renewed = now - new Date(row.renewed_at).getTime() > RENEW_AFTER_MS;
+    if (renewed) this.db.prepare('UPDATE sign_ins SET renewed_at = ?, last_used_at = ? WHERE token_hash = ?').run(stamp, stamp, tokenHash);
+    else if (now - new Date(row.last_used_at).getTime() > TOUCH_AFTER_MS) this.db.prepare('UPDATE sign_ins SET last_used_at = ? WHERE token_hash = ?').run(stamp, tokenHash);
+    return { account, renewed };
+  }
+  endSignIn(tokenHash: string): void { this.db.prepare('DELETE FROM sign_ins WHERE token_hash = ?').run(tokenHash); }
+  /** Ends every sign-in of an account, or every one but `except` (this device's). Answers the ones that ended, whose open streams then close. */
+  endSignIns(accountId: string, except?: string): string[] {
+    return this.transaction(() => {
+      const rows = this.db.prepare('SELECT token_hash FROM sign_ins WHERE account_id = ? AND token_hash <> ?').all(accountId, except ?? '') as unknown as { token_hash: string }[];
+      this.db.prepare('DELETE FROM sign_ins WHERE account_id = ? AND token_hash <> ?').run(accountId, except ?? '');
+      return rows.map(row => row.token_hash);
+    });
+  }
+
+  /**
+   * The admin the stack variables name (DEP-20), brought in step at every start and found by its flag, not its name:
+   * a new ADMIN_USERNAME renames it. Its password is hashed again only when ADMIN_PASSWORD no longer matches what is
+   * stored, and that signs its devices out, so a plain restart signs out nobody. A username a member already has is
+   * refused with the variable's name. From here on the server asks for a sign-in.
+   */
+  async ensureAdmin(username: string, password: string): Promise<'created' | 'updated' | 'unchanged'> {
+    const row = this.db.prepare('SELECT * FROM accounts WHERE bootstrap = 1').get() as unknown as AccountRow | undefined;
+    const current = row && this.account(row);
+    const taken = this.accountByUsername(username);
+    if (taken && taken.id !== current?.id) throw new Error(`ADMIN_USERNAME names "${username}", which is a member's username already. Choose another, or rename that member first.`);
+    let result: 'created' | 'updated' | 'unchanged' = 'unchanged';
+    if (!current) {
+      this.createAccount({ username, name: username, passwordHash: await hashPassword(password), admin: true, bootstrap: true });
+      result = 'created';
+    } else {
+      const samePassword = await verifyPassword(password, current.passwordHash);
+      if (!samePassword || current.username !== username || !current.admin) {
+        const passwordHash = samePassword ? undefined : await hashPassword(password);
+        this.transaction(() => { this.updateAccount(current.id, { username, admin: true, ...(passwordHash ? { passwordHash } : {}) }); if (passwordHash) this.endSignIns(current.id); });
+        result = 'updated';
+      }
+    }
+    this.loginRequired = true;
+    return result;
+  }
 }
+
+interface AccountRow { id: string; username: string; name: string; password_hash: string; admin: number; bootstrap: number; permissions: string; created_at: string; updated_at: string }
+/** An account as the server holds it: what the app sees of it, and its password hash. */
+export interface StoredAccount extends Account { passwordHash: string; createdAt: string }

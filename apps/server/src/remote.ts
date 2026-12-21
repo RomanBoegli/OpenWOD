@@ -2,6 +2,7 @@ import { Type } from '@sinclair/typebox';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { compileSchema, issuesOf, WorkoutValidationError } from '../../../packages/domain/src/validate';
 import { REMOTE_COMMANDS, REMOTE_CONTROLS, type LiveSessionItem, type RemoteCommand, type RemoteHandled, type RemoteReport, type RemoteSession, type RemoteState, type RemoteView, type RemoteWatchers } from '../../../packages/household/src/types';
+import type { AccessRoutes } from './access';
 import { ApiError, NotFoundError } from './errors';
 import type { Store } from './store';
 
@@ -198,7 +199,10 @@ export interface RemoteRoutes {
   changed: (request: FastifyRequest) => void;
 }
 
-export function registerRemoteRoutes(app: FastifyInstance, need: (request: FastifyRequest) => Store): RemoteRoutes {
+export function registerRemoteRoutes(app: FastifyInstance, need: (request: FastifyRequest) => Store, access: AccessRoutes): RemoteRoutes {
+  // Every route of the remote is a member's (API-04). A stream is held with its sign-in, so ending the sign-in closes it.
+  const member = { config: { access: 'member' } } as const;
+  const held = (request: FastifyRequest, stream: ReturnType<typeof openStream>) => stream.onClose(access.holdStream(request, () => stream.close()));
   // One hub per datastore: the test server keeps a datastore per scope, and a household's remotes are its own.
   const hubs = new Map<Store, RemoteHub>();
   const hubOf = (store: Store): RemoteHub => {
@@ -219,24 +223,26 @@ export function registerRemoteRoutes(app: FastifyInstance, need: (request: Fasti
   };
 
   /** Every remote page holds this stream: the live sessions with their devices' views, again whenever anything changes. */
-  app.get<{ Querystring: { deviceLabel?: string | string[] } }>('/api/v1/remote/stream', (request, reply) => {
+  app.get<{ Querystring: { deviceLabel?: string | string[] } }>('/api/v1/remote/stream', member, (request, reply) => {
     const hub = hubOf(need(request));
     const stream = openStream(request, reply);
+    held(request, stream);
     stream.onClose(hub.attachRemote(stream, first(request.query.deviceLabel).slice(0, 60)));
   });
 
   /** The device that runs a session holds this stream: it hears each remote's command on it, and how many remotes watch. */
-  app.get<{ Params: { id: string }; Querystring: { deviceId?: string | string[] } }>('/api/v1/live-sessions/:id/remote/host', (request, reply) => {
+  app.get<{ Params: { id: string }; Querystring: { deviceId?: string | string[] } }>('/api/v1/live-sessions/:id/remote/host', member, (request, reply) => {
     const id = sessionId(request.params.id);
     const deviceId = first(request.query.deviceId);
     if (!deviceId || deviceId.length > 80) throw new ApiError(400, 'VALIDATION_FAILED', 'A device id has 1 to 80 characters.', '/deviceId');
     const hub = hubOf(need(request));
     const stream = openStream(request, reply);
+    held(request, stream);
     stream.onClose(hub.attachHost(id, deviceId, stream));
   });
 
   /** The running device's report. Only the device that controls the session may send one: any other hears who does. */
-  app.put<{ Params: { id: string } }>('/api/v1/live-sessions/:id/remote/view', async (request, reply) => {
+  app.put<{ Params: { id: string } }>('/api/v1/live-sessions/:id/remote/view', member, async (request, reply) => {
     const id = sessionId(request.params.id);
     const { deviceId, view, handled } = body(validators.report, request.body, 'remote report');
     const store = need(request);
@@ -247,7 +253,7 @@ export function registerRemoteRoutes(app: FastifyInstance, need: (request: Fasti
   });
 
   /** A remote's tap. The answer waits for the running device and says whether it took the command. */
-  app.post<{ Params: { id: string } }>('/api/v1/live-sessions/:id/remote/commands', async request => {
+  app.post<{ Params: { id: string } }>('/api/v1/live-sessions/:id/remote/commands', member, async request => {
     const id = sessionId(request.params.id);
     const command = body(validators.command, request.body, 'remote command');
     const store = need(request);

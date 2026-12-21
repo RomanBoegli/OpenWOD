@@ -21,8 +21,18 @@ try {
   process.exit(1);
 }
 const { store, migration } = opened;
+let admin: Awaited<ReturnType<typeof store.ensureAdmin>> | undefined;
+try {
+  if (config.admin) admin = await store.ensureAdmin(config.admin.username, config.admin.password);
+} catch (error) {
+  // DEP-07 again: an admin name a member already has stops the container with the variable's name.
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+}
 const app = await createServer({ logger: { level: config.logLevel }, trustProxy: config.trustProxy, store, scopes: config.testScopes, version, ...(config.webRoot ? { webRoot: config.webRoot } : {}), ...(config.https ? { https: config.https } : {}) });
 if (migration.to !== migration.from) app.log.info({ from: migration.from, to: migration.to, backup: migration.backup }, 'Database migrated.');
 app.log.info({ path: config.databasePath, schemaVersion: store.schemaVersion, version }, 'Datastore ready.');
+if (config.admin) app.log.info({ admin: config.admin.username, account: admin }, 'Login is on: every device signs in.');
+else app.log.warn('No ADMIN_USERNAME and ADMIN_PASSWORD: this server runs without a login. Anyone who can reach it can read and change its library and logbook.');
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void app.close().then(() => store.close()).catch(error => { app.log.error(error); process.exitCode = 1; }); });
 await app.listen({ host: config.host, port: config.port });
