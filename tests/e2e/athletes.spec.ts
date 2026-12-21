@@ -221,6 +221,63 @@ test.describe('who trains', () => {
 });
 
 test.describe('what is kept for an athlete', () => {
+  test('AT-51: a workout’s page shows an athlete’s best, last results and trend; an ended run does not count, and an edited block starts anew', async ({ page }) => {
+    const FRAN = '/#/wod/fran';
+    /** Plays Fran from its ready screen: each of its six sets takes `seconds`, and the clock stops with the last Done. */
+    const playFran = async (seconds: number) => {
+      await page.getByRole('button', { name: 'Start workout', exact: true }).click();
+      await advance(page, 10_000);
+      for (let set = 0; set < 6; set++) { await advance(page, seconds * 1000); await page.getByTestId('done').click(); }
+      await expect(page.getByRole('status')).toHaveText('Workout complete');
+    };
+    const bests = page.getByRole('group', { name: 'Bests of Anna' });
+    const last = bests.getByRole('list', { name: 'Last results' }).getByRole('listitem');
+
+    await household(page, 'Anna');
+    await page.goto(FRAN);
+    await pick(page, page, { A: 'Anna' });
+    // Nothing done yet: the page says so, and has no best to show.
+    await expect(bests).toContainText('Not done yet');
+    await expect(bests).toContainText('None yet');
+    await page.goto('/#/wod/fran/play'); await ready(page);
+    await playFran(40);
+    for (const seconds of [35, 45]) {
+      await page.getByRole('button', { name: 'Train again' }).click();
+      await expect(page.getByRole('status')).toHaveText('Ready when you are');
+      await playFran(seconds);
+    }
+    // A fourth run, ended with Finish block after twenty seconds: quicker than any, and no best.
+    await page.getByRole('button', { name: 'Train again' }).click();
+    await expect(page.getByRole('status')).toHaveText('Ready when you are');
+    await page.getByRole('button', { name: 'Start workout', exact: true }).click();
+    await advance(page, 10_000);
+    await advance(page, 20_000);
+    await page.getByTestId('finish').click();
+    await expect(page.getByRole('status')).toHaveText('Workout complete');
+
+    await page.goto(FRAN);
+    await expect(bests).toContainText('Done 4×');
+    await expect(bests.getByTestId('best')).toHaveText('03:30');
+    await expect(last).toHaveText([/^00:20.*ended early$/, /^04:30/, /^03:30/, /^04:00/]);
+    await expect(bests.getByRole('img', { name: /^Trend of 21-15-9: 3 results, from 04:00 on .* to 04:30 on / })).toBeVisible();
+
+    // The block is edited (another cap): what was scored before is history, and the best starts anew.
+    await page.goto('/#/wod/fran/edit');
+    await page.getByLabel('Time cap').fill('9:00');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Fran' })).toBeVisible();
+    await expect(bests).toContainText('None yet');
+    await expect(bests.getByTestId('best')).toHaveCount(0);
+    await expect(bests.getByRole('img')).toHaveCount(0);
+    await expect(last).toHaveText([/earlier version$/, /earlier version$/, /earlier version$/, /earlier version$/]);
+    await page.goto('/#/wod/fran/play'); await ready(page);
+    await playFran(50);
+    await page.goto(FRAN);
+    await expect(bests.getByTestId('best')).toHaveText('05:00');
+    await expect(last.first()).toHaveText(/^05:00/);
+    await expect(bests).toContainText('Done 5×');
+  });
+
   test('a load level picked in the training view shows alone from then on, for that athlete and that movement', async ({ page }) => {
     await household(page, 'Anna', 'Ben');
     await page.goto(OVERVIEW);

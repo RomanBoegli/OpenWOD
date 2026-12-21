@@ -1,0 +1,6 @@
+.spark { display: block; flex-shrink: 0; overflow: visible; }
+.line { fill: none; stroke: var(--ink-3); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* The newest point, in the accent, with a ring of the surface so it stands clear of the line it ends. */
+.now { fill: var(--accent-fill); stroke: var(--surface-1); stroke-width: 2; }
+.hit { fill: transparent; stroke: none; }
+.hit:hover { fill: color-mix(in srgb, var(--ink-3) 18%, transparent); }

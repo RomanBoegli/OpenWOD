@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { bundledWorkout } from '../../packages/domain/src/bundled';
+import { bundledWorkout, bundledWorkouts } from '../../packages/domain/src/bundled';
+import { builderToWorkout, workoutToBuilder } from '../../packages/domain/src/builder';
 import type { Workout, WorkoutNode } from '../../packages/domain/src/schema';
-import { blockSignatures, sectionSignature } from '../../packages/domain/src/signature';
+import { blockSignatures } from '../../packages/domain/src/signature';
 
 const fran = bundledWorkout('fran');
 /** Fran with every task of its scored block changed by `change`. */
@@ -18,6 +19,7 @@ describe('block signatures (DAT-16)', () => {
     // A snapshot nobody can read has nothing to compare, and breaks nothing.
     expect(blockSignatures(undefined)).toEqual([]);
     expect(blockSignatures({ sections: 'none' } as unknown as Workout)).toEqual([]);
+    expect(blockSignatures({ ...fran, sections: [] })).toEqual([]);
   });
 
   it('keeps the signature through a new name, note, id, catalogue link, key order and what follows the block', () => {
@@ -26,8 +28,24 @@ describe('block signatures (DAT-16)', () => {
     renamed.sections[0] = { ...renamed.sections[0], id: 'other', title: 'Another Title', transitionAfter: renamed.sections[0].transitionAfter === 'automatic' ? 'manualReady' : 'automatic' };
     const retitled: Workout = { ...renamed, title: 'Not Fran', description: 'Changed' };
     expect(blockSignatures(retitled)[0]).toEqual({ sectionId: 'other', signature: before });
-    const reordered = { ...fran.sections[0], ...Object.fromEntries(Object.entries(fran.sections[0]).reverse()) } as Workout['sections'][number];
-    expect(sectionSignature(reordered)).toBe(before);
+    const reordered: Workout = { ...fran, sections: [Object.fromEntries(Object.entries(fran.sections[0]).reverse()) as Workout['sections'][number]] };
+    expect(blockSignatures(reordered)[0].signature).toBe(before);
+  });
+
+  it('signs the work and not the layout of its file: wrapped in a list, saved by the editor, or with another rest after it', () => {
+    const before = blockSignatures(fran)[0].signature;
+    const wrapped: Workout = { ...fran, sections: [{ ...fran.sections[0], body: { id: 'wrap', type: 'sequence', children: [fran.sections[0].body] } }] };
+    expect(blockSignatures(wrapped)[0].signature).toBe(before);
+    const rested: Workout = { ...fran, sections: [{ ...fran.sections[0], body: { id: 'wrap', type: 'sequence', children: [fran.sections[0].body, { id: 'after', type: 'rest', durationMs: 120_000, kind: 'blockRest' }] } }] };
+    expect(blockSignatures(rested)[0].signature).toBe(before);
+    const cindy = bundledWorkout('cindy');
+    const counted: Workout = { ...cindy, sections: cindy.sections.map(section => section.format === 'amrap' ? { ...section, counter: section.counter === 'rounds' ? 'roundsAndReps' : 'rounds' } : section) };
+    expect(blockSignatures(counted)).toEqual(blockSignatures(cindy));
+    // Whatever the editor can open it saves as the same work: no save resets a best by itself.
+    for (const workout of bundledWorkouts) {
+      const draft = workoutToBuilder(workout);
+      if (draft) expect(blockSignatures(builderToWorkout(draft, { id: workout.id, revision: workout.revision + 1 })).map(item => item.signature), workout.id).toEqual(blockSignatures(workout).map(item => item.signature));
+    }
   });
 
   it('starts anew with another target, load, movement or cap', () => {

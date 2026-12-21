@@ -24,6 +24,7 @@ import { laneLook, sessionLineup, type DeviceLineup } from './lineup';
 import { LineupControl } from './LineupControl';
 import type { AthleteData } from './data/use-athletes';
 import { useLoadOf } from './load-view';
+import { WorkoutBestsSection, type SessionsOf } from './Bests';
 import type { Catalogue } from '../../../packages/domain/src/catalogue';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DifficultyChip } from './DifficultyChip';
@@ -51,12 +52,14 @@ interface OverviewProps {
   athletes: AthleteData;
   /** The movement catalogue, by which an athlete's level and one-rep max find their movement (LIB-11). */
   catalogue: Catalogue;
+  /** Every session of this workout and one athlete, for the bests (UI-38). */
+  onSessions: SessionsOf;
 }
 
 /** Targets only (no fallback hint), for table cells; loads are shown per level separately. */
 const targetText = (value: Prescription) => value.reps || value.calories || value.distance || value.timeMs ? prescriptionText({ ...value, load: undefined }) : '';
 /** The study view: everything the athletes will see, round by round, before anyone presses Start. */
-export function Overview({ entry, names: settingsNames, collections, sessions, loadsFor: settingsLoads, loadUnit, onRemove, onExport, live, lineup, athletes, catalogue }: OverviewProps) {
+export function Overview({ entry, names: settingsNames, collections, sessions, loadsFor: settingsLoads, loadUnit, onRemove, onExport, live, lineup, athletes, catalogue, onSessions }: OverviewProps) {
   const { workout, summary, source, editable } = entry;
   // The lanes as Start would name them now: by the device's lineup, and by the settings where nobody is picked.
   const who = sessionLineup(lineup.lineup, workout.participants);
@@ -155,6 +158,8 @@ export function Overview({ entry, names: settingsNames, collections, sessions, l
         {summary.equipmentNeeded.length > 0 ? <ul>{summary.equipmentNeeded.map(item => <li key={item}><span>{item}</span></li>)}</ul> : <p className={styles.restNote}>Bodyweight only. Nothing to set up.</p>}
       </section>
     </div>
+    {/* Who the device's lineup names, lane A first: their bests of this workout, read as far back as the household keeps sessions. */}
+    <WorkoutBestsSection workout={workout} athletes={[who?.A, who?.B].filter(athlete => athlete !== undefined)} listed={sessions} load={onSessions} />
     {sessions.length > 0 && <section className={styles.history} aria-label="Past sessions">
       <h2>Past sessions</h2>
       <ul>{sessions.slice(0, 10).map(session => <li key={session.id}><span>{new Date(session.finishedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span><span>{[session.outcome === 'capped' ? 'Capped' : session.outcome === 'aborted' ? `Ended at ${Math.round(session.completion * 100)} %` : '', session.interrupted ? 'Interrupted' : '', `${displayTime(session.activeMs, 'floor')} active`].filter(Boolean).join(' · ')}</span><span>{sessionScore(session)}</span></li>)}</ul>

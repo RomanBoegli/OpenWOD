@@ -1,0 +1,24 @@
+/* Bests (UI-38): plain numbers on neutral surfaces. The only accent is the newest point of a trend line. */
+.bests { margin: 26px 0 8px; }
+.bests h2 { font-size: 18px; font-weight: 600; margin: 0 0 12px; }
+.athlete { display: grid; gap: 8px; padding: 14px 16px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-1); }
+.who { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.who strong { font-size: 15px; font-weight: 600; }
+.who span { font-size: 12.5px; color: var(--ink-3); }
+.block { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(110px, .9fr) auto minmax(0, 1.6fr); align-items: center; gap: 10px 18px; padding-top: 10px; border-top: 1px solid var(--line); }
+.name { display: grid; gap: 2px; min-width: 0; }
+.name strong { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.name small, .best small, .last > small { font-size: 11px; color: var(--ink-3); }
+.last { display: grid; gap: 3px; min-width: 0; }
+.best { display: grid; gap: 1px; }
+.best strong { font-size: 22px; font-weight: 600; letter-spacing: -.4px; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.none { font-size: 14px; color: var(--ink-3); }
+.recent { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; font-variant-numeric: tabular-nums; min-width: 0; }
+.recent li { display: grid; gap: 0; }
+.recent small { font-size: 11px; color: var(--ink-3); }
+.recent li[data-note] span { color: var(--ink-3); }
+@media (max-width: 760px) {
+  .block { grid-template-columns: minmax(0, 1fr) auto; }
+  .name { grid-column: 1 / -1; }
+  .last { grid-column: 1 / -1; }
+}
