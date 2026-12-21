@@ -20,6 +20,9 @@ import { displayTime } from '../../../packages/engine/src';
 import { spanLabel, type LibraryEntry } from './Library';
 import { copyHref, editHref, playHref } from './router';
 import { useStart } from './start';
+import { laneLook, sessionLineup, type DeviceLineup } from './lineup';
+import { LineupControl } from './LineupControl';
+import type { AthleteData } from './data/use-athletes';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DifficultyChip } from './DifficultyChip';
 import { Icon } from './Icon';
@@ -41,13 +44,18 @@ interface OverviewProps {
   entry: LibraryEntry; names: { A: string; B: string }; collections: Collection[]; sessions: SessionView[]; loadsFor: { A: Sex; B: Sex }; loadUnit: LoadUnit; onRemove: (id: string) => void; onExport: (workout: Workout) => void;
   /** Sessions running on other devices of the household (ENG-15); the ones of this workout are offered above the actions. */
   live: LiveOffers;
+  /** Who trains on this device (UI-36): the lanes read by it, and it changes beside Start. */
+  lineup: DeviceLineup;
+  athletes: AthleteData;
 }
 
 /** Targets only (no fallback hint), for table cells; loads are shown per level separately. */
 const targetText = (value: Prescription) => value.reps || value.calories || value.distance || value.timeMs ? prescriptionText({ ...value, load: undefined }) : '';
 /** The study view: everything the athletes will see, round by round, before anyone presses Start. */
-export function Overview({ entry, names, collections, sessions, loadsFor, loadUnit, onRemove, onExport, live }: OverviewProps) {
+export function Overview({ entry, names: settingsNames, collections, sessions, loadsFor: settingsLoads, loadUnit, onRemove, onExport, live, lineup, athletes }: OverviewProps) {
   const { workout, summary, source, editable } = entry;
+  // The lanes as Start would name them now: by the device's lineup, and by the settings where nobody is picked.
+  const { names, loadsFor } = laneLook(sessionLineup(lineup.lineup, workout.participants), athletes.byId, { names: settingsNames, loadsFor: settingsLoads });
   // Editing, duplicating and removing are for accounts that may edit the library (UI-35). Starting and exporting are everyone's.
   const mayEdit = useAuth().can('library');
   /** Shipped with the app, edited or not: removing it only hides it. */
@@ -89,6 +97,7 @@ export function Overview({ entry, names, collections, sessions, loadsFor, loadUn
         </div>
         <div className={styles.actions}>
           <a className={shared.primaryButton} href={playHref(workout.id)} onClick={event => start(event, workout.id, workout)} aria-busy={starting === workout.id || undefined}><Icon name={starting === workout.id ? 'loading' : 'play'} />Start workout</a>
+          <LineupControl device={lineup} pair={workout.participants === 2} />
           {editable && mayEdit && <a className={shared.quietButton} href={editHref(workout.id)}><Icon name="edit" size={16} />Edit</a>}
           {editable && mayEdit && <a className={shared.quietButton} href={copyHref(workout.id)}><Icon name="copy" size={16} />Duplicate</a>}
           <button className={shared.quietButton} onClick={() => onExport(workout)}><Icon name="download" size={17} />Export</button>

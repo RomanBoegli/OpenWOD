@@ -39,6 +39,9 @@ import { loadStageZoom, saveStageZoom, STAGE_ZOOMS, stepStageZoom } from './stag
 import { earlyLeadMs, straightAfter } from './next-up';
 import { takeStart } from './start';
 import { useResolvedTheme } from './theme';
+import { laneLook, sessionLineup, type DeviceLineup } from './lineup';
+import { LineupControl } from './LineupControl';
+import type { AthleteData } from './data/use-athletes';
 import styles from './App.module.css';
 import { perimeterPath, useBoxSize } from './perimeter';
 import own from './Player.module.css';
@@ -270,12 +273,16 @@ interface PlayerProps {
   recovery?: Recovery;
   /** Sessions running on other devices of the household (ENG-15): this one steps aside when it is among them, and before Start one of this workout is offered. */
   live?: LiveOffers;
+  /** Who trains on this device (UI-36): shown and changed before Start, and taken by the session when it starts. */
+  lineup: DeviceLineup;
+  /** The household's athletes, for the loads of whoever a session names. */
+  athletes: AthleteData;
 }
 
-export function Player({ workout: workoutProp, audio, preferences, catalogue, onPreferencesChange, onPerformingChange, onSessionEnd, onSessionClear, onShortcuts, recovery, live }: PlayerProps) {
+export function Player({ workout: workoutProp, audio, preferences, catalogue, onPreferencesChange, onPerformingChange, onSessionEnd, onSessionClear, onShortcuts, recovery, live, lineup: device, athletes }: PlayerProps) {
   // The session plays the workout it started with; an edit in the library never changes a running session (AT-14).
   const [workout] = useState(workoutProp);
-  const { names, loadsFor, loadUnit, perimeterWidth, washGain, amberMs, redMs, markColors, pauseColor, nudgeSeconds } = preferences;
+  const { loadUnit, perimeterWidth, washGain, amberMs, redMs, markColors, pauseColor, nudgeSeconds } = preferences;
   /** A quick timer (UI-30) is the clock alone: no station, no game plan and no Up next, in the focus view whatever the preference. */
   const timerOnly = isQuickTimer(workout);
   const view = timerOnly ? 'focus' : preferences.view;
@@ -320,7 +327,16 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
   const introShown = useRef<number>(undefined);
   /** The card of the block just finished has had its time (UI-24). */
   const [outroGone, setOutroGone] = useState(false);
-  const { engine, plan, projection, send, subscribeClock, soundError, wakeStatus, restart, checkpointStatus, startedAt, detach, pristine, elsewhere, watchers, publishRemote } = useWorkout(workout, audio, { recovery });
+  // A quick timer has no lineup and names nobody (UI-30). Any other session takes the device's lineup when it starts.
+  const deviceNow = timerOnly ? undefined : sessionLineup(device.lineup, workout.participants);
+  const { engine, plan, projection, send, subscribeClock, soundError, wakeStatus, restart, checkpointStatus, startedAt, detach, pristine, elsewhere, watchers, publishRemote, lineup: started, sessionAthletes } = useWorkout(workout, audio, { recovery, lineup: () => deviceNow });
+  // The lanes are named by who trains (UI-36): before Start by the device's lineup, which can still change, and from
+  // then on by the session's own, whatever the device's lineup becomes. A lane nobody is on reads as in the settings.
+  const who = started ? started.athletes : deviceNow;
+  const look0 = laneLook(who, athletes.byId, preferences);
+  const [nameA, nameB, loadsA, loadsB] = [look0.names.A, look0.names.B, look0.loadsFor.A, look0.loadsFor.B];
+  const names = useMemo(() => ({ A: nameA, B: nameB }), [nameA, nameB]);
+  const loadsFor = useMemo(() => ({ A: loadsA, B: loadsB }), [loadsA, loadsB]);
   const remoteDialog = useRef<HTMLDialogElement>(null);
   /** Who controls the session instead of this player: another tab (ENG-14), another device, or nobody because it was finished there (ENG-15). */
   const [takenOver, setTakenOver] = useState<{ by: 'tab' } | { by: 'device'; label: string } | { by: 'finished' }>();
@@ -529,8 +545,8 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
     const interrupted = engine.events.some(event => event.type === 'recovered');
     if (!interrupted && !countsAsDone(outcome, activeMs, plan.durationMs, plan.durationKind === 'open')) { markEnded(engine.sessionId); onSessionClear?.(engine.sessionId); return; }
     const finishedAt = new Date().toISOString();
-    onSessionEnd(roundSessionTimes({ id: engine.sessionId, workoutId: workout.id, workoutRevision: workout.revision, title: workout.title, startedAt: startedAt.current ?? finishedAt, finishedAt, outcome, interrupted, modified: projection.modified, completion: outcome === 'aborted' ? abortedCompletion(activeMs, plan.durationMs, plan.durationKind === 'open') : 1, activeMs, results: projection.results, events: engine.events, workout, deviceId: deviceId() }));
-  }, [terminal, status, engine, plan, workout, projection.results, projection.modified, onSessionEnd, onSessionClear, startedAt]);
+    onSessionEnd(roundSessionTimes({ id: engine.sessionId, workoutId: workout.id, workoutRevision: workout.revision, title: workout.title, startedAt: startedAt.current ?? finishedAt, finishedAt, outcome, interrupted, modified: projection.modified, completion: outcome === 'aborted' ? abortedCompletion(activeMs, plan.durationMs, plan.durationKind === 'open') : 1, activeMs, results: projection.results, events: engine.events, workout, deviceId: deviceId(), ...(sessionAthletes() ? { athletes: sessionAthletes() } : {}) }));
+  }, [terminal, status, engine, plan, workout, projection.results, projection.modified, onSessionEnd, onSessionClear, startedAt, sessionAthletes]);
 
   // Checkpoints make leaving safe; only when they fail does leaving mean losing the session, so ask then (AT-16).
   useEffect(() => {
@@ -792,6 +808,8 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
         <div className={styles.transportCentre}>
         {terminal ? <button className={styles.primaryButton} onClick={restart}><Icon name="play" />Train again</button> : <button className={styles.primaryButton} onClick={() => send(status === 'ready' ? 'play' : status === 'paused' ? 'resume' : status === 'awaitingReady' ? 'ready' : 'pause', projection.occurrenceId)}><Icon name={active ? 'pause' : 'play'} />{status === 'ready' ? 'Start workout' : status === 'paused' ? 'Resume workout' : status === 'awaitingReady' ? 'Start next block' : 'Pause workout'}</button>}
         <button className={styles.stopButton} disabled={editable} onClick={() => stopDialog.current?.showModal()}><Icon name="close" size={16} />End session</button>
+        {/* Who trains can change until the session starts, and again before Train again: a session under way keeps its own. */}
+        {editable && !timerOnly && <LineupControl device={device} pair={pair} className={styles.readyLineup} />}
         </div>
         <div className={styles.transport} data-side="forward">
           <button className={styles.iconButton} aria-label={`Forward ${nudgeSeconds} seconds`} disabled={!can('nudge')} onClick={() => send('nudge', projection.occurrenceId, { delta: nudgeMs })}><Icon name="fastForward" label={String(nudgeSeconds)} /></button>

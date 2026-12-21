@@ -26,7 +26,7 @@ export interface SettingsProps {
   audio: WorkoutAudio;
   household: HouseholdStatus;
   /** The sessions and their actions for the Logbook section (UI-22). */
-  logbook: Omit<LogbookProps, 'mode' | 'entries'>;
+  logbook: Omit<LogbookProps, 'mode' | 'entries' | 'athletes'>;
 }
 
 export interface HouseholdStatus {

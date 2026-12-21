@@ -29,7 +29,7 @@ const shadeOf = (value: string, theme: Theme) => value ? accentTokens(value, the
 /** Bundled sessions that span the scale, so a change to the knobs is visible at once. */
 const REFERENCE_IDS = ['tabata-this', 'cindy', 'fran', 'fight-gone-bad', 'murph', 'hyrox-engine-emom-24'];
 
-export function GeneralSettings({ preferences, onPreferencesChange, entries, household }: SettingsProps) {
+export function GeneralSettings({ preferences, onPreferencesChange, entries, household, athletes }: SettingsProps) {
   const update = (patch: Partial<Preferences>) => onPreferencesChange(value => ({ ...value, ...patch }));
   const calibration = preferences.difficulty;
   const calibrate = (patch: Partial<DifficultyCalibration>) => update({ difficulty: normaliseCalibration({ ...calibration, ...patch }) });
@@ -45,7 +45,9 @@ export function GeneralSettings({ preferences, onPreferencesChange, entries, hou
       })}
       <p className={styles.hint}>Each theme has its own row: its accent, shown in the shade that theme will use, and its background, which sets how deep the dark theme and how bright the light theme is. Buttons, links, the work-phase ring and the highlights follow the accent, and the background, the cards and the text greys take a faint tint of it. The colours of the other phases are under Training view.</p>
     </section>
-    <section className={styles.card} aria-labelledby="athletes-title">
+    {/* Once the household has athletes the lanes are named by who trains (UI-36), and are set beside Start. These names
+        stay what a lane reads when nobody is picked for it. */}
+    {athletes.active.length === 0 && <section className={styles.card} aria-labelledby="athletes-title">
       <h2 id="athletes-title">Athletes</h2>
       <p className={styles.hint}>A stays on the left, B on the right. In a pair workout each lane shows its athlete’s load; solo workouts show the men’s amount with the women’s in brackets.</p>
       {(['A', 'B'] as const).map(role => <div key={role} className={styles.athleteRow}>
@@ -53,7 +55,7 @@ export function GeneralSettings({ preferences, onPreferencesChange, entries, hou
         <div className={styles.field}><span id={`loads-${role}-label`}>Loads shown for</span><div className={shared.segmented} data-two role="radiogroup" aria-labelledby={`loads-${role}-label`}>{(['men', 'women'] as const).map(sex => <label key={sex} data-checked={preferences.loadsFor[role] === sex}><input type="radio" name={`loads-${role}`} value={sex} checked={preferences.loadsFor[role] === sex} onChange={() => update({ loadsFor: { ...preferences.loadsFor, [role]: sex } })} />{sex === 'men' ? 'Men' : 'Women'}</label>)}</div></div>
       </div>)}
       <p className={styles.hint}>Switching tabs pauses a running workout. Keep the window visible while training.</p>
-    </section>
+    </section>}
     {household.mode === 'static' ? <BrowserCard household={household} /> : <ServerCard household={household} />}
     <section className={styles.card} aria-labelledby="difficulty-title">
       <h2 id="difficulty-title">Difficulty rating</h2>

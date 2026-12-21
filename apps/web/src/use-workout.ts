@@ -4,6 +4,7 @@ import { compileWorkout } from '../../../packages/domain/src/compiler';
 import type { Workout } from '../../../packages/domain/src';
 import { isQuickTimer } from '../../../packages/domain/src/quick-timer';
 import { WorkoutEngine, type ClockValues, type Command, type CommandType, type Status } from '../../../packages/engine/src';
+import type { SessionAthletes } from '../../../packages/engine/src/records';
 import type { WorkoutAudio } from './audio';
 import { newId } from './ids';
 import { applyProgress, lastSaved, writeCheckpoint, writeProgress, WriteQueue, type Checkpoint, type CheckpointStatus, type Progress, type Recovery } from './data/checkpoints';
@@ -20,6 +21,8 @@ declare global {
 export interface WorkoutOptions {
   /** A checkpoint to restore instead of starting fresh; the engine comes back paused with reason `recovered`. */
   recovery?: Recovery;
+  /** Who trains on this device now (UI-36), read once when a new session starts. */
+  lineup?: () => SessionAthletes | undefined;
 }
 
 const PROGRESS_INTERVAL_MS = 1000;
@@ -52,6 +55,14 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
     return { engine: restored, restoredRevision: restored.revision };
   }, [workout, session, recovery, now]);
   const startedAt = useRef<string | undefined>(recovery?.checkpoint.startedAt);
+  // Who trains is fixed for a session exactly as its start is (ENG-17): taken from the device's lineup at the first save,
+  // and from then on the session's own, through a reload, a recovery and a hand-over. A restored session keeps what its
+  // checkpoint says, also when that is nobody (a page from before 1.10.0 wrote it): it is never filled in from the
+  // device that happens to continue it.
+  const [fixed, setFixed] = useState<{ athletes?: SessionAthletes } | undefined>(() => recovery ? { athletes: recovery.checkpoint.athletes } : undefined);
+  const fixedNow = useRef(fixed);
+  const readLineup = useRef(options.lineup);
+  readLineup.current = options.lineup;
   // Checkpoints and progress records are written off the timing path (AT-16). Each queue keeps its own state, and the
   // player says it is not saving while either one's last write failed: a small progress record that still fits never
   // hides a checkpoint that does not.
@@ -106,12 +117,14 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
   const save = useCallback((status: Status) => {
     if (detached.current === engine.sessionId) return;
     if (['preparing', 'running'].includes(status)) startedAt.current ??= new Date().toISOString();
+    if (!fixedNow.current) { const athletes = readLineup.current?.(); fixedNow.current = athletes ? { athletes } : {}; setFixed(fixedNow.current); }
+    const athletes = fixedNow.current.athletes;
     // A restored session that has taken no command yet is still the save it came from: it keeps that save's time, so
     // another reload tells the same age, and after a hand-over the note of where it came from (ENG-12, ENG-15).
     const untouched = recovery && engine.revision === restoredRevision ? recovery : undefined;
     const checkpoint: Checkpoint = {
       sessionId: engine.sessionId, workoutId: workout.id, workoutRevision: workout.revision, workout, snapshot: engine.toJSON(), revision: engine.revision, status,
-      savedAt: untouched ? lastSaved(untouched) : new Date().toISOString(), startedAt: startedAt.current, ...(untouched?.checkpoint.handover ? { handover: untouched.checkpoint.handover } : {}),
+      savedAt: untouched ? lastSaved(untouched) : new Date().toISOString(), startedAt: startedAt.current, ...(athletes ? { athletes } : {}), ...(untouched?.checkpoint.handover ? { handover: untouched.checkpoint.handover } : {}),
     };
     checkpointRevision.current = engine.revision;
     lastCheckpoint.current = checkpoint;
@@ -291,7 +304,8 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
     return () => { listeners.current.delete(listener); };
   }, [engine]);
 
-  const restart = useCallback(() => { audio.reset(); clockOffset.current = 0; startedAt.current = undefined; setSession(value => value + 1); }, [audio]);
+  // Train again is a new session: it starts at a new time, with whoever the device's lineup names then.
+  const restart = useCallback(() => { audio.reset(); clockOffset.current = 0; startedAt.current = undefined; fixedNow.current = undefined; setFixed(undefined); setSession(value => value + 1); }, [audio]);
 
   /**
    * Hands the session over for good, to another tab (ENG-14) or another device (ENG-15): pauses, writes the last
@@ -311,6 +325,10 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
 
   return {
     engine, plan: engine.plan, projection, send, subscribeClock, soundError, wakeStatus, restart, checkpointStatus, startedAt, detach,
+    /** Who trains in this session once it has started: `athletes` is absent when nobody was picked. Undefined before the start. */
+    lineup: fixed,
+    /** The same as it stands this instant, for the record written when the session ends. */
+    sessionAthletes: () => fixedNow.current?.athletes,
     /** The remotes open in the household (ENG-16), and the way the player's screen reaches them. */
     watchers, publishRemote,
     /** True while a restored session has taken no command since it was restored. */

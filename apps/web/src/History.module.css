@@ -26,3 +26,8 @@
 .prior { margin: 0; font-size: 12.5px; color: var(--ink-3); }
 /* Phones: 16 px, below which iOS Safari zooms the page when a field takes the focus. */
 @media (max-width: 620px) { .form input { font-size: 16px; } }
+/* Trained by: the filter, and beside it the one action that belongs to what it lists. */
+.filter { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 12px; }
+.filter > label { flex: 0 1 260px; }
+.form select { min-height: 44px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--input-bg); color: var(--ink); font-size: 14px; letter-spacing: 0; text-transform: none; font-weight: 400; }
+@media (max-width: 620px) { .form select { font-size: 16px; } }

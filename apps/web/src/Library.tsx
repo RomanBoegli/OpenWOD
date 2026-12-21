@@ -23,6 +23,8 @@ import { displayTime } from '../../../packages/engine/src';
 import { rankBySearch } from '../../../packages/domain/src/search';
 import { copyHref, draftHref, editHref, NEW_HREF, playHref, REMOTE_HREF, settingsHref, TIMER_HREF, workoutHref } from './router';
 import { useStart } from './start';
+import type { DeviceLineup } from './lineup';
+import { LineupControl } from './LineupControl';
 import { workoutToBuilder } from '../../../packages/domain/src/builder';
 import { copySource, freeWorkoutId, NEW_DRAFT_ID, type StoredDraft } from './library-store';
 import { Icon } from './Icon';
@@ -74,6 +76,8 @@ interface LibraryProps {
   onPreferencesChange: (update: (value: Preferences) => Preferences) => void;
   /** The effective movement catalogue, listed in the authoring guide. */
   catalogue: Catalogue;
+  /** Who trains on this device (UI-36), beside every Start. */
+  lineup: DeviceLineup;
 }
 
 type Sort = LibrarySort | 'newest' | 'longestAgo' | 'random';
@@ -145,7 +149,7 @@ function useMasonry(grid: RefObject<HTMLUListElement | null>) {
   });
 }
 
-export function Library({ mode, entries, collections, sessions, onImportPack, onImportDraft, onExportLibrary, notice, onClearNotice, drafts, onDiscardDraft, preferences, onPreferencesChange, catalogue, connection, legacy, migrating, onMigrate, conflicts, rejected, onResolveConflict, onDismissRejected, recoveries, onDiscardRecovery, live, onDiscardLive }: LibraryProps) {
+export function Library({ mode, entries, collections, sessions, onImportPack, onImportDraft, onExportLibrary, notice, onClearNotice, drafts, onDiscardDraft, preferences, onPreferencesChange, catalogue, connection, legacy, migrating, onMigrate, conflicts, rejected, onResolveConflict, onDismissRejected, recoveries, onDiscardRecovery, live, onDiscardLive, lineup }: LibraryProps) {
   const { starting, start } = useStart();
   // New, import and the drafts are for accounts that may edit the library, moving a device's old data for an admin (UI-35).
   const auth = useAuth();
@@ -318,6 +322,7 @@ export function Library({ mode, entries, collections, sessions, onImportPack, on
           <div className={styles.cardActions}>
             <a className={shared.primaryButton} href={playHref(workout.id)} onClick={event => start(event, workout.id, workout)} aria-busy={starting === workout.id || undefined} aria-label={`Start ${summary.title}`}><Icon name={starting === workout.id ? 'loading' : 'play'} size={18} />Start</a>
             <a className={shared.quietButton} href={workoutHref(workout.id)} aria-label={`Details of ${summary.title}`}><Icon name="list" size={17} />Details</a>
+            <LineupControl device={lineup} pair={summary.participants === 2} compact />
           </div>
         </li>;
       })}

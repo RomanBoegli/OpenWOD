@@ -1,5 +1,6 @@
-import type { Page } from '@playwright/test';
-import { ADMIN, expect, serverOnly, test, type Api } from './fixtures';
+import type { Browser, Locator, Page } from '@playwright/test';
+import { ADMIN, expect, serverOnly, test, waitsForItsScreen, type Api } from './fixtures';
+import { advance, PLAYER, ready } from './helpers';
 
 /**
  * Athletes (LIB-10, LIB-11, ENG-17, UI-36 to UI-38): the people who train, who is on which lane, and what is kept for
@@ -62,6 +63,207 @@ test.describe('the athletes of a household', () => {
     await page.goto('/');
     await page.getByRole('link', { name: 'Athletes', exact: true }).click();
     await expect(list(page).getByRole('listitem')).toHaveText([/^Anna/, /^Benjamin/]);
+  });
+});
+
+const OVERVIEW = '/#/wod/partner-circuit';
+const LOGBOOK = '/#/settings/logbook';
+const flush = (page: Page) => page.evaluate(() => window.__openwodTest!.flushCheckpoints());
+/** The lineup control inside `within` (a card, the workout's page, the player), whatever it reads. */
+const lineup = (within: Page | Locator) => within.getByRole('button', { name: /^Who trains: / });
+const station = (page: Page, role: 'A' | 'B') => page.getByRole('region', { name: `Athlete ${role} station` });
+const rows = (page: Page) => page.getByRole('list', { name: 'Sessions' }).getByRole('listitem');
+
+/** Adds the athletes on their page, in the order given. */
+async function household(page: Page, ...names: string[]) {
+  await page.goto(ATHLETES);
+  for (const name of names) await addAthlete(page, name);
+}
+/** Opens the lineup from the control in `within` and puts the athletes on the lanes: an empty name is nobody. */
+async function pick(page: Page, within: Page | Locator, lanes: { A?: string; B?: string }) {
+  await lineup(within).click();
+  const dialog = page.getByRole('dialog', { name: 'Who trains' });
+  for (const role of ['A', 'B'] as const) {
+    const name = lanes[role];
+    if (name === undefined) continue;
+    const choice = dialog.getByRole('group', { name: `Lane ${role}` }).getByRole('button', { name: name || 'Nobody', exact: true });
+    await choice.click();
+    await expect(choice).toHaveAttribute('aria-pressed', 'true');
+  }
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(dialog).toBeHidden();
+}
+/** Plays the partner circuit from its ready screen to the end. */
+async function playThrough(page: Page) {
+  await page.getByRole('button', { name: 'Start workout', exact: true }).click();
+  await advance(page, 25 * 60_000);
+  await expect(page.getByRole('status')).toHaveText('Workout complete');
+}
+
+test.describe('who trains', () => {
+  test('AT-48: two athletes on the lanes, Start in one tap, their names on the stations and in the logbook, also after a reload', async ({ page }) => {
+    await household(page, 'Anna', 'Ben');
+    await page.goto('/');
+    const card = page.getByRole('list', { name: 'Workouts' }).getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Partner Circuit', exact: true }) });
+    // Nobody is picked yet, and the control says so.
+    await expect(lineup(card)).toHaveText('Who trains?');
+    await pick(page, card, { A: 'Anna', B: 'Ben' });
+    await expect(lineup(card)).toHaveText('Anna · Ben');
+    // An athlete picked for the other lane changes places with whoever was there.
+    await pick(page, card, { B: 'Anna' });
+    await expect(lineup(card)).toHaveText('Ben · Anna');
+    await pick(page, card, { A: 'Anna' });
+    await expect(lineup(card)).toHaveText('Anna · Ben');
+    // The lineup is the device's: every card shows it, a solo one its lane A alone.
+    const solo = page.getByRole('list', { name: 'Workouts' }).getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Fran', exact: true }) });
+    await expect(lineup(solo)).toHaveText('Anna');
+
+    // One tap on Start: the session begins, and the lanes carry the names.
+    await card.getByRole('link', { name: 'Start Partner Circuit' }).click();
+    await ready(page);
+    await expect(page.getByRole('status')).toHaveText('Get ready');
+    await advance(page, 10_000);
+    await expect(station(page, 'A')).toContainText('Anna');
+    await expect(station(page, 'B')).toContainText('Ben');
+    await expect(lineup(page)).toHaveCount(0);
+
+    // The session keeps who trains through a reload, whatever the device's lineup has become meanwhile.
+    await advance(page, 5000);
+    await flush(page);
+    await page.evaluate(() => localStorage.removeItem('openwod.lineup.v1'));
+    await page.reload();
+    await ready(page);
+    const prompt = page.getByRole('dialog', { name: 'Interrupted session' });
+    await expect(prompt).toBeVisible();
+    await expect(station(page, 'A')).toContainText('Anna');
+    await expect(station(page, 'B')).toContainText('Ben');
+    await prompt.getByRole('button', { name: 'Resume' }).click();
+    await advance(page, 25 * 60_000);
+    await expect(page.getByRole('status')).toHaveText('Workout complete');
+
+    await page.goto(LOGBOOK);
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page).getByTestId('trained')).toHaveText('Anna · Ben');
+    // The device itself has no lineup any more: a new session would name nobody.
+    await page.goto(OVERVIEW);
+    await expect(lineup(page)).toHaveText('Who trains?');
+  });
+
+  test('a household without athletes is as it was: no lineup control, the lanes of the settings, a session that names nobody', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1, name: 'Pick your next session' })).toBeVisible();
+    await expect(lineup(page)).toHaveCount(0);
+    await page.goto(PLAYER); await ready(page);
+    await expect(lineup(page)).toHaveCount(0);
+    await expect(station(page, 'A')).toContainText('Athlete A');
+    await playThrough(page);
+    await page.goto(LOGBOOK);
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page).getByTestId('trained')).toHaveCount(0);
+    await expect(page.getByLabel('Trained by')).toHaveCount(0);
+    // The names of the lanes are set in Settings for as long as there is no athlete.
+    await page.goto('/#/settings');
+    await expect(page.getByLabel('Athlete A')).toBeVisible();
+    await household(page, 'Anna');
+    await page.goto('/#/settings');
+    await expect(page.getByRole('heading', { level: 2, name: 'Appearance' })).toBeVisible();
+    await expect(page.getByLabel('Athlete A')).toHaveCount(0);
+  });
+
+  test('AT-50: athletes are assigned to one logged session and to every unassigned one, none reads Corrected, and the filter finds them', async ({ page }) => {
+    // Three sessions from before anybody was an athlete.
+    await page.goto(PLAYER); await ready(page);
+    await playThrough(page);
+    for (let again = 0; again < 2; again++) {
+      await page.getByRole('button', { name: 'Train again' }).click();
+      await expect(page.getByRole('status')).toHaveText('Ready when you are');
+      await playThrough(page);
+    }
+    await household(page, 'Anna', 'Ben');
+    await page.goto(LOGBOOK);
+    await expect(rows(page)).toHaveCount(3);
+    // Only what the household holds can be assigned: each row has reached it.
+    await expect(page.getByText('Not yet uploaded')).toHaveCount(0);
+    await expect(rows(page).getByTestId('trained')).toHaveCount(0);
+
+    await rows(page).first().getByRole('button', { name: 'Assign athletes' }).click();
+    const one = page.getByRole('dialog', { name: 'Who trained in “Partner Circuit”?' });
+    await one.getByLabel('Lane A').selectOption({ label: 'Anna' });
+    await one.getByLabel('Lane B').selectOption({ label: 'Ben' });
+    await one.getByRole('button', { name: 'Assign', exact: true }).click();
+    await expect(one).toBeHidden();
+    await expect(rows(page).first().getByTestId('trained')).toHaveText('Anna · Ben');
+
+    await page.getByLabel('Trained by').selectOption({ label: 'Nobody assigned' });
+    await expect(rows(page)).toHaveCount(2);
+    await page.getByRole('button', { name: 'Assign these 2 sessions' }).click();
+    const all = page.getByRole('dialog', { name: 'Who trained in these 2 sessions?' });
+    await all.getByLabel('Lane A').selectOption({ label: 'Ben' });
+    await all.getByRole('button', { name: 'Assign 2 sessions' }).click();
+    await expect(all).toBeHidden();
+    await expect(page.getByText('Every session names who trained.')).toBeVisible();
+
+    await page.getByLabel('Trained by').selectOption({ label: 'Anna' });
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page).getByTestId('trained')).toHaveText('Anna · Ben');
+    await page.getByLabel('Trained by').selectOption({ label: 'Ben' });
+    await expect(rows(page)).toHaveCount(3);
+    await expect(rows(page).getByTestId('trained')).toHaveText(['Anna · Ben', 'Ben', 'Ben']);
+    await page.getByLabel('Trained by').selectOption({ label: 'Everybody' });
+    await expect(rows(page)).toHaveCount(3);
+    // Saying who trained is no score correction.
+    await expect(page.getByText('Corrected')).toHaveCount(0);
+    // It holds after a reload: the household keeps it.
+    await page.reload();
+    await expect(rows(page).getByTestId('trained')).toHaveText(['Anna · Ben', 'Ben', 'Ben']);
+  });
+});
+
+test.describe('who trains, across devices', () => {
+  serverOnly();
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
+  async function secondDevice(browser: Browser, page: Page, api: Api) {
+    const context = await browser.newContext({ baseURL: new URL(page.url()).origin, userAgent: MAC });
+    await context.addInitScript(value => { window.__openwodScope = value; }, api.scope);
+    return { context, mac: waitsForItsScreen(await context.newPage()) };
+  }
+
+  test('AT-49: a session handed to another device keeps its lineup, and that device keeps its own', async ({ page, browser, api }) => {
+    await household(page, 'Anna', 'Ben');
+    const { context, mac } = await secondDevice(browser, page, api);
+    try {
+      // The second device has a lineup of its own: Ben alone.
+      await mac.goto(OVERVIEW);
+      await pick(mac, mac, { A: 'Ben' });
+      await expect(lineup(mac)).toHaveText('Ben · nobody');
+      await mac.goto('/');
+      await expect(mac.getByRole('heading', { level: 1, name: 'Pick your next session' })).toBeVisible();
+
+      await page.goto(OVERVIEW);
+      await pick(page, page, { A: 'Anna', B: 'Ben' });
+      await page.getByRole('link', { name: 'Start workout' }).click();
+      await ready(page);
+      await advance(page, 10_000);
+      await advance(page, 65_000);
+      await flush(page);
+
+      await mac.evaluate(() => window.dispatchEvent(new Event('focus')));
+      const offer = mac.getByRole('status', { name: 'Session on another device' });
+      await offer.getByRole('button', { name: 'Continue here' }).click();
+      await ready(mac);
+      const arrival = mac.getByRole('dialog', { name: 'Continued session' });
+      await expect(arrival).toBeVisible();
+      // The lanes are the session's, not this device's.
+      await expect(station(mac, 'A')).toContainText('Anna');
+      await expect(station(mac, 'B')).toContainText('Ben');
+      await arrival.getByRole('button', { name: 'Resume' }).click();
+      await advance(mac, 25 * 60_000);
+      await expect(mac.getByRole('status')).toHaveText('Workout complete');
+      await expect.poll(async () => (await api.get<{ sessions: { athletes?: { A?: { name: string }; B?: { name: string } } }[] }>('/api/v1/sessions')).sessions.map(session => [session.athletes?.A?.name, session.athletes?.B?.name])).toEqual([['Anna', 'Ben']]);
+      // What this device remembers for its own sessions is as it was.
+      await mac.goto(OVERVIEW);
+      await expect(lineup(mac)).toHaveText('Ben · nobody');
+    } finally { await context.close(); }
   });
 });
 

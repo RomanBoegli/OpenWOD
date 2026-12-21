@@ -11,7 +11,7 @@ import { authEvents } from './auth';
 import { ApiError, isAway, isSignedOut, NetworkError } from './client';
 import { deviceId } from './device';
 import { idbGet, idbPut, StorageUnavailableError } from './idb';
-import type { ExportDocument, RestoreReport } from '../../../../packages/household/src/types';
+import { ASSIGN_LIMIT, type ExportDocument, type RestoreReport, type SessionAssignment, type SessionQuery } from '../../../../packages/household/src/types';
 import { backend, type BackendCounts } from './backend';
 import { DATA_MODE, type DataMode } from './mode';
 import { clearOutbox, deleteSessionItemId, enqueue, flush, listOutbox, MASTER_ITEM_ID, outboxEvents, removeOutboxItem, requeue, sessionItemId, wakeOutbox, type OutboxItem } from './outbox';
@@ -70,6 +70,10 @@ export interface LibraryData {
   /** Reads the next page of sessions; false when it was the last. */
   loadMoreSessions: () => Promise<boolean>;
   fetchSession: (id: string) => Promise<(SessionRecord & { receivedAt: string }) | undefined>;
+  /** A page of the sessions of one workout or one athlete, straight from the household (DAT-16). Rejects when it cannot be reached. */
+  querySessions: (query: SessionQuery) => Promise<SessionListItem[]>;
+  /** Says who trained in sessions already logged (DAT-16). Resolves with nothing when it is stored, or with what went wrong. */
+  assignSessions: (ids: string[], assignment: SessionAssignment) => Promise<string | undefined>;
   importPack: (workouts: Workout[], collections: PackCollection[], decisions: Record<string, PackDecision>) => Promise<PackImportReport>;
   migrateDevice: () => Promise<DeviceImportReport | undefined>;
   resolveConflict: (item: OutboxItem, decision: 'copy' | 'discard', freeId?: string) => Promise<void>;
@@ -363,6 +367,29 @@ export function useLibraryData(): LibraryData {
   }, [serverSessions]);
 
   const fetchSession = useCallback(async (id: string) => { try { return await backend.getSession(id); } catch { return undefined; } }, []);
+  const querySessions = useCallback((query: SessionQuery) => backend.listSessions(query), []);
+
+  // An assignment needs the household: it is no change a device could make alone and send later, since the household
+  // names the athletes. What the logbook has listed is read again afterwards, as far back as it was loaded.
+  const assignSessions = useCallback(async (ids: string[], assignment: SessionAssignment) => {
+    try {
+      for (let start = 0; start < ids.length; start += ASSIGN_LIMIT) await backend.assignSessions(ids.slice(start, start + ASSIGN_LIMIT), assignment);
+    } catch (error) {
+      if (error instanceof NetworkError) return 'The household server cannot be reached. Try again when it is back.';
+      if (isSignedOut(error)) return 'This device is signed out. Sign in and assign them again.';
+      return error instanceof Error ? error.message : String(error);
+    }
+    try {
+      const listed: SessionListItem[] = [];
+      for (let page = await backend.listSessions({ limit: 200 }); page.length; page = await backend.listSessions({ limit: 200, before: listed.at(-1)!.finishedAt, beforeId: listed.at(-1)!.id })) {
+        listed.push(...page);
+        if (page.length < 200 || listed.length >= serverSessions.length) break;
+      }
+      setServerSessions(listed);
+      if (!STATIC) void idbGet<Cache & { key: string }>('cache', 'household').then(cache => cache ? idbPut('cache', { ...cache, sessions: listed.slice(0, SESSION_PAGE) }) : undefined).catch(() => undefined);
+    } catch { void fetchAll().catch(() => undefined); }
+    return undefined;
+  }, [serverSessions.length, fetchAll]);
 
   const importPack = useCallback(async (workouts: Workout[], collections: PackCollection[], decisions: Record<string, PackDecision>) => {
     const report = await backend.importPack({ workouts, collections, decisions });
@@ -426,6 +453,6 @@ export function useLibraryData(): LibraryData {
     mode: DATA_MODE, stats, exportAll, restore,
     saved: savedWithQueued, loaded, settled: loaded || cacheApplied, masterData, athletes, sessions, connection, schemaVersion: ready.schemaVersion, serverVersion: ready.version, pendingIds,
     conflicts: outbox.filter(item => item.state === 'conflict'), rejected: outbox.filter(item => item.state === 'rejected'), notice, legacy, migrating,
-    saveWorkout, archiveWorkout, updateMasterData, recordSession, recoveries, clearRecovery, refreshRecoveries, correctSession, deleteSession, loadMoreSessions, fetchSession, importPack, migrateDevice, resolveConflict, dismissRejected, refresh, clearNotice: () => setNotice(''),
+    saveWorkout, archiveWorkout, updateMasterData, recordSession, recoveries, clearRecovery, refreshRecoveries, correctSession, deleteSession, loadMoreSessions, fetchSession, querySessions, assignSessions, importPack, migrateDevice, resolveConflict, dismissRejected, refresh, clearNotice: () => setNotice(''),
   };
 }

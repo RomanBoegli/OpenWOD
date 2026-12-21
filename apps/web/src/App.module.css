@@ -340,7 +340,9 @@
   .screen[data-performing=true] .controls { padding-top: 10px; }
   /* On a phone the transport row goes under the centre pair: three buttons on each side still fit beside each other. */
   .controls { grid-template-columns: 1fr 1fr; gap: 8px; }
-  .transportCentre { grid-column: 1 / -1; grid-row: 1; gap: 8px; min-width: 0; }
+  .transportCentre { grid-column: 1 / -1; grid-row: 1; gap: 8px; min-width: 0; flex-wrap: wrap; }
+  /* Who trains, before Start: a row of its own under the two buttons, so neither is squeezed. */
+  .transportCentre .readyLineup { flex: 1 0 100%; order: 3; min-height: 46px; }
   .transportCentre .primaryButton { flex: 1; padding: 12px 10px; min-height: 50px; gap: 8px; }
   .transportCentre .stopButton { justify-content: center; min-height: 50px; padding: 8px 12px; }
   .transport { grid-row: 2; gap: 4px; }
