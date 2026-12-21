@@ -939,7 +939,8 @@ A review of the whole codebase in eight areas (engine and compiler, household se
 - No new dependency: scrypt, the tokens, the cookie and the limiter are Node's own and the server's.
 - SQLite schema version 5 (`accounts and sign-ins`). An image of 1.9.x refuses it, so going back needs the pre-migration backup.
 - A test scope named `login-…` is a household with the login on (docs/development.md).
-- The design and the decisions behind it are in [docs/plans/household-login.md](docs/plans/household-login.md). Athletes as household members, picked at Start and named on each session, follow as their own plan.
+- The design and the decisions behind it are in [docs/plans/household-login.md](docs/plans/household-login.md).
+- Planned for the same release and not started: athletes as household members, picked at Start and named on each session, with bests and history (#5), load levels (#8), one-rep maxes (#7) and the logbook as CSV (#12). The plan is [docs/plans/athletes.md](docs/plans/athletes.md).
 
 **Schema and storage versions today.**
 
