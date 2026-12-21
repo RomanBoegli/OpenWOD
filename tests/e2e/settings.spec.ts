@@ -549,3 +549,25 @@ test.describe('workout view settings', () => {
     await expect.poll(() => page.evaluate(() => { const { restColor, markColors, pauseColor } = JSON.parse(localStorage.getItem('openwod.preferences.v1') ?? '{}') as Record<string, unknown>; return { restColor, markColors, pauseColor }; })).toEqual({ restColor: none, markColors: { first: none, second: none }, pauseColor: none });
   });
 });
+
+test.describe('the settings page', () => {
+  for (const width of [390, 820, 1180]) test(`keeps the line under its title to one line, so nothing below moves from one section to the next, at ${width} px @layout`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const tops: number[] = [], heights: number[] = [];
+    for (const section of ['', '/player', '/equipment', '/movements', '/authors', '/collections', '/logbook']) {
+      await page.goto(`/#/settings${section}`);
+      const lead = page.getByRole('heading', { level: 1, name: 'Make it yours' }).locator('xpath=following-sibling::p[1]');
+      await expect(lead).toBeVisible();
+      const line = await lead.evaluate(node => ({ height: node.getBoundingClientRect().height, lineHeight: parseFloat(getComputedStyle(node).lineHeight), cut: node.scrollWidth > node.clientWidth, title: node.getAttribute('title'), text: node.textContent }));
+      // One line of text, whatever the section says, and all of it where the screen is wide enough for it.
+      expect(line.height).toBeLessThan(line.lineHeight * 1.5);
+      if (width >= 820) expect(line.cut, line.text ?? '').toBe(false);
+      // Where a phone cuts it, the whole line is still the paragraph's title.
+      expect(line.title).toBe(line.text);
+      heights.push(line.height);
+      tops.push((await page.getByRole('navigation', { name: 'Settings sections' }).boundingBox())!.y);
+    }
+    expect(new Set(heights.map(value => Math.round(value))).size).toBe(1);
+    expect(new Set(tops.map(value => Math.round(value))).size).toBe(1);
+  });
+});

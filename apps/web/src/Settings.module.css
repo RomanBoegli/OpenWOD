@@ -1,4 +1,7 @@
 .settings { min-height: 60vh; }
+/* The line under the page title: one line high in every section and at every width, so the sections and their cards never move from one section to the next. Its column may shrink to the page, and where a phone is too narrow for the whole line it ends in an ellipsis. */
+.heading { min-width: 0; }
+.settings .lead { max-width: none; height: 1.7em; line-height: 1.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 28px; align-items: start; }
 .nav { position: sticky; top: 16px; display: grid; gap: 2px; padding: 6px; background: var(--surface-1); border: 1px solid var(--line); border-radius: 14px; }
 .nav a { display: flex; align-items: center; min-height: 44px; padding: 8px 14px; border-radius: 9px; color: var(--ink-2); font-size: 14px; font-weight: 500; text-decoration: none; }
