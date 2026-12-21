@@ -21,7 +21,7 @@ import { builderToWorkout, emptyDraft, workoutToBuilder, type BuilderDraft } fro
 import { copyDraftId, copySource, DRAFTS_KEY, freeWorkoutId, loadDrafts, NEW_DRAFT_ID, persistDrafts, SAVED_LIMIT, slugify, type StoredDraft } from './library-store';
 import { allCollections, authorRepertoire, authorSpelling, canonicalAuthor, canonicalEquipment, effectiveCatalogue, upsertMovement, type Movement } from './master-data';
 import { linkDraft } from './catalogue-link';
-import { draftHref, editHref, LOGBOOK_HREF, playHref, SETTINGS_HREF, TIMER_HREF, useRoute, workoutHref } from './router';
+import { ATHLETES_HREF, draftHref, editHref, LOGBOOK_HREF, playHref, SETTINGS_HREF, TIMER_HREF, useRoute, workoutHref } from './router';
 import { useTheme } from './theme';
 import { Icon } from './Icon';
 import { BrandMark } from './BrandMark';
@@ -33,6 +33,7 @@ import { useSharedPreferences } from './data/shared-preferences';
 import { ShortcutsDialog } from './Shortcuts';
 import { useLiveSessions } from './data/use-live-sessions';
 import { Remote } from './Remote';
+import { Athletes } from './Athletes';
 import { probeSessionLock, takeOverSession } from './data/session-lock';
 import { listRecoveries, type Recovery } from './data/checkpoints';
 import type { SessionRecord } from '../../../packages/engine/src/records';
@@ -290,7 +291,7 @@ export default function App() {
   const lockKnown = recovery ? (lockState?.sessionId === recovery.checkpoint.sessionId ? lockState.state : 'checking') : 'free';
   // The tab that handed over wrote its last checkpoint on the way out: read it again before restoring here.
   const takeOver = async () => { if (!recovery || playId === undefined) return; await takeOverSession(recovery.checkpoint.sessionId); const found = await findRecovery(playId); setPlayed({ id: playId, recovery: found, turn: 0 }); void data.refreshRecoveries(); setLockState({ sessionId: recovery.checkpoint.sessionId, state: 'free' }); };
-  const current = route.name === 'copy' ? entries.find(entry => entry.workout.id === route.id) : route.name === 'library' || route.name === 'new' || route.name === 'timer' || route.name === 'settings' || route.name === 'draft' || route.name === 'historyPlay' || route.name === 'remote' || route.name === 'notFound' ? undefined : entries.find(entry => entry.workout.id === route.id);
+  const current = route.name === 'copy' ? entries.find(entry => entry.workout.id === route.id) : route.name === 'library' || route.name === 'new' || route.name === 'timer' || route.name === 'settings' || route.name === 'draft' || route.name === 'historyPlay' || route.name === 'remote' || route.name === 'athletes' || route.name === 'notFound' ? undefined : entries.find(entry => entry.workout.id === route.id);
   const importedDraft = route.name === 'draft' ? drafts.find(draft => draft.id === route.id) : undefined;
   // Editor inputs: a resumed draft wins; otherwise the workout itself, or a titled copy for Duplicate.
   // The editor's addresses are for accounts that may edit the library (UI-35): for anyone else they open the workout's page, or the library.
@@ -326,7 +327,7 @@ export default function App() {
   // version, the page says so and offers the reload (never in the player, whose session must not be cut short).
   const appVersion = __OPENWOD_VERSION__;
   const otherVersion = data.serverVersion !== undefined && data.serverVersion !== __OPENWOD_VERSION__ ? data.serverVersion : undefined;
-  const backTarget = route.name === 'play' && route.id === QUICK_TIMER_ID ? { href: TIMER_HREF, label: 'Timer', aria: 'Back to the quick timer' } : current && (route.name === 'play' || route.name === 'edit' || route.name === 'copy') ? { href: workoutHref(current.workout.id), label: 'Overview', aria: 'Back to workout overview' } : current || route.name === 'new' || route.name === 'timer' || route.name === 'settings' || route.name === 'draft' || route.name === 'historyPlay' || route.name === 'remote' || route.name === 'notFound' || (route.name !== 'library' && data.loaded) ? { href: '#/', label: 'Library', aria: 'Back to library' } : undefined;
+  const backTarget = route.name === 'play' && route.id === QUICK_TIMER_ID ? { href: TIMER_HREF, label: 'Timer', aria: 'Back to the quick timer' } : current && (route.name === 'play' || route.name === 'edit' || route.name === 'copy') ? { href: workoutHref(current.workout.id), label: 'Overview', aria: 'Back to workout overview' } : current || route.name === 'new' || route.name === 'timer' || route.name === 'settings' || route.name === 'draft' || route.name === 'historyPlay' || route.name === 'remote' || route.name === 'athletes' || route.name === 'notFound' || (route.name !== 'library' && data.loaded) ? { href: '#/', label: 'Library', aria: 'Back to library' } : undefined;
 
   return <div className={styles.app} data-performing={performing}>
     <header className={styles.header}>
@@ -338,6 +339,7 @@ export default function App() {
           <Icon name={data.connection === 'online' ? 'upload' : 'alert'} size={14} />{data.connection === 'offline' ? 'Offline' : data.connection === 'unreachable' ? 'Server unreachable' : data.connection === 'signedOut' ? 'Signed out' : 'Syncing'}{pendingCount > 0 && ` · ${pendingCount} ${pendingCount === 1 ? 'change' : 'changes'} waiting`}
         </span>}
         <button className={styles.quietButton} onClick={() => void audio.test()} disabled={preferences.soundMode === 'silent'}><Icon name="sound" /><span>Test sound</span></button>
+        <a className={styles.iconButton} aria-label="Athletes" href={ATHLETES_HREF}><Icon name="users" /></a>
         <a className={styles.iconButton} aria-label="Logbook" href={LOGBOOK_HREF}><Icon name="clock" /></a>
         <a className={styles.iconButton} aria-label="Settings" href={SETTINGS_HREF}><Icon name="settings" /></a>
       </div>
@@ -348,7 +350,7 @@ export default function App() {
       {audioNotice && route.name !== 'play' && <div className={styles.notice} role="status" style={{ marginBottom: 18 }}>{audioNotice} <button type="button" className={styles.quietButton} onClick={() => setAudioNotice('')}>Dismiss</button></div>}
       {live.notice && route.name !== 'library' && <div className={styles.notice} role="alert" style={{ marginBottom: 18 }}>{live.notice} <button type="button" className={styles.quietButton} onClick={live.clearNotice}>Dismiss</button></div>}
       {/* A change made on a settings page that did not go through is told there, not only in the library. */}
-      {(data.notice || storageError) && route.name === 'settings' && <div className={styles.notice} role="alert" style={{ marginBottom: 18 }}>{[data.notice, storageError].filter(Boolean).join(' ')} <button type="button" className={styles.quietButton} onClick={() => { data.clearNotice(); setStorageError(''); }}>Dismiss</button></div>}
+      {(data.notice || storageError) && (route.name === 'settings' || route.name === 'athletes') && <div className={styles.notice} role="alert" style={{ marginBottom: 18 }}>{[data.notice, storageError].filter(Boolean).join(' ')} <button type="button" className={styles.quietButton} onClick={() => { data.clearNotice(); setStorageError(''); }}>Dismiss</button></div>}
       {signInFirst ? <SignIn waiting={pendingCount} />
         : askingServer || waitForLibrary ? <p className={styles.headerNote}>Loading the library…</p>
         : route.name === 'play' && (played?.id !== route.id || lockKnown === 'checking') ? <p className={styles.headerNote}>Checking for an interrupted session…</p>
@@ -356,8 +358,9 @@ export default function App() {
         : route.name === 'play' && (recovery || current || quick) ? <Player key={`${route.id}:${played?.turn ?? 0}`} workout={recovery ? recovery.checkpoint.workout : (current?.workout ?? quick)!} recovery={recovery} live={elsewhere} audio={audio} preferences={preferences} catalogue={catalogue} onPreferencesChange={setPreferences} onPerformingChange={setPerforming} onSessionEnd={recordSession} onSessionClear={clearSession} onShortcuts={showShortcuts} />
         : route.name === 'historyPlay' ? <SnapshotPlayer sessionId={route.id} fetchSession={data.fetchSession} live={elsewhere} audio={audio} preferences={preferences} catalogue={catalogue} onPreferencesChange={setPreferences} onPerformingChange={setPerforming} onSessionEnd={recordSession} onSessionClear={clearSession} onShortcuts={showShortcuts} />
         : route.name === 'remote' ? <Remote />
+        : route.name === 'athletes' ? <Athletes athletes={data.athletes} />
         : route.name === 'timer' ? <QuickTimerPage />
-        : route.name === 'settings' ? <Settings section={route.section} preferences={preferences} onPreferencesChange={setPreferences} masterData={masterData} onMasterDataChange={updateMasterData} catalogue={catalogue} entries={entries} clipsReady={clipsReady} packs={packs} audio={audio} household={{ mode: data.mode, stats: data.stats, onRestore: data.restore, onExportAll: data.exportAll, connection: data.connection, schemaVersion: data.schemaVersion, serverVersion: data.serverVersion, pendingCount, legacy: data.legacy, migrating: data.migrating, onMigrate: data.migrateDevice, onRefresh: data.refresh, exportPack: requestPackExport }} logbook={{ sessions, onCorrect: data.correctSession, onDelete: data.deleteSession, onLoadMore: data.loadMoreSessions, fetchSession: data.fetchSession }} />
+        : route.name === 'settings' ? <Settings section={route.section} preferences={preferences} onPreferencesChange={setPreferences} masterData={masterData} onMasterDataChange={updateMasterData} athletes={data.athletes} catalogue={catalogue} entries={entries} clipsReady={clipsReady} packs={packs} audio={audio} household={{ mode: data.mode, stats: data.stats, onRestore: data.restore, onExportAll: data.exportAll, connection: data.connection, schemaVersion: data.schemaVersion, serverVersion: data.serverVersion, pendingCount, legacy: data.legacy, migrating: data.migrating, onMigrate: data.migrateDevice, onRefresh: data.refresh, exportPack: requestPackExport }} logbook={{ sessions, onCorrect: data.correctSession, onDelete: data.deleteSession, onLoadMore: data.loadMoreSessions, fetchSession: data.fetchSession }} />
         : editing ? <Editor key={`${editing.id}:${editing.mode}`} mode={editing.mode} workoutId={editing.mode === 'replace' ? editing.id : undefined} initial={editing.initial} importedFrom={'importedFrom' in editing ? editing.importedFrom : undefined} catalogue={catalogue} difficulty={preferences.difficulty} onAddMovement={addMovement} authors={authors} authorSpelling={authorSpelling(masterData)} savedAt={draftsUnsaved ? undefined : editingDraft?.updatedAt} draftUnsaved={draftsUnsaved} baseRevision={'baseRevision' in editing ? editing.baseRevision : undefined} onAutosave={(draft, base) => autosaveDraft(editing.id, editing.mode, draft, base)} onSave={(draft, base) => saveDraft(editing.id, editing.mode, draft, base)} onDiscard={() => { discardDraft(editing.id); window.location.hash = editing.mode === 'replace' ? workoutHref(editing.id) : route.name === 'copy' ? workoutHref(route.id) : '#/'; }} />
         : route.name === 'draft' && mayEdit ? <div className={styles.notice} role="status">That imported draft is no longer on this device. <a href="#/">Back to the library</a>.</div>
         : (route.name === 'edit' || route.name === 'copy') && current && mayEdit ? <div className={styles.notice} role="status">“{current.summary.title}” uses a structure the editor cannot change yet. You can still export it or read through it. <a href={workoutHref(current.workout.id)}>Back to the overview</a>.</div>

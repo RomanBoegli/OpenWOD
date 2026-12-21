@@ -31,6 +31,15 @@ describe('the outbox (DAT-02/03)', () => {
     expect((await listOutbox()).find(entry => entry.id === 'workout:new')).toMatchObject({ expectedRevision: 0, body: { revision: 1, title: 'Edited' } });
   });
 
+  it('holds an item of a kind it does not know, which a newer build queued in another tab, and uploads the rest', async () => {
+    await idbPut('outbox', { id: 'future:1', kind: 'future', body: { id: 'x' }, createdAt: '2026-12-01T10:00:00.000Z', attempts: 0, nextAttemptAt: 0, state: 'pending' });
+    await enqueue({ id: 'workout:mine', kind: 'workout', body: own(1), expectedRevision: 0 });
+    putWorkout.mockResolvedValueOnce();
+    const result = await flush();
+    expect(result.uploaded.map(item => item.id)).toEqual(['workout:mine']);
+    expect(await listOutbox()).toMatchObject([{ id: 'future:1', state: 'pending', attempts: 1, code: 'UNKNOWN_KIND' }]);
+  });
+
   it('takes a conflict that holds exactly the queued revision as uploaded: an earlier try got through, its answer did not', async () => {
     const queued = own(2, 'Mine');
     await enqueue({ id: 'workout:mine', kind: 'workout', body: queued, expectedRevision: 1 });

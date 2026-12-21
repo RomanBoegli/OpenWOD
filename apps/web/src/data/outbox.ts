@@ -183,5 +183,8 @@ async function upload(item: OutboxItem): Promise<void> {
       }
       return;
     }
+    // A kind this build does not know was queued by a newer one in another tab: it stays, and is never taken for uploaded.
+    // Raised like a server error, which holds this one item back and lets the others go ahead.
+    default: throw new ApiError(503, 'UNKNOWN_KIND', `This version cannot upload a queued "${String((item as { kind: unknown }).kind)}" change. Reload the page.`);
   }
 }

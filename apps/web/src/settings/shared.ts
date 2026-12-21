@@ -7,6 +7,7 @@ import type { SettingsSection } from '../router';
 import type { BackendCounts } from '../data/backend';
 import type { DataMode } from '../data/mode';
 import type { Connection, LegacyData } from '../data/use-library-data';
+import type { AthleteData } from '../data/use-athletes';
 import type { ExportDocument, RestoreReport } from '../../../../packages/household/src/types';
 import type { LogbookProps } from '../History';
 
@@ -16,6 +17,8 @@ export interface SettingsProps {
   onPreferencesChange: (update: (value: Preferences) => Preferences) => void;
   masterData: MasterData;
   onMasterDataChange: (update: (value: MasterData) => MasterData) => void;
+  /** The household's athletes (LIB-10): Members links an account to one. */
+  athletes: AthleteData;
   catalogue: Catalogue;
   entries: LibraryEntry[];
   clipsReady?: boolean;

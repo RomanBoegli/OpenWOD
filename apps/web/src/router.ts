@@ -3,7 +3,7 @@ import { QUICK_TIMER_ID } from '../../../packages/domain/src/library';
 
 export const SETTINGS_SECTIONS = ['general', 'player', 'equipment', 'movements', 'authors', 'collections', 'members', 'logbook'] as const;
 export type SettingsSection = typeof SETTINGS_SECTIONS[number];
-export type Route = { name: 'library' } | { name: 'new' } | { name: 'timer' } | { name: 'settings'; section: SettingsSection } | { name: 'draft'; id: string } | { name: 'workout'; id: string } | { name: 'play'; id: string } | { name: 'edit'; id: string } | { name: 'copy'; id: string } | { name: 'historyPlay'; id: string } | { name: 'remote' } | { name: 'notFound' };
+export type Route = { name: 'library' } | { name: 'new' } | { name: 'timer' } | { name: 'settings'; section: SettingsSection } | { name: 'draft'; id: string } | { name: 'workout'; id: string } | { name: 'play'; id: string } | { name: 'edit'; id: string } | { name: 'copy'; id: string } | { name: 'historyPlay'; id: string } | { name: 'remote' } | { name: 'athletes' } | { name: 'notFound' };
 
 /** Hash routes keep the back button and reloads working on a static host without server rewrites. A link that cannot be read is not found. */
 export function parseRoute(hash: string): Route {
@@ -18,6 +18,8 @@ function readRoute(hash: string): Route {
   if (/^#\/timer\/play\/?$/.test(hash)) return { name: 'play', id: QUICK_TIMER_ID };
   // The remote (ENG-16) names no session: it follows the one the household runs, so its address never goes stale.
   if (/^#\/remote\/?$/.test(hash)) return { name: 'remote' };
+  // The athletes of the household (UI-37).
+  if (/^#\/athletes\/?$/.test(hash)) return { name: 'athletes' };
   // The History page became the Logbook under Settings (UI-22); old links and bookmarks open it there.
   if (/^#\/history\/?$/.test(hash)) return { name: 'settings', section: 'logbook' };
   const snapshot = /^#\/history\/([^/?#]+)\/play\/?$/.exec(hash);
@@ -41,6 +43,7 @@ export const editHref = (id: string) => `#/wod/${encodeURIComponent(id)}/edit`;
 export const copyHref = (id: string) => `#/wod/${encodeURIComponent(id)}/copy`;
 export const NEW_HREF = '#/new';
 export const REMOTE_HREF = '#/remote';
+export const ATHLETES_HREF = '#/athletes';
 export const SETTINGS_HREF = '#/settings';
 /** Every session played, under Settings (UI-22); `#/history` still leads here. */
 export const LOGBOOK_HREF = '#/settings/logbook';

@@ -51,7 +51,7 @@ export function Settings(props: SettingsProps) {
         {section === 'movements' && <MovementSettings {...props} />}
         {section === 'authors' && <AuthorSettings {...props} />}
         {section === 'collections' && <CollectionSettings {...props} />}
-        {section === 'members' && <MemberSettings />}
+        {section === 'members' && <MemberSettings athletes={props.athletes} onChanged={props.household.onRefresh} />}
         {section === 'logbook' && <Logbook mode={props.household.mode} entries={props.entries} {...props.logbook} />}
       </div>
     </div>

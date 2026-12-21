@@ -18,6 +18,8 @@ import { clearOutbox, deleteSessionItemId, enqueue, flush, listOutbox, MASTER_IT
 import { clearSession, finishSession, listRecoveries, type Recovery } from './checkpoints';
 import { liveSessions } from './live-sessions';
 import type { DeviceImportReport, PackDecision, PackImportReport, SessionListItem, StoredWorkout } from './remote';
+import type { AthleteList } from '../../../../packages/household/src/athletes';
+import { clearAthleteQueue, NO_ATHLETES, useAthleteData, type AthleteData } from './use-athletes';
 
 /**
  * The household's data as this device sees it (DAT-01/02/09): the server is authoritative, an IndexedDB cache makes
@@ -38,6 +40,8 @@ export interface LibraryData {
   /** True once the household is known at all: from this device's cache or the first read (a bundled id may be the household's own edit). */
   settled: boolean;
   masterData: MasterData;
+  /** The household's athletes and the ways to change them (LIB-10, use-athletes.ts). */
+  athletes: AthleteData;
   sessions: SessionView[];
   connection: Connection;
   schemaVersion?: number;
@@ -78,7 +82,8 @@ export interface LibraryData {
   restore: (document: unknown) => Promise<RestoreReport & { backup?: string }>;
 }
 
-interface Cache { workouts: StoredWorkout[]; master: { revision: number; document: MasterData }; sessions: SessionListItem[]; fetchedAt: string }
+/** `athletes` joined in 1.10.0: a cache written before has none, and reads as no athletes until the household answers. */
+interface Cache { workouts: StoredWorkout[]; master: { revision: number; document: MasterData }; sessions: SessionListItem[]; athletes?: AthleteList; fetchedAt: string }
 const SESSION_PAGE = 50;
 /** Coming back to the app reads the household again, but a focus, a visibility change and a reconnect often arrive together. */
 const REFETCH_MIN_MS = 5000;
@@ -96,6 +101,7 @@ export function useLibraryData(): LibraryData {
   const [masterData, setMasterData] = useState<MasterData>(emptyMasterData);
   const [masterRevision, setMasterRevision] = useState(0);
   const [serverSessions, setServerSessions] = useState<SessionListItem[]>([]);
+  const [athleteList, setAthleteList] = useState<AthleteList>(NO_ATHLETES);
   const [connection, setConnection] = useState<Connection>('starting');
   /** True once the first load has answered, so a workout link is only called missing after the library is known. */
   const [loaded, setLoaded] = useState(false);
@@ -122,13 +128,15 @@ export function useLibraryData(): LibraryData {
   const readOutbox = useCallback(async () => { try { setOutbox(await listOutbox()); } catch { /* no storage: nothing is queued */ } }, []);
 
   // The cache holds the server's document as it came, possibly from an older build: it is sanitised like any stored copy.
-  const applyCache = useCallback((cache: Cache) => { setSaved(cache.workouts); setMasterData(sanitiseMasterData(cache.master.document)); setMasterRevision(cache.master.revision); setServerSessions(cache.sessions); }, []);
+  const applyCache = useCallback((cache: Cache) => { setSaved(cache.workouts); setMasterData(sanitiseMasterData(cache.master.document)); setMasterRevision(cache.master.revision); setServerSessions(cache.sessions); setAthleteList({ athletes: cache.athletes?.athletes ?? [], links: cache.athletes?.links ?? {} }); }, []);
   // The static shape keeps no cache: the household itself is already in this browser.
   const writeCache = useCallback((cache: Omit<Cache, 'fetchedAt'>) => STATIC ? Promise.resolve() : idbPut('cache', { key: 'household', ...cache, fetchedAt: new Date().toISOString() }).catch(() => undefined), []);
 
   const fetchAll = useCallback(async () => {
-    const [workouts, master, sessions] = await Promise.all([backend.listWorkouts(), backend.getMasterData(), backend.listSessions({ limit: SESSION_PAGE })]);
-    setSaved(workouts); setMasterData(master.document); setMasterRevision(master.revision);
+    // A server from before 1.10.0 (a stack rolled back under an open page) has no athletes to list, and none is no failure.
+    const listAthletes = () => backend.listAthletes().catch(error => { if (error instanceof ApiError && error.status === 404) return NO_ATHLETES; throw error; });
+    const [workouts, master, sessions, athletes] = await Promise.all([backend.listWorkouts(), backend.getMasterData(), backend.listSessions({ limit: SESSION_PAGE }), listAthletes()]);
+    setSaved(workouts); setMasterData(master.document); setMasterRevision(master.revision); setAthleteList(athletes);
     // The first page replaces the newest rows; the earlier pages loaded since stay, so a refresh (any app switch, a
     // delete) never takes the logbook back to its first page. A first page that is not full holds every session.
     setServerSessions(current => {
@@ -138,7 +146,7 @@ export function useLibraryData(): LibraryData {
       const behind = (item: SessionListItem) => item.finishedAt < last.finishedAt || (item.finishedAt === last.finishedAt && item.id > last.id);
       return [...sessions, ...current.filter(item => !listed.has(item.id) && behind(item))];
     });
-    void writeCache({ workouts, master, sessions });
+    void writeCache({ workouts, master, sessions, athletes });
     if (backend.counts) void backend.counts().then(setStats, () => undefined);
   }, [writeCache]);
 
@@ -389,10 +397,14 @@ export function useLibraryData(): LibraryData {
   const restore = useCallback(async (document: unknown) => {
     const report = await backend.restore(document);
     try { await clearOutbox(); } catch { /* no storage: nothing was queued */ }
+    await clearAthleteQueue();
     // The restore is done whatever the reload does next: a failed read must not tell the user that nothing changed.
     try { await fetchAll(); } catch { void refresh(); }
     return report;
   }, [fetchAll, refresh]);
+
+  const refetch = useCallback(() => { void fetchAll().catch(() => undefined); }, [fetchAll]);
+  const athletes = useAthleteData({ list: athleteList, onList: setAthleteList, refetch, onNotice: setNotice });
 
   const sessions = useMemo<SessionView[]>(() => {
     if (STATIC) return serverSessions;
@@ -412,7 +424,7 @@ export function useLibraryData(): LibraryData {
 
   return {
     mode: DATA_MODE, stats, exportAll, restore,
-    saved: savedWithQueued, loaded, settled: loaded || cacheApplied, masterData, sessions, connection, schemaVersion: ready.schemaVersion, serverVersion: ready.version, pendingIds,
+    saved: savedWithQueued, loaded, settled: loaded || cacheApplied, masterData, athletes, sessions, connection, schemaVersion: ready.schemaVersion, serverVersion: ready.version, pendingIds,
     conflicts: outbox.filter(item => item.state === 'conflict'), rejected: outbox.filter(item => item.state === 'rejected'), notice, legacy, migrating,
     saveWorkout, archiveWorkout, updateMasterData, recordSession, recoveries, clearRecovery, refreshRecoveries, correctSession, deleteSession, loadMoreSessions, fetchSession, importPack, migrateDevice, resolveConflict, dismissRejected, refresh, clearNotice: () => setNotice(''),
   };

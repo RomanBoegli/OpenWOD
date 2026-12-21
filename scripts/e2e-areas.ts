@@ -16,11 +16,11 @@ export type Area = typeof AREA_NAMES[number];
  * it is the server and what the server imports.
  */
 export const AREAS: Record<Area, { entries: readonly string[]; specs: readonly string[] }> = {
-  player: { entries: ['apps/web/src/Player.tsx', 'apps/web/src/Remote.tsx'], specs: ['player', 'recovery', 'tabs', 'handover', 'remote', 'quick-timer', 'static/session-layout'] },
+  player: { entries: ['apps/web/src/Player.tsx', 'apps/web/src/Remote.tsx'], specs: ['player', 'recovery', 'tabs', 'handover', 'remote', 'quick-timer', 'athletes', 'static/session-layout'] },
   editor: { entries: ['apps/web/src/Editor.tsx'], specs: ['editor', 'static/time-fields'] },
-  library: { entries: ['apps/web/src/Library.tsx', 'apps/web/src/Overview.tsx', 'apps/web/src/History.tsx', 'apps/web/src/ImportPreview.tsx', 'apps/web/src/QuickTimer.tsx'], specs: ['library', 'packs', 'quick-timer', 'static/library', 'static/cards', 'static/history', 'static/packs'] },
-  settings: { entries: ['apps/web/src/Settings.tsx'], specs: ['settings', 'static/settings', 'static/strings', 'static/backup'] },
-  household: { entries: [], specs: ['household', 'handover', 'remote', 'migration', 'packs', 'login', 'static/migration', 'static/backup'] },
+  library: { entries: ['apps/web/src/Library.tsx', 'apps/web/src/Overview.tsx', 'apps/web/src/History.tsx', 'apps/web/src/ImportPreview.tsx', 'apps/web/src/QuickTimer.tsx', 'apps/web/src/Athletes.tsx'], specs: ['library', 'packs', 'quick-timer', 'athletes', 'static/library', 'static/cards', 'static/history', 'static/packs'] },
+  settings: { entries: ['apps/web/src/Settings.tsx'], specs: ['settings', 'athletes', 'static/settings', 'static/strings', 'static/backup'] },
+  household: { entries: [], specs: ['household', 'handover', 'remote', 'migration', 'packs', 'login', 'athletes', 'static/migration', 'static/backup'] },
 };
 /** Where the whole web app starts, and the server: the two graphs a file is looked up in besides the areas'. */
 export const SHELL_ENTRY = 'apps/web/src/main.tsx';
@@ -29,7 +29,7 @@ export const SERVER_ENTRY = 'apps/server/src/index.ts';
 /** The screenshot pass (`SCREENS=1`) is no test and belongs to no area. */
 export const SCREENS_SPEC = 'screens';
 /** The specs outside tests/e2e/static that the static projects run too, because they never call the server. */
-export const STATIC_SHARED = ['player', 'editor', 'settings', 'tabs', 'library', 'recovery', 'quick-timer'] as const;
+export const STATIC_SHARED = ['player', 'editor', 'settings', 'tabs', 'library', 'recovery', 'quick-timer', 'athletes'] as const;
 
 export const isStaticProject = (project: string): boolean => project.startsWith('static-');
 /** The engine a project needs installed: `static-webkit` runs in WebKit. */
