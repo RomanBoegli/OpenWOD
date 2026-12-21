@@ -47,7 +47,11 @@ LABEL org.opencontainers.image.title="OpenWOD" \
 ENV NODE_ENV=production PORT=8080 HOST=0.0.0.0 DATABASE_PATH=/data/app.sqlite LOG_LEVEL=info TRUST_PROXY=false
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
-RUN npm ci --omit=dev && npm cache clean --force && mkdir -p /data && chown node:node /data
+# npm installs the dependencies and then leaves the image with the other package managers of the base image: the server
+# never calls one, and the libraries they bring along (node-tar inside npm) are what a scan of the image finds advisories in.
+RUN npm ci --omit=dev && npm cache clean --force \
+    && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-v* /root/.npm \
+    && mkdir -p /data && chown node:node /data
 COPY --from=build /app/dist ./dist
 COPY LICENSE ./LICENSE
 VOLUME /data

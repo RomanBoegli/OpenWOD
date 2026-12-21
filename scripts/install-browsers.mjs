@@ -19,7 +19,7 @@ function dropUnneededSources() {
   try {
     for (const name of existsSync(dir) ? readdirSync(dir) : []) {
       const file = join(dir, name);
-      if (!/packages\.microsoft\.com/.test(readFileSync(file, 'utf8'))) continue;
+      if (!readFileSync(file, 'utf8').includes('packages.microsoft.com')) continue;
       const removed = spawnSync('sudo', ['-n', 'rm', '-f', file], { stdio: 'inherit' });
       console.log(`${removed.status === 0 ? 'Left out' : 'Could not leave out'} the package source ${file}: the browsers need nothing from it.`);
     }
