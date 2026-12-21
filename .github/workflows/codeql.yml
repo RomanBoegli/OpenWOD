@@ -1,11 +1,14 @@
 name: CodeQL
 # Static analysis of the app and server (JavaScript and TypeScript), the workflows themselves (actions) and the voice
 # script (python). Results land under Security → Code scanning; a pull request shows new findings as annotations.
+# A change of nothing but words (Markdown anywhere, anything under docs/) has no code to analyse and starts no run.
 on:
   push:
     branches: [main]
+    paths-ignore: ["**/*.md", "docs/**"]
   pull_request:
     branches: [main]
+    paths-ignore: ["**/*.md", "docs/**"]
   # Weekly as well, so new queries in CodeQL reach code that has not changed.
   schedule:
     - cron: "23 4 * * 1"

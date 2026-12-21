@@ -8,11 +8,17 @@ name: Check
 # calls it for every tag and asks for what the tagged commit changes since the last green Check of the default branch. For
 # a commit that only sets the version and writes the notes that is nothing, and the release leans on that run and on the
 # ones before it, each of which tested what its own push changed.
+#
+# A push or a pull request that changes nothing but words (Markdown anywhere, anything under docs/) starts no run at all.
+# The one thing a run would test of them is the workout example of README.md and docs/formats.md, which a unit test
+# imports: that is tested by the next push that is more than words, every Monday, and inside every release.
 on:
   push:
     # Dependabot's branches are checked through their pull request alone, so its updates do not run the suite twice.
     branches: ["**", "!dependabot/**"]
+    paths-ignore: ["**/*.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**/*.md", "docs/**"]
   workflow_call:
     inputs:
       scope:

@@ -75,6 +75,7 @@ Doubt runs everything, and so does anything that goes wrong while choosing.
 The **Check** workflow uses the same selection (`scripts/e2e.ts plan`).
 Its `check` job runs the type check, the unit tests and both builds; beside it, `plan` chooses the browser tests and one `browser` job per project runs them, the three engines in the server shape and Chromium in the static one, side by side.
 A push or a pull request is compared with the last green Check of its branch, so what a failed run left untested stays in the next one's list, and a commit that changes nothing a browser loads starts no browser job.
+A push or a pull request that changes nothing but words (Markdown anywhere, anything under `docs/`) starts neither Check nor CodeQL (`paths-ignore` in both workflows). The workout example of `README.md` and `docs/formats.md`, which `tests/unit/examples.test.ts` imports, is then tested by the next push that is more than words, every Monday, and inside every release.
 The whole suite runs every Monday and when the workflow is started by hand. A release runs what its tagged commit changes since the last green Check of `main` (see Cutting a release).
 What this gives up: a change that breaks a spec of an area its files do not reach shows on Monday, not at the push and, since 1.9.1, not at the tag either.
 
@@ -102,7 +103,7 @@ A cache saved by a tag is not visible to the next tag, so the **Cues** workflow 
 
 ## Security scanning
 
-The **CodeQL** workflow (`.github/workflows/codeql.yml`) analyses JavaScript and TypeScript, the workflows and the voice script on every push to `main`, every pull request and every Monday, with the `security-extended` queries and without `tests/` and the generated files (`.github/codeql/codeql-config.yml`).
+The **CodeQL** workflow (`.github/workflows/codeql.yml`) analyses JavaScript and TypeScript, the workflows and the voice script on every push to `main` and every pull request that changes more than words (see below), and every Monday, with the `security-extended` queries and without `tests/` and the generated files (`.github/codeql/codeql-config.yml`).
 The **Security** workflow (`.github/workflows/security.yml`) runs zizmor over `.github/` when it changes, on pull requests and weekly; reviews the dependencies a pull request adds, failing it on a high or critical advisory; and scans the published `latest` image with Trivy every Monday or when dispatched.
 Every finding lands under Security → Code scanning, where it is fixed or dismissed with a reason; none of these scans fails a push to `main`.
 Dependabot (`.github/dependabot.yml`) proposes npm and Actions updates every Monday, minor and patch releases grouped into one pull request per kind, and only once a release is a week old. Security updates open at once.
