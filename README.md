@@ -105,12 +105,12 @@ Images are published to `ghcr.io/romanboegli/openwod` for every release.
 
 ```sh
 curl -O https://raw.githubusercontent.com/RomanBoegli/OpenWOD/main/compose.yaml
-APP_IMAGE=ghcr.io/romanboegli/openwod:v1.10.0 HTTP_PORT=8080 docker compose up -d
+APP_IMAGE=ghcr.io/romanboegli/openwod:latest HTTP_PORT=8080 docker compose up -d
 ```
 
 Open `http://<host>:8080`.
 In Portainer, create a stack from this repository with the Compose path `compose.yaml` and set `APP_IMAGE` as a stack variable.
-The tag `latest` follows the newest release, for a stack that upgrades by re-pulling.
+The tag `latest` follows the newest release, so a re-pull upgrades the stack. To stay on one release until you decide otherwise, set its tag instead, as listed under [Releases](https://github.com/RomanBoegli/OpenWOD/releases).
 Every release is signed by the workflow that built it, and one `gh` command checks an image before you pull it, see [Verify a release](docs/deploy.md#verify-a-release).
 Once a day the server asks GitHub whether a newer release is out and sends nothing about your household; `RELEASE_CHECK=false` switches that off, see [A newer release](docs/deploy.md#a-newer-release).
 The settings, HTTPS with your own certificate, backup and restore, upgrades and rollback are described in [docs/deploy.md](docs/deploy.md).

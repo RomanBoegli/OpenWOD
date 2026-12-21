@@ -157,7 +157,7 @@ Once per repository, before the first tag that publishes the static site:
 - Settings → General → Releases → **Enable release immutability**, so a published release keeps its tag and assets and GitHub attests it. The release job attaches the zip to a draft before publishing for that reason.
 - Optionally dispatch the **Cues** workflow once, so the first tag finds the voices in the cache instead of rendering them inside the release.
 
-1. Pick the version, `vX.Y.Z`, and put `X.Y.Z` in `package.json`, `package-lock.json` (both `version` fields), `CITATION.cff` (with the release date), the image tag of `.env.example` and of the README's Docker example, and the `ARG VERSION` default of the `Dockerfile`.
+1. Pick the version, `vX.Y.Z`, and put `X.Y.Z` in `package.json`, `package-lock.json` (both `version` fields), `CITATION.cff` (with the release date), the image tag of `.env.example`, and the `ARG VERSION` default of the `Dockerfile`. The README's Docker example names `latest` and needs no change.
 2. Write `docs/releases/vX.Y.Z.md` from the previous one: where to get it, then `## New Features` and `## Bugfixes` with one line per change, then `## Upgrading` with the schema version and what going back needs.
    It becomes the body of the GitHub Release as it is, so leave the digest as a placeholder: the release job appends the image digest line by itself.
 3. Run `npm run check`, `npm run build`, `npm run build:static`, the browser suite in Firefox and WebKit for both shapes, `scripts/rehearse-restore.sh`, and go through `docs/device-checklist.md` on a real device.
