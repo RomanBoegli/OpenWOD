@@ -573,3 +573,17 @@ Decided here and open to change: the server asks, not the devices; the call is o
 | Against GitHub itself | The server started from this source as version 1.0.0 named 1.9.1 with its link in the readiness answer within seconds, and logged that it asks. With `RELEASE_CHECK=false` it named nothing and logged nothing of it, and with `RELEASE_CHECK=weekly` it stopped with the variable's name. Asked as 1.9.1, the same code finds nothing newer. |
 | Before the commit | The type check, the schema check, the registry check and 549 unit tests in 51 files. |
 | Left to the Check workflow | The rest of the browser suite. |
+
+## Release 1.10.0, 21 December 2026
+
+Version 1.10.0: the household login with members, the athletes with their bests, load levels, one-rep maxes and CSV, the remote drawn like the training view, the drifting background, and the dialog for a newer release. Each has its record above.
+
+| Check | Result |
+| --- | --- |
+| The Check on GitHub | Green for `908019c`, as the owner reported, after the first Check with the athletes' tests had failed (see above). The three commits after it change the README and the notes only. |
+| Before the tag | On the release commit: 549 unit tests in 51 files with the type check, the schema check and the registry check; `npm run build` and `npm run build:static` pass with their production checks. |
+| Restore rehearsal | `scripts/rehearse-restore.sh` in its Docker stack, twice (before and after the change to the image below): the workout, the member and their athlete survive backup, volume loss and restore, and no sign-in comes with the backup. |
+| The image without npm | The weekly scan of `latest` (1.9.1) had opened 22 alerts, all for `tar` inside the npm of the Node base image. The runtime stage now removes npm, npx, corepack and yarn after `npm ci`: the server never calls one. Built here with `CUES=0`, the image has no `/usr/local/lib/node_modules`, starts, answers ready as 1.10.0, and Trivy with the workflow's settings (`CRITICAL,HIGH`, `ignore-unfixed`) finds nothing in it. The alerts close with the first scan of the published 1.10.0. |
+| Code scanning, the rest | `scripts/install-browsers.mjs` looks for the package server's name with `includes` instead of an unanchored pattern (alert 17). Nine alerts for missing rate limiting (login, password, accounts, backup) are CodeQL not knowing the server's own limiter (`Limiter` in `auth.ts`: wrong credentials and the heavy routes are limited, the account routes are an admin's): left open for the owner to dismiss. The note on `release.yml` (the `$/` form for a workflow of the same repository) is left as it is before a tag. |
+| Left to the release workflow | The smoke tests of each candidate image and of the static site in three engines. |
+| Left to the owner | The device checklist on the iPhone and the iPad: the Athletes section and the background's lights. |
