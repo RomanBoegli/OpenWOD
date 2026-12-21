@@ -1,6 +1,6 @@
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { ADMIN, expect, serverOnly, test, waitsForItsScreen, type Api } from './fixtures';
-import { advance, fact, PLAYER, ready } from './helpers';
+import { advance, fact, namedRelease, NEWER_RELEASE, PLAYER, ready, serverFinds } from './helpers';
 
 /**
  * The household server with its login on (NFR-09, API-04, UI-35). Each test's household starts with one admin, the one
@@ -207,5 +207,30 @@ test.describe('signing in', () => {
     await expect(page.getByRole('heading', LIBRARY)).toBeVisible();
     await expect.poll(async () => (await api.get<{ sessions: { outcome: string }[] }>('/api/v1/sessions')).sessions.map(session => session.outcome), { timeout: 20_000 }).toEqual(['completed']);
     await expect(page.getByText(/could not be uploaded/)).toHaveCount(0);
+  });
+});
+
+test.describe('a newer release under a login (UI-40)', () => {
+  test('is told to an admin, who can have the server updated, and not to a member', async ({ page, api, browser }) => {
+    expect((await api.post('/api/v1/accounts', { name: 'Kim', username: 'kim', password: 'kims-password', permissions: [] })).status).toBe(201);
+    await serverFinds(page, () => NEWER_RELEASE);
+    await page.goto('/');
+    // Nobody is told before anybody has signed in.
+    const dialog = page.getByRole('dialog', { name: 'OpenWOD 99.1.0 is out' });
+    await signIn(page, 'kim', 'kims-password');
+    await expect(page.getByRole('heading', LIBRARY)).toBeVisible();
+    await expect(namedRelease(page, '99.1.0')).toHaveCount(1);
+    await expect(dialog).toBeHidden();
+    await page.goto('/#/settings');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(dialog).toBeHidden();
+
+    const other = await device(browser, page, api);
+    try {
+      await serverFinds(other.page, () => NEWER_RELEASE);
+      await other.page.goto('/');
+      await signIn(other.page, ADMIN.username, ADMIN.password);
+      await expect(other.page.getByRole('dialog', { name: 'OpenWOD 99.1.0 is out' })).toBeVisible();
+    } finally { await other.context.close(); }
   });
 });

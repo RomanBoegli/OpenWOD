@@ -207,6 +207,15 @@ While signed out the outbox, the live-session poll and the event streams rest, a
 Each outbox item carries the account that queued it, so a 403 under another account's sign-in leaves it queued for its author.
 `useSharedPreferences` keeps the fields a member without the settings permission changed for that device alone (`openwod.preferences.own`) and lays them over the household's settings at every pull.
 
+### A newer release
+
+`apps/server/src/release.ts` asks GitHub for the latest release at the start and once a day (DEP-21), keeps the answer in memory and compares it with the server's own version by its three numbers.
+The readiness answer, which every device reads at each refresh anyway, carries `release` while the server is behind (API-06), so no device calls out and there is no further route.
+The link is built from the version and never taken from the answer, and the app reads it again with `releaseOf` before it becomes a link.
+`App.tsx` decides when the dialog opens (UI-40): on the library or in the settings, signed in, an admin where there is a login, no field with the focus and no other dialog open. It asks when one of the two pages is come to and when the server first names the release, so a release found while somebody types waits for the next visit.
+The answers live in `localStorage` under `openwod.release.v1` (`release-notice.ts`): a dismissed version, or a version with the time from which it is told again.
+The test server never asks; a browser test completes the readiness answer on its way to the page (`serverFinds` in `tests/e2e/helpers.ts`).
+
 ## Athletes
 
 The athletes of a household (LIB-10, LIB-11) are an entity of the household core, in both shapes: `packages/household/src/athletes.ts` holds the record, its schema and its operations.

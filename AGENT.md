@@ -1,6 +1,6 @@
 # Home Workout Player System Requirements and Implementation Plan
 
-Version 1.33 · 21 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
+Version 1.34 · 21 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
 
 Build a self-hosted responsive web application for collecting, composing, sharing, and performing home workouts, especially solo and partner CrossFit-style and HYROX-style sessions. Initial development and UX review take place in desktop Safari and Firefox, including a Safari window occupying approximately half a monitor. The same application adapts to iPad, iPhone, and other narrow viewports. A shared iPad placed approximately two metres away remains an intended workout display. The app combines a reusable workout library with an execution engine, a context-sensitive player, a perimeter timer, and spoken cues.
 
@@ -587,6 +587,12 @@ They SHALL be moved by a transform alone, take no tap, be hidden from a screen r
 The lights SHALL take the place of the still glow and keep apart, so that no place of the page is tinted more than the middle of one light.
 Their colour is `--accent-soft`, so they follow a chosen accent in both themes and at every background depth.
 
+**UI-40** On a household server that has found a release newer than itself (DEP-21, API-06), the app SHALL tell of it in a dialog: the version the server runs and the one that is out, a link to that release's notes that opens beside the app, **Remind me later** and **Dismiss**.
+Dismiss SHALL hold for that release on that device, Remind me later for three days, and closing the dialog any other way counts as Remind me later. A release after it is told anew.
+The dialog SHALL open on the library and in the settings only, never in the training views or on the remote, never while a form field has the focus or another dialog is open, and never before a sign-in. On a server with a login it is shown to admins only, since only they can have the server updated.
+The page cannot update the server and the dialog says so. Settings → General names the newer release for as long as the server is behind, whatever was answered.
+The static shape has no server to ask and tells of nothing: its page is as new as its host serves it.
+
 # 9 Audio and spoken cues
 
 **AUD-01** Settings SHALL offer Voice plus beeps, Beeps only, and Silent. Users SHALL be able to test sound before starting and select the voice and its volume, with no speed option since 1.6.0. Choosing a voice or a beep tone SHALL play it. The beeps SHALL have their own volume and a choice of tones (version 1.11). The voice, the beeps and both together SHALL each be testable on their own. No microphone permission is needed.
@@ -760,6 +766,7 @@ flowchart TD
 | Health/ready | Database available, migrations complete, service ready. |
 | Sign in, sign out, members | API-04. |
 | Athletes, who trained | API-05. |
+| A newer release | API-06, inside `GET health/ready`. |
 
 **API-02** Failed requests SHALL return structured errors with a machine code, readable message, and field path where applicable. Conflicts SHALL return a conflict response; validation failures SHALL not create partial records.
 
@@ -793,6 +800,8 @@ A server without the admin variables SHALL ask for nothing, as before it had a l
 | Any member | `GET athletes`, `PUT athletes/:id/loads`, `PUT` and `DELETE athletes/:id/levels/:key`, `POST athletes/:id/maxes`, `DELETE athletes/:id/maxes/:maxId`, `GET sessions` with `athleteId` (an id, or `none`), and `PUT athletes/:id` (the name) for an admin or the account that trains as that athlete. |
 | Fix the logbook | `PUT sessions/:id/athletes`, `POST sessions/athletes` for up to 200 ids. |
 | Admin | `POST athletes`, `DELETE athletes/:id` (which archives), `POST athletes/:id/restore`, and `athleteId` on `POST accounts` and `PATCH accounts/:id`, also for the admin of the stack variables. |
+
+**API-06** `GET health/ready` SHALL carry `release` with `version` and `url` when the server has found a release newer than itself (DEP-21), and no such field otherwise. The link is built by the server from the version and leads to that release on GitHub. The app takes it only with a plain version and an HTTPS link to GitHub.
 
 Every member reads athletes and sets anyone's loads, levels and maxes, since one signed-in tablet trains two people.
 `GET athletes` answers every athlete, removed ones included, and who is linked to whom. An account's `athleteId` comes with its sign-in state (`GET login`), and a device remembers it for a start without a connection.
@@ -859,6 +868,11 @@ The exact environment names are documented in `.env.example` and `docs/deploy.md
 At every start the server SHALL create the admin they name or bring it in step. The account is found by its mark, not its name, so a new `ADMIN_USERNAME` renames it. Its password is hashed again only when `ADMIN_PASSWORD` no longer matches the stored hash, which signs its devices out: the variable is the password reset, and a plain restart signs nobody out. A username a member already has SHALL stop the start with a line naming `ADMIN_USERNAME`.
 Without the two variables the server SHALL run open as before it had a login and say so once in its log at start, so an upgrade locks nobody out. There is no sign-up in the app: the first visitor of a fresh server claims nothing.
 Behind a reverse proxy `TRUST_PROXY` SHOULD list the proxy's addresses rather than be `true`, so the limit on wrong credentials counts the real client.
+
+**DEP-21** The household server SHALL ask GitHub for the project's latest release at its start and once a day after it, and know a release as newer by its three version numbers; a draft, a pre-release and a tag that is no version count for nothing.
+It is the one call the server makes to the outside. It SHALL carry nothing of the household: no version, no identifier, no address but the one the connection has. The devices ask nobody but their own server.
+A call that fails, is refused or answers with something else SHALL change nothing and be tried again the next day, with a line in the log at `debug` only.
+`RELEASE_CHECK=false` SHALL leave the call out, and the server then says nothing of releases. Any other value than `true`, `false` or empty stops the start and names the variable (DEP-07).
 
 ## 12.1 Portainer acceptance path
 
@@ -953,10 +967,11 @@ Tests below define release gates at their applicable milestones. Unit tests use 
 | AT-50 | Three sessions were logged before any athlete existed. Assign two athletes to one of them on its row, then one athlete to the two listed under Nobody assigned. No row reads Corrected, the filter lists what each athlete trained, and a reload keeps it. | DAT-16, UI-36 |
 | AT-51 | With an athlete on lane A play Fran three times, in 4:00, 3:30 and 4:30, and a fourth time ended with Finish block after 20 s. Fran's page shows the best 03:30, the last results with the ended one marked, and a trend of three. After the block's cap is edited the best is gone and the earlier results read as an earlier version, and the next run is the best. | UI-38, DAT-16, DAT-05 |
 | AT-52 | In a pair session pick Heavy for the kettlebell swings on lane B: the station shows that weight alone, the other athlete still sees every level, and the next session after a reload shows it again. Add a one-rep max of 100 kg for the pause front squat on the athlete's page: its 60, 65 and 70 % read 60, 65 and 70 kg with the percentage beside. The logbook as CSV has one row for the session, with both athletes. | LIB-11, UI-37, DAT-17 |
+| AT-53 | The household server names a release newer than itself. The library opens a dialog with both versions and a link to the release's notes that has the focus. Remind me later closes it, and neither a reload nor the settings bring it back, where Settings → General still names the release. Three days on it is told again, Escape closes it as Remind me later does, and after Dismiss it stays away for that release but not for the one after it. It never opens in the training view, on a workout's page, or while the search field has the focus, and on a server with a login an admin is told and a member is not. |
 
 # 15 Where things stand
 
-Recorded 21 December 2026, plan version 1.33.
+Recorded 21 December 2026, plan version 1.34.
 All P0 requirements and the 52 acceptance scenarios are implemented with automated tests at their applicable layers.
 The detailed change history lives in the git log, the release notes under `docs/releases/` and `docs/validation.md`.
 
@@ -1051,6 +1066,7 @@ A review of the whole codebase in eight areas (engine and compiler, household se
 - The header has a fourth action, and on a phone the wordmark is a size smaller to make room for it.
 - The line under the title of the settings page is one line in every section, so the sections and cards below never move.
 - The background drifts (UI-39): two soft lights in the accent go round slowly behind every page but the training views and the remote, and stand at rest under reduced motion. A test build holds them at rest unless a test asks for the drift (`window.__openwodDrift`), so the browser suite does not pay for lights that a runner without a graphics card would draw in every frame.
+- A newer release is told (UI-40, DEP-21, API-06, AT-53, issue #30): the household server asks GitHub once a day for the latest release (`RELEASE_CHECK=false` leaves that out), and the library and the settings say so in a dialog with the way to the notes, Remind me later and Dismiss. Never in the training view, never under a hand that types, and to admins only where there is a login. The answers are a device's own.
 - Left out of this release by decision: a sessions-per-week chart, estimating a max from logged sets (no load is logged), and bests on the finish screen.
 - The design, with what was built otherwise than planned, is in [docs/plans/athletes.md](docs/plans/athletes.md).
 
@@ -1099,7 +1115,7 @@ Every other idea is a GitHub issue with the `enhancement` label (`gh issue list 
 - The first 277 bundled records keep the ids they shipped with (`push-up` for Push-Ups). A record added from 1.8.0 on has the slug of its name as its id (`diamond-push-ups`), which is the id the app gives a household's own record of that name.
 - A session counts as done when it finishes or reaches 80 % of a timed or capped workout.
 - The working title is gone for good, and `npm run check` guards against its return.
-- Requirement IDs are never renumbered. New ones are appended after the highest: the next free IDs are API-06, AUD-12, BLD-18 (BLD-13 reserved for the generator), DAT-18, DEP-21, ENG-18, LIB-12, MOD-06, NFR-15, SHR-08, UI-40 and AT-53.
+- Requirement IDs are never renumbered. New ones are appended after the highest: the next free IDs are API-07, AUD-12, BLD-18 (BLD-13 reserved for the generator), DAT-18, DEP-22, ENG-18, LIB-12, MOD-06, NFR-15, SHR-08, UI-41 and AT-54.
 - Out of scope: teams of three or four athletes, celebrity or Australian voices, and default loads on movement records.
 - Markdown style: one sentence per line and no semicolons.
 

@@ -558,3 +558,18 @@ Asked for by the owner: a very subtle, slow animation in the background, not in 
 
 Not recorded: the whole browser suite, left to GitHub. What a frame costs with the lights running, on a device or on a runner: nothing was measured, and the test build keeps them at rest for that reason.
 Not replaceable by a test: whether the drift is seen and stays out of the way on the owner's iPhone and iPad, whether the dark theme's gradient shows steps on an OLED screen, and typing and scrolling in Safari there (`docs/device-checklist.md`, Screen and layout).
+
+### A newer release is told, 21 December 2026
+
+Asked for by the owner as issue #30, with a dialog of another app as the model: UI-40, DEP-21, API-06, AT-53.
+Decided here and open to change: the server asks, not the devices; the call is on unless `RELEASE_CHECK=false`; with a login only admins are told; the answers are kept per device.
+
+| Check | Result |
+| --- | --- |
+| The server | `tests/unit/release.test.ts`, eleven: a version is read with or without its `v` and compared by its numbers; a draft, a pre-release and a tag that is no version are nothing; the question goes to the one address with two headers and no version in it; a failed call, a 403, an answer that is no JSON and one without a version leave what was known and throw nothing; the readiness answer carries the release only while one is newer; `RELEASE_CHECK` is read and a wrong value named. |
+| The device's answers | The same file: Dismiss holds for its release and not for the next, Remind me later for three days to the millisecond, stored answers that are not what was written read as none, and a browser that keeps nothing tells again and breaks nothing. A release is taken only with a plain version and an HTTPS link to GitHub. |
+| In the browser | `tests/e2e/household.spec.ts`, two new, and `tests/e2e/login.spec.ts`, one new: AT-53 as written. Eight times each in Firefox and WebKit under six workers, 48 of 48, and four times each in Chromium, Firefox and WebKit in the Playwright image for Linux with `CI=1`, 36 of 36. The test of the typing hand fails without the check of the focus (taken out once to see it fail). |
+| Looked at | The dialog in WebKit at 1280 and 390 px, both themes. |
+| Against GitHub itself | The server started from this source as version 1.0.0 named 1.9.1 with its link in the readiness answer within seconds, and logged that it asks. With `RELEASE_CHECK=false` it named nothing and logged nothing of it, and with `RELEASE_CHECK=weekly` it stopped with the variable's name. Asked as 1.9.1, the same code finds nothing newer. |
+| Before the commit | The type check, the schema check, the registry check and 549 unit tests in 51 files. |
+| Left to the Check workflow | The rest of the browser suite. |

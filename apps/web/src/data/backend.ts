@@ -9,7 +9,8 @@ import { localBackend } from './local-backend';
 import { DATA_MODE } from './mode';
 import { remote } from './remote';
 
-export interface Ready { status: string; persistence: boolean; schemaVersion?: number; version?: string }
+/** `release`: a release newer than the household server, as the server found it (API-06). Read with `releaseOf`, never as it comes. */
+export interface Ready { status: string; persistence: boolean; schemaVersion?: number; version?: string; release?: unknown }
 export interface DeviceImportPayload { deviceId: string; workouts: Workout[]; masterData: MasterData; sessions: unknown[] }
 export interface PackImportPayload { workouts: Workout[]; collections: PackCollection[]; decisions: Record<string, PackDecision> }
 /** What the static shape can tell about its own storage; the server has no such call. */

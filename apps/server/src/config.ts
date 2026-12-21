@@ -18,6 +18,8 @@ export interface ServerConfig {
    * kept in step at each start. Unset, the server runs open, as it did before it had a login.
    */
   admin?: { username: string; password: string };
+  /** Whether the server asks GitHub once a day for the project's latest release (DEP-21). */
+  releaseCheck: boolean;
   /** Test builds only: a per-request in-memory database selected by the X-OpenWOD-Scope header. */
   testScopes: boolean;
 }
@@ -45,6 +47,14 @@ function admin(env: NodeJS.ProcessEnv): ServerConfig['admin'] {
   return { username, password };
 }
 
+/** RELEASE_CHECK: on unless it says otherwise, and an empty one counts as unset (a stack passes empty defaults). */
+function releaseCheck(env: NodeJS.ProcessEnv): boolean {
+  const value = (env.RELEASE_CHECK ?? '').trim().toLowerCase();
+  if (value === '' || value === 'true') return true;
+  if (value === 'false') return false;
+  throw new Error('RELEASE_CHECK must be true or false.');
+}
+
 export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const port = Number(env.PORT ?? 8080);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535.');
@@ -67,6 +77,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     trustProxy,
     ...(key && cert ? { https: { key, cert } } : {}),
     ...(login ? { admin: login } : {}),
+    releaseCheck: releaseCheck(env),
     testScopes: env.OPENWOD_TEST_SCOPES === '1',
   };
 }

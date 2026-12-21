@@ -17,6 +17,7 @@ services:
       HTTPS_CERT: ${HTTPS_CERT:-}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      RELEASE_CHECK: ${RELEASE_CHECK:-true}
     volumes:
       - openwod-data:/data
     restart: unless-stopped

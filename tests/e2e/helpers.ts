@@ -27,3 +27,18 @@ export const browserRows = <T = Record<string, unknown>>(page: Page, store: 'wor
 }), store);
 /** The value beside one term of a Settings card's facts (a dt/dd list). */
 export const fact = (card: Locator, term: string) => card.locator('dt').getByText(term, { exact: true }).locator('xpath=following-sibling::dd[1]');
+
+/** A release far ahead of any this build can be, as the household server names one it found (API-06). */
+export const NEWER_RELEASE = { version: '99.1.0', url: 'https://github.com/RomanBoegli/OpenWOD/releases/tag/v99.1.0' } as const;
+export interface NamedRelease { version: string; url: string }
+/**
+ * Lets the household server of this page answer as one that found a newer release, or none: the test server never asks
+ * GitHub, so its answer is completed on the way. `found` is asked at every answer and may change its mind.
+ */
+export const serverFinds = (page: Page, found: () => NamedRelease | undefined) => page.route('**/api/v1/health/ready', async route => {
+  const response = await route.fetch();
+  const release = found();
+  await route.fulfill({ response, json: { ...await response.json() as object, ...(release ? { release } : {}) } });
+});
+/** The release the page's server has named, whether or not anybody is told of it. */
+export const namedRelease = (page: Page, version: string) => page.locator(`[data-newer-release="${version}"]`);

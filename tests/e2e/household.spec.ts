@@ -1,7 +1,8 @@
+import type { Page } from '@playwright/test';
 import { expect, test, waitsForItsScreen } from './fixtures';
 import { bundledWorkout } from '../../packages/domain/src/bundled';
 import type { Workout } from '../../packages/domain/src/schema';
-import { advance, PLAYER, ready } from './helpers';
+import { advance, namedRelease, NEWER_RELEASE, PLAYER, ready, serverFinds, type NamedRelease } from './helpers';
 
 const own = (id: string, title: string, revision = 1): Workout => ({ ...bundledWorkout('fran'), id, revision, title, sharing: undefined });
 
@@ -221,5 +222,107 @@ test.describe('household server', () => {
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await expect(page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Light' })).toBeChecked();
+  });
+});
+
+test.describe('a newer release (UI-40)', () => {
+  const ANSWERS = 'openwod.release.v1';
+  const answers = (page: Page) => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}') as { dismissed?: string; later?: { version: string; until: number } }, ANSWERS);
+  /** Three days on: the reminder of this device is due. */
+  const threeDaysOn = (page: Page) => page.evaluate(key => {
+    const stored = JSON.parse(localStorage.getItem(key)!) as { later: { version: string; until: number } };
+    localStorage.setItem(key, JSON.stringify({ later: { ...stored.later, until: Date.now() - 1 } }));
+  }, ANSWERS);
+  const LIBRARY = { level: 1, name: 'Pick your next session' } as const;
+
+  test('AT-53: a newer release is told on the library with the way to its notes, Remind me later and Dismiss hold, and the release after it is told anew', async ({ page }) => {
+    let found: NamedRelease = NEWER_RELEASE;
+    await serverFinds(page, () => found);
+    await page.goto('/');
+    const dialog = page.getByRole('dialog', { name: 'OpenWOD 99.1.0 is out' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel(/^From version \d+\.\d+\.\d+ to 99\.1\.0$/)).toBeVisible();
+    // The notes open beside the app, and a key pressed too soon lands on them and answers nothing.
+    const notes = dialog.getByRole('link', { name: 'See what changed' });
+    await expect(notes).toHaveAttribute('href', NEWER_RELEASE.url);
+    await expect(notes).toHaveAttribute('target', '_blank');
+    await expect(notes).toHaveAttribute('rel', 'noreferrer');
+    await expect(notes).toBeFocused();
+
+    // Remind me later: not again today, on neither page, also after a reload.
+    await dialog.getByRole('button', { name: 'Remind me later' }).click();
+    await expect(dialog).toBeHidden();
+    expect((await answers(page)).later?.version).toBe('99.1.0');
+    await page.reload();
+    await expect(page.getByRole('heading', LIBRARY)).toBeVisible();
+    await expect(namedRelease(page, '99.1.0')).toHaveCount(1);
+    await expect(dialog).toBeHidden();
+    // The settings name it for as long as the server is behind.
+    await page.goto('/#/settings');
+    await expect(page.getByRole('link', { name: 'OpenWOD 99.1.0', exact: true })).toHaveAttribute('href', NEWER_RELEASE.url);
+    await expect(dialog).toBeHidden();
+
+    // Three days on it is told again. Closing it with the keyboard is Remind me later too.
+    await threeDaysOn(page);
+    await page.goto('/');
+    await expect(dialog).toBeVisible();
+    const before = Date.now();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect.poll(async () => ((await answers(page)).later?.until ?? 0) > before + 2 * 86_400_000).toBe(true);
+
+    // Told on the settings as well, and Dismiss holds for this release.
+    await threeDaysOn(page);
+    await page.goto('/#/settings');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(dialog).toBeHidden();
+    expect(await answers(page)).toEqual({ dismissed: '99.1.0' });
+    await page.reload();
+    await expect(page.getByRole('link', { name: 'OpenWOD 99.1.0', exact: true })).toBeVisible();
+    await expect(dialog).toBeHidden();
+
+    // The release after it is another matter.
+    found = { version: '99.2.0', url: 'https://github.com/RomanBoegli/OpenWOD/releases/tag/v99.2.0' };
+    await page.goto('/');
+    await page.reload();
+    await expect(page.getByRole('dialog', { name: 'OpenWOD 99.2.0 is out' })).toBeVisible();
+  });
+
+  test('a newer release is never told in the training view, nor under a hand that types', async ({ page }) => {
+    let found: NamedRelease | undefined;
+    await serverFinds(page, () => found);
+    await page.goto('/');
+    await expect(page.getByRole('heading', LIBRARY)).toBeVisible();
+    const search = page.getByRole('searchbox', { name: 'Search workouts' });
+    await search.fill('fran');
+    await expect(search).toBeFocused();
+    // The server finds the release while somebody types: the field keeps its focus and what was typed.
+    found = NEWER_RELEASE;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(namedRelease(page, '99.1.0')).toHaveCount(1);
+    const dialog = page.getByRole('dialog', { name: 'OpenWOD 99.1.0 is out' });
+    await expect(dialog).toBeHidden();
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue('fran');
+    await search.pressSequentially('k');
+    await expect(search).toHaveValue('frank');
+
+    // The training view: before Start and while the clock runs.
+    await page.goto(PLAYER); await ready(page);
+    await expect(page.getByRole('button', { name: 'Start workout', exact: true })).toBeVisible();
+    await expect(namedRelease(page, '99.1.0')).toHaveCount(1);
+    await expect(dialog).toBeHidden();
+    await page.getByRole('button', { name: 'Start workout', exact: true }).click();
+    await advance(page, 12_000);
+    await expect(page.locator('[data-performing=true] [data-wash]')).toBeVisible();
+    await expect(dialog).toBeHidden();
+    // A workout's page is not the place either. The library is.
+    await page.goto('/#/wod/fran');
+    await expect(page.getByRole('heading', { level: 1, name: 'Fran' })).toBeVisible();
+    await expect(namedRelease(page, '99.1.0')).toHaveCount(1);
+    await expect(dialog).toBeHidden();
+    await page.goto('/');
+    await expect(dialog).toBeVisible();
   });
 });

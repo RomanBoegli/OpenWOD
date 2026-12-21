@@ -31,6 +31,8 @@ import { checkLogin, useAuth } from './data/auth';
 import { SignIn } from './SignIn';
 import { useSharedPreferences } from './data/shared-preferences';
 import { ShortcutsDialog } from './Shortcuts';
+import { ReleaseDialog } from './ReleaseDialog';
+import { dismissRelease, readReleaseAnswers, remindOfRelease, tellsOf, type Release } from './release-notice';
 import { useLiveSessions } from './data/use-live-sessions';
 import { Remote } from './Remote';
 import { Athletes } from './Athletes';
@@ -342,16 +344,35 @@ export default function App() {
   // The version this page runs. A home-screen app that stays open is not reloaded by a deploy: when the server runs another
   // version, the page says so and offers the reload (never in the player, whose session must not be cut short).
   const appVersion = __OPENWOD_VERSION__;
+  // A newer release (UI-40) is told on the library and in the settings, to whoever can do something about it: everybody
+  // on a server without a login, the admins on one with it. Never in the training view or on the remote.
+  const calm = (route.name === 'library' || route.name === 'settings') && data.loaded && !signInFirst && auth.can('admin');
+  const [releaseTold, setReleaseTold] = useState<Release>();
+  const newerRelease = data.release;
+  useEffect(() => {
+    if (!calm) { setReleaseTold(undefined); return; }
+    if (!newerRelease) return;
+    // Never under a hand: a field that has the focus or another open dialog keeps it away until the page is come to again.
+    if (document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '')) return;
+    if (tellsOf(newerRelease, readReleaseAnswers())) setReleaseTold(newerRelease);
+    // Asked when one of the two pages is come to and when the server first names the release. By its version: every
+    // answer of the server brings the same release as a new object.
+  }, [calm, route.name, newerRelease?.version]);
+  const answerRelease = (answer: 'dismiss' | 'later') => {
+    if (releaseTold) (answer === 'dismiss' ? dismissRelease : remindOfRelease)(releaseTold);
+    setReleaseTold(undefined);
+  };
   const otherVersion = data.serverVersion !== undefined && data.serverVersion !== __OPENWOD_VERSION__ ? data.serverVersion : undefined;
   const athlete = route.name === 'athlete' ? data.athletes.byId(route.id) : undefined;
   const backTarget = route.name === 'athlete' ? { href: ATHLETES_HREF, label: 'Athletes', aria: 'Back to the athletes' } : route.name === 'play' && route.id === QUICK_TIMER_ID ? { href: TIMER_HREF, label: 'Timer', aria: 'Back to the quick timer' } : current && (route.name === 'play' || route.name === 'edit' || route.name === 'copy') ? { href: workoutHref(current.workout.id), label: 'Overview', aria: 'Back to workout overview' } : current || route.name === 'new' || route.name === 'timer' || route.name === 'settings' || route.name === 'draft' || route.name === 'historyPlay' || route.name === 'remote' || route.name === 'athletes' || route.name === 'notFound' || (route.name !== 'library' && data.loaded) ? { href: '#/', label: 'Library', aria: 'Back to library' } : undefined;
 
+  // `data-newer-release` is the release the server found (UI-40), whether or not anybody is told of it here.
   // `data-athlete-changes` counts the changes to athletes not yet stored: zero says that what the screen shows of them is what the household holds.
   // The background drifts behind every page but the training views and the remote, where only the clock may move (UI-39).
   // A test build holds it at rest unless the test asks for the drift (`window.__openwodDrift`): every click of the browser
   // suite waits for the page's frames, and a runner that draws without a graphics card would draw the lights in each of them.
   const backdrop = route.name !== 'play' && route.name !== 'historyPlay' && route.name !== 'remote';
-  return <div className={styles.app} data-performing={performing} data-drift={backdrop || undefined} data-athlete-changes={data.athletes.waiting}>
+  return <div className={styles.app} data-performing={performing} data-drift={backdrop || undefined} data-athlete-changes={data.athletes.waiting} data-newer-release={newerRelease?.version}>
     {backdrop && <div className={styles.backdrop} data-testid="backdrop" data-held={(__OPENWOD_TEST__ && !window.__openwodDrift) || undefined} aria-hidden="true" />}
     <header className={styles.header}>
       <a href="#/" className={styles.brand} aria-label="OpenWOD library"><BrandMark className={styles.brandMark} /><span className={styles.wordmarkBlock}><span className={styles.wordmark}>Open<b>WOD</b></span><span className={styles.brandVersion}>v{appVersion}</span></span></a>
@@ -386,7 +407,7 @@ export default function App() {
         : route.name === 'athlete' && data.settled ? <div className={styles.notice} role="status">That athlete is not in this household. <a href={ATHLETES_HREF}>Back to the athletes</a>.</div>
         : route.name === 'athlete' ? <p className={styles.headerNote}>Loading the athletes…</p>
         : route.name === 'timer' ? <QuickTimerPage />
-        : route.name === 'settings' ? <Settings section={route.section} preferences={preferences} onPreferencesChange={setPreferences} masterData={masterData} onMasterDataChange={updateMasterData} athletes={data.athletes} catalogue={catalogue} entries={entries} clipsReady={clipsReady} packs={packs} audio={audio} household={{ mode: data.mode, stats: data.stats, onRestore: data.restore, onExportAll: data.exportAll, connection: data.connection, schemaVersion: data.schemaVersion, serverVersion: data.serverVersion, pendingCount, legacy: data.legacy, migrating: data.migrating, onMigrate: data.migrateDevice, onRefresh: data.refresh, exportPack: requestPackExport, exportCsv: () => exportCsv() }} logbook={{ sessions, onCorrect: data.correctSession, onDelete: data.deleteSession, onLoadMore: data.loadMoreSessions, fetchSession: data.fetchSession, onQuery: data.querySessions, onAssign: data.assignSessions }} />
+        : route.name === 'settings' ? <Settings section={route.section} preferences={preferences} onPreferencesChange={setPreferences} masterData={masterData} onMasterDataChange={updateMasterData} athletes={data.athletes} catalogue={catalogue} entries={entries} clipsReady={clipsReady} packs={packs} audio={audio} household={{ mode: data.mode, stats: data.stats, onRestore: data.restore, onExportAll: data.exportAll, connection: data.connection, schemaVersion: data.schemaVersion, serverVersion: data.serverVersion, release: data.release, pendingCount, legacy: data.legacy, migrating: data.migrating, onMigrate: data.migrateDevice, onRefresh: data.refresh, exportPack: requestPackExport, exportCsv: () => exportCsv() }} logbook={{ sessions, onCorrect: data.correctSession, onDelete: data.deleteSession, onLoadMore: data.loadMoreSessions, fetchSession: data.fetchSession, onQuery: data.querySessions, onAssign: data.assignSessions }} />
         : editing ? <Editor key={`${editing.id}:${editing.mode}`} mode={editing.mode} workoutId={editing.mode === 'replace' ? editing.id : undefined} initial={editing.initial} importedFrom={'importedFrom' in editing ? editing.importedFrom : undefined} catalogue={catalogue} difficulty={preferences.difficulty} onAddMovement={addMovement} authors={authors} authorSpelling={authorSpelling(masterData)} savedAt={draftsUnsaved ? undefined : editingDraft?.updatedAt} draftUnsaved={draftsUnsaved} baseRevision={'baseRevision' in editing ? editing.baseRevision : undefined} onAutosave={(draft, base) => autosaveDraft(editing.id, editing.mode, draft, base)} onSave={(draft, base) => saveDraft(editing.id, editing.mode, draft, base)} onDiscard={() => { discardDraft(editing.id); window.location.hash = editing.mode === 'replace' ? workoutHref(editing.id) : route.name === 'copy' ? workoutHref(route.id) : '#/'; }} />
         : route.name === 'draft' && mayEdit ? <div className={styles.notice} role="status">That imported draft is no longer on this device. <a href="#/">Back to the library</a>.</div>
         : (route.name === 'edit' || route.name === 'copy') && current && mayEdit ? <div className={styles.notice} role="status">“{current.summary.title}” uses a structure the editor cannot change yet. You can still export it or read through it. <a href={workoutHref(current.workout.id)}>Back to the overview</a>.</div>
@@ -401,6 +422,7 @@ export default function App() {
       </ConfirmDialog>
       <footer className={styles.footer}><span>NOT BORN. <em className={styles.made}>MADE.</em></span><span className={styles.footerLinks}><span className={styles.footerMode} tabIndex={0} data-tip={SHAPE_TIPS[data.mode]} aria-label={`${SHAPE_LABELS[data.mode]}: ${SHAPE_TIPS[data.mode]}`}>{SHAPE_LABELS[data.mode]}</span><button type="button" className={styles.footerKeys} onClick={showShortcuts}>Shortcuts</button><a href={`${__OPENWOD_REPO__}/releases/tag/v${appVersion}`} target="_blank" rel="noreferrer" title="Release notes">v{appVersion}</a><a className={styles.footerRepo} href={__OPENWOD_REPO__} target="_blank" rel="noreferrer" title="Source code on GitHub"><Icon name="github" size={15} />Source</a><a href={`${import.meta.env.BASE_URL}LICENSE`} target="_blank" rel="noreferrer" title="GNU General Public License, version 3">GPLv3</a></span></footer>
       <ShortcutsDialog dialog={shortcuts} preferences={preferences} />
+      <ReleaseDialog release={releaseTold} running={data.serverVersion} onAnswer={answerRelease} />
     </main>
   </div>;
 }

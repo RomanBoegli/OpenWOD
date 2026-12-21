@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 
 const mode = process.argv[2] ?? 'full';
-const env = { ...process.env, PORT: process.env.PORT ?? '8787', DATABASE_PATH: process.env.DATABASE_PATH ?? '.data/app.sqlite', LOG_LEVEL: process.env.LOG_LEVEL ?? 'info' };
+const env = { ...process.env, PORT: process.env.PORT ?? '8787', DATABASE_PATH: process.env.DATABASE_PATH ?? '.data/app.sqlite', LOG_LEVEL: process.env.LOG_LEVEL ?? 'info', RELEASE_CHECK: process.env.RELEASE_CHECK ?? 'false' };
 const children = [];
 const run = (command, args, extra = {}) => { const child = spawn(command, args, { stdio: 'inherit', env: { ...env, ...extra }, shell: process.platform === 'win32' }); children.push(child); child.on('exit', code => { if (code && code !== 0) process.exitCode = code; }); return child; };
 

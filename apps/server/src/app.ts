@@ -5,6 +5,7 @@ import { relative, resolve, sep } from 'node:path';
 import type { Access } from '../../../packages/household/src/types';
 import { registerAccess } from './access';
 import { errorHandler } from './errors';
+import type { Release } from './release';
 import { registerRoutes } from './routes';
 import { Store } from './store';
 
@@ -19,6 +20,8 @@ export interface ServerOptions {
   /** Test builds only: a fresh in-memory store per X-OpenWOD-Scope header, so parallel browser tests never share data. */
   scopes?: boolean;
   version?: string;
+  /** The latest release when it is newer than this server (release.ts). Without it the server says nothing of releases. */
+  release?: () => Release | undefined;
 }
 
 export function appVersion(): string {
@@ -49,7 +52,7 @@ export const LOGIN_SCOPE = 'login-';
 export const TEST_ADMIN = { username: 'admin', password: 'test-password' } as const;
 const SCOPE_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
-export async function createServer({ logger = false, webRoot = resolve('dist/web'), trustProxy = false, https, store, scopes = false, version = appVersion() }: ServerOptions = {}) {
+export async function createServer({ logger = false, webRoot = resolve('dist/web'), trustProxy = false, https, store, scopes = false, version = appVersion(), release }: ServerOptions = {}) {
   // One instance type for both protocols: Fastify's overloads would otherwise split the return type by server class, and nothing here depends on it.
   // Ids may have 120 characters (and a percent-encoded one more), so the router must not refuse them at its default of 100.
   const app = Fastify({ logger, bodyLimit: 1_048_576, routerOptions: { maxParamLength: 512 }, trustProxy, ...(https ? { https } : {}) } as FastifyServerOptions);
@@ -76,7 +79,7 @@ export async function createServer({ logger = false, webRoot = resolve('dist/web
   }
   // After the scope hook: the access hook reads the accounts of the request's own datastore.
   const access = registerAccess(app, storeOf);
-  registerRoutes(app, { storeOf, version, access });
+  registerRoutes(app, { storeOf, version, access, release });
   app.decorate('routeAccess', access.declared);
   if (existsSync(webRoot)) {
     await app.register(fastifyStatic, {

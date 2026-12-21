@@ -103,6 +103,8 @@ function ServerCard({ household }: { household: HouseholdStatus }) {
     <dl className={styles.facts}>
       <div><dt>Connection</dt><dd>{household.connection === 'online' ? 'Connected' : household.connection === 'offline' ? 'Offline' : household.connection === 'unreachable' ? 'Server unreachable' : household.connection === 'signedOut' ? 'Signed out' : 'Checking…'}</dd></div>
       <div><dt>Server</dt><dd>{household.serverVersion ? `OpenWOD ${household.serverVersion}` : '—'}</dd></div>
+      {/* Also after Dismiss: the dialog asks once, this line stays for as long as the server is behind (UI-40). */}
+      {household.release && <div><dt>Newer release</dt><dd><a href={household.release.url} target="_blank" rel="noreferrer">OpenWOD {household.release.version}</a></dd></div>}
       <div><dt>Database schema</dt><dd>{household.schemaVersion ?? '—'}</dd></div>
       <div><dt>Waiting to upload</dt><dd>{household.pendingCount}</dd></div>
     </dl>

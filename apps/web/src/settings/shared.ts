@@ -10,6 +10,7 @@ import type { Connection, LegacyData } from '../data/use-library-data';
 import type { AthleteData } from '../data/use-athletes';
 import type { ExportDocument, RestoreReport } from '../../../../packages/household/src/types';
 import type { LogbookProps } from '../History';
+import type { Release } from '../release-notice';
 
 export interface SettingsProps {
   section: SettingsSection;
@@ -35,6 +36,8 @@ export interface HouseholdStatus {
   connection: Connection;
   schemaVersion?: number;
   serverVersion?: string;
+  /** A release newer than the server (UI-40). */
+  release?: Release;
   pendingCount: number;
   legacy?: LegacyData;
   migrating: boolean;

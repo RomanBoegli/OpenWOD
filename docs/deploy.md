@@ -70,6 +70,7 @@ Without Portainer, the same file runs with plain Docker Compose, and any LLM ass
 | `HTTPS_CERT` | The TLS certificate, the same way. Set both or neither. With both the container serves HTTPS on its port. |
 | `ADMIN_USERNAME` | The admin's username: 1 to 64 characters from a–z, 0–9, dot, underscore, @ and hyphen. Empty by default. |
 | `ADMIN_PASSWORD` | The admin's password, 8 to 200 characters. Set both or neither. With both every device signs in, see [Login](#login). |
+| `RELEASE_CHECK` | `true` (default) or `false`. With `true` the server asks GitHub once a day for OpenWOD's latest release and the app says when a newer one is out, see [A newer release](#a-newer-release). |
 | `WEB_ROOT` | Optional absolute path to built frontend assets. Default `dist/web`. |
 
 Health endpoints: `/api/v1/health/live` (process responsive, with the version) and `/api/v1/health/ready` (database open and migrated, with `persistence: true` and the schema version).
@@ -119,6 +120,17 @@ An admin may make another member an admin.
   Saying who trained in a session already logged needs Fix the logbook.
 
 Removing the two variables switches the login off again and keeps the members for the next time.
+
+## A newer release
+
+Once a day, and at its start, the server asks GitHub for OpenWOD's latest release (`https://api.github.com/repos/RomanBoegli/OpenWOD/releases/latest`).
+When that release is newer than the server, the library and the settings say so in a dialog with a link to the release's notes, **Remind me later** (three days) and **Dismiss** (not again for that release). Settings → General names the newer release for as long as the server is behind.
+With the login on, only admins are told. The answers are kept on each device.
+
+It is the only call the server makes to the outside. It carries no version, no identifier and nothing of the household; GitHub sees the address the call comes from, as any website does.
+The devices ask nobody but the server. A call that fails changes nothing and is tried again the next day, so a server without a way out works as before and tells of nothing.
+Set `RELEASE_CHECK=false` to leave the call out.
+The static site has no server and tells of nothing: it is as new as its host serves it.
 
 ## HTTPS
 

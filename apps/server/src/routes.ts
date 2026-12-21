@@ -14,6 +14,7 @@ import { MAX_RESTORE_BYTES } from '../../../packages/household/src/export';
 import { ASSIGN_LIMIT, type SessionAssignment } from '../../../packages/household/src/types';
 import type { AccessRoutes } from './access';
 import { ApiError, NotFoundError } from './errors';
+import type { Release } from './release';
 import { registerRemoteRoutes } from './remote';
 import type { LiveSessionClaim, LiveSessionPut, PackDecision, Store } from './store';
 
@@ -111,7 +112,7 @@ function expectedRevision(request: FastifyRequest): number | undefined {
   return value;
 }
 
-export interface RouteContext { storeOf: (request: FastifyRequest) => Store | undefined; version: string; access: AccessRoutes }
+export interface RouteContext { storeOf: (request: FastifyRequest) => Store | undefined; version: string; access: AccessRoutes; release?: () => Release | undefined }
 
 /** What each route asks of its caller (API-04, access.ts): a sign-in, a permission, or an admin. Health is open to the container's own check. */
 const open = { config: { access: 'public' } } as const;
@@ -122,7 +123,7 @@ const settings = { config: { access: 'settings' } } as const;
 const backup = { config: { access: 'backup' } } as const;
 const admin = { config: { access: 'admin' } } as const;
 
-export function registerRoutes(app: FastifyInstance, { storeOf, version, access }: RouteContext) {
+export function registerRoutes(app: FastifyInstance, { storeOf, version, access, release }: RouteContext) {
   const need = (request: FastifyRequest): Store => {
     const store = storeOf(request);
     if (!store) throw new ApiError(503, 'NOT_READY', 'The datastore is not available.');
@@ -135,7 +136,9 @@ export function registerRoutes(app: FastifyInstance, { storeOf, version, access 
   app.get('/api/v1/health/ready', open, async (request, reply) => {
     const store = storeOf(request);
     if (!store) return reply.code(503).send({ status: 'starting', capabilities: ['timed-player'], persistence: false });
-    return { status: 'ok', capabilities: ['timed-player', 'persistence'], persistence: true, schemaVersion: store.schemaVersion, version };
+    // A release newer than this server, once the daily question has found one (API-06): what GitHub shows to anybody.
+    const newer = release?.();
+    return { status: 'ok', capabilities: ['timed-player', 'persistence'], persistence: true, schemaVersion: store.schemaVersion, version, ...(newer ? { release: newer } : {}) };
   });
 
   app.get<{ Querystring: { includeArchived?: string } }>('/api/v1/workouts', member, async request => ({ workouts: need(request).listWorkouts(request.query.includeArchived === '1') }));

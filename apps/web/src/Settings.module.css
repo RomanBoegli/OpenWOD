@@ -64,6 +64,7 @@
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 0; }
 .facts dt { font-size: 10px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--ink-3); }
 .facts dd { margin: 4px 0 0; font-size: 15px; font-weight: 600; }
+.facts dd a { color: var(--accent-text); }
 
 /* Master-data lists */
 .listTop { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }

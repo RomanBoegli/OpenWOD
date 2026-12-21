@@ -20,6 +20,7 @@ import { liveSessions } from './live-sessions';
 import type { DeviceImportReport, PackDecision, PackImportReport, SessionListItem, StoredWorkout } from './remote';
 import type { AthleteList } from '../../../../packages/household/src/athletes';
 import { clearAthleteQueue, NO_ATHLETES, useAthleteData, type AthleteData } from './use-athletes';
+import { releaseOf, type Release } from '../release-notice';
 
 /**
  * The household's data as this device sees it (DAT-01/02/09): the server is authoritative, an IndexedDB cache makes
@@ -46,6 +47,8 @@ export interface LibraryData {
   connection: Connection;
   schemaVersion?: number;
   serverVersion?: string;
+  /** A release newer than the household server, once the server has found one (UI-40). The static shape has none. */
+  release?: Release;
   /** Workout and session ids waiting in the outbox. */
   pendingIds: Set<string>;
   conflicts: OutboxItem[];
@@ -113,7 +116,7 @@ export function useLibraryData(): LibraryData {
   const [loaded, setLoaded] = useState(false);
   /** The household as this device last saw it is on screen: from the cache, or from the first read of the server. */
   const [cacheApplied, setCacheApplied] = useState(false);
-  const [ready, setReady] = useState<{ schemaVersion?: number; version?: string }>({});
+  const [ready, setReady] = useState<{ schemaVersion?: number; version?: string; release?: Release }>({});
   const [outbox, setOutbox] = useState<OutboxItem[]>([]);
   const [notice, setNotice] = useState('');
   const [legacy, setLegacy] = useState<LegacyData>();
@@ -164,7 +167,7 @@ export function useLibraryData(): LibraryData {
       setConnection('online');
       try {
         const status = await backend.ready();
-        setReady({ schemaVersion: status.schemaVersion, version: status.version });
+        setReady({ schemaVersion: status.schemaVersion, version: status.version, release: releaseOf(status.release) });
         await fetchAll();
         void flush().then(result => { if (result.uploaded.length) void fetchAll().catch(() => undefined); });
       } catch (error) { setNotice(error instanceof StorageUnavailableError ? NO_STORAGE : error instanceof Error ? error.message : String(error)); }
@@ -173,7 +176,7 @@ export function useLibraryData(): LibraryData {
     }
     try {
       const status = await backend.ready();
-      setReady({ schemaVersion: status.schemaVersion, version: status.version });
+      setReady({ schemaVersion: status.schemaVersion, version: status.version, release: releaseOf(status.release) });
       await fetchAll();
       setConnection('online');
       // What the flush uploads leaves the outbox and its overlay: read again so it stays listed.
@@ -465,7 +468,7 @@ export function useLibraryData(): LibraryData {
 
   return {
     mode: DATA_MODE, stats, exportAll, restore, allSessions,
-    saved: savedWithQueued, loaded, settled: loaded || cacheApplied, masterData, athletes, sessions, connection, schemaVersion: ready.schemaVersion, serverVersion: ready.version, pendingIds,
+    saved: savedWithQueued, loaded, settled: loaded || cacheApplied, masterData, athletes, sessions, connection, schemaVersion: ready.schemaVersion, serverVersion: ready.version, release: ready.release, pendingIds,
     conflicts: outbox.filter(item => item.state === 'conflict'), rejected: outbox.filter(item => item.state === 'rejected'), notice, legacy, migrating,
     saveWorkout, archiveWorkout, updateMasterData, recordSession, recoveries, clearRecovery, refreshRecoveries, correctSession, deleteSession, loadMoreSessions, fetchSession, querySessions, assignSessions, importPack, migrateDevice, resolveConflict, dismissRejected, refresh, clearNotice: () => setNotice(''),
   };
