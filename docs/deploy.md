@@ -159,6 +159,7 @@ The app installs as a web app: in Safari on iOS open the share sheet and choose 
 It then opens full screen under its own icon, with the status bar in the theme's colour and no browser bars around the training view.
 Install it from the HTTPS address when you have one, so the screen wake lock works in the installed app as well.
 The installed app still loads from the server on every start and keeps the device cache and outbox like the browser does, so it is not an offline copy.
+On an iPhone or iPad the installed app keeps its own storage and cookies, apart from Safari's, so with the [login](#login) on it asks for the sign-in once more.
 
 ## What the server stores
 
@@ -214,6 +215,7 @@ It is not a sharing file, but it restores into any OpenWOD, a household server o
 
 Settings → General → Restore from backup reads an `openwod.export` file, from this server or from the static site, and shows its counts and export date before anything changes.
 After the confirmation it replaces the household's whole library, for every device.
+With the [login](#login) on, restoring is for admins, and it changes neither the members nor who is signed in.
 The server first writes a copy of the current database under `/data/backups/`, named `pre-restore-<timestamp>.sqlite`, and then replaces everything in one transaction, so an invalid file or a failure changes nothing.
 A file written by a newer OpenWOD is refused with a request to update first.
 The same restore is `POST /api/v1/import/restore` with the export as the body.
@@ -229,7 +231,11 @@ The same restore is `POST /api/v1/import/restore` with the export as the body.
 
 3. Start the container and check `/api/v1/health/ready` reports `persistence: true` and the expected `schemaVersion`.
 
-The script `scripts/rehearse-restore.sh` runs exactly this against a throwaway stack built from source and checks that a saved workout survives.
+With the [login](#login) on, give the fresh stack the same two admin variables.
+A backup an admin downloaded brings the members back with their passwords, and every device signs in again, since no backup holds a sign-in.
+A backup a member downloaded holds the members without their passwords: an admin then sets each one anew under Settings → Members.
+
+The script `scripts/rehearse-restore.sh` runs exactly this against a throwaway stack built from source, with the login on, and checks that a saved workout and a member survive.
 Run it before a release.
 
 ## Upgrade
@@ -301,6 +307,16 @@ With the login on, serve it over HTTPS before it is reached from anywhere but ho
 - "Server unreachable" in the app header: the browser cannot reach `/api/v1`.
   The library keeps working from the device's cache and uploads later.
   Check the proxy path and the container health.
+- The sign-in screen says "Wrong username or password": usernames are in lower case, and the admin's two are the stack variables as they are set now.
+  A forgotten admin password is reset by changing `ADMIN_PASSWORD` and redeploying, a member's by an admin under Settings → Members.
+- "Too many attempts": five wrong passwords for one username, or twenty from one address, pause the sign-in for 15 minutes.
+  A restart of the container clears the count.
+  If the whole household is paused together behind a reverse proxy, set `TRUST_PROXY` to the proxy's address, so each device counts for itself.
+- "Signed out" in the app header during a workout: the sign-in ended on this device, by Sign out other devices, a new password or an admin.
+  The workout plays on, and its result uploads after the next sign-in.
+- Every save fails with "This request comes from another site" behind a reverse proxy over plain HTTP: the proxy rewrites the `Host` header, so the address in the browser and the one the server sees differ.
+  Let the proxy pass the host on, or serve the app over HTTPS, where the browser says by itself that the request is the page's own.
+- The container stops at start with a line naming `ADMIN_USERNAME` or `ADMIN_PASSWORD`: set both or neither, a password of at least 8 characters, and a username no member has.
 - The remote says the other device is not listening: that device's screen is off, the app is closed there, or it left the training view.
   Wake it and open the session. Behind a reverse proxy, check that event streams are not buffered.
 - A workout shows "Not yet on the server": it waits in the device's outbox.

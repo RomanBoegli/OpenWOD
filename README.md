@@ -112,8 +112,25 @@ Every release is signed by the workflow that built it, and one `gh` command chec
 The settings, HTTPS with your own certificate, backup and restore, upgrades and rollback are described in [docs/deploy.md](docs/deploy.md).
 
 > [!IMPORTANT]
-> Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` as stack variables to switch the login on: every device then signs in, and you add the family as members in the app, see [Login](docs/deploy.md#login).
-> Without the two variables anyone who can reach the server can read and change everything, so run it on your own network only.
+> Without the login below, anyone who can reach the server can read and change everything, so run such a server on your own network only.
+
+### Login and members
+
+The household server asks every device to sign in once you give it an admin.
+
+1. Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` (at least 8 characters) as stack variables in Portainer, or in a `.env` file beside `compose.yaml`, and redeploy.
+2. Open the app and sign in with those two. A device stays signed in.
+3. Under Settings → Members, add everyone who trains with you, each with a username and password of their own.
+4. Per member, switch what they may do besides training: Edit the library, Fix the logbook, Household settings and Download backups. All four are on for a new member.
+
+Every member trains, logs sessions, uses the phone as a remote and reads everything.
+Restoring a backup and managing members stay with admins, and an admin may make another member an admin.
+Settings → General shows who is signed in on a device, with Sign out, Sign out other devices and Change password.
+A workout under way never waits for a sign-in.
+
+Forgot the admin's password? Change `ADMIN_PASSWORD` and redeploy.
+A member's password is set anew by an admin under Settings → Members.
+The details, a reverse proxy and what a backup holds are in [Login](docs/deploy.md#login).
 
 ### On a phone or tablet
 
@@ -128,6 +145,7 @@ It then opens full screen under its own icon, without the browser bars, and the 
 Install it from an HTTPS address, so the screen stays awake during a workout.
 The installed app still loads from its address on every start, so it needs a connection to Pages or to your server and is not an offline copy.
 On iOS the installed app keeps its own storage, separate from Safari's, so a static-site library built in Safari does not appear in the installed app.
+For the same reason it asks for the sign-in of a household server once more, even when Safari is signed in.
 Move it with Download backup in Safari and Restore from backup in the installed app.
 
 ### Cleanup
@@ -235,6 +253,8 @@ npm run dev:static    # the static shape: no API, the library in IndexedDB
 ```
 
 `dev:full` keeps its data in `.data/app.sqlite`.
+It runs without a login.
+Start it as `ADMIN_USERNAME=me ADMIN_PASSWORD=a-password npm run dev:full` to work on the signed-in app.
 Run `npm run cues:generate` once to render the five voices into `apps/web/public/cues`, otherwise the app falls back to the device voice.
 
 ### Commands
@@ -260,7 +280,7 @@ It binds to `127.0.0.1:8080` and keeps its own volume.
 
 ```
 apps/
-  server/        Fastify: the household API over SQLite, migrations, health, the built app
+  server/        Fastify: the household API over SQLite, the login, migrations, health, the built app
   web/           React 19 + Vite: library, editor, player, logbook, settings, the data layer under src/data/
 packages/
   domain/        Schema (TypeBox), compiler, difficulty, loads, movement catalogue, YAML exchange

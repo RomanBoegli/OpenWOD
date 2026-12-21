@@ -9,6 +9,7 @@ Record the device, OS version, browser and the result of each line in the releas
 - Serve the release image through HTTPS on the home network.
 - Open the app once, tap Test sound, and confirm the beep plays.
 - Check Settings → General shows "Connected" and the server version.
+- For the Login checks, set `ADMIN_USERNAME` and `ADMIN_PASSWORD` on the stack and add one member.
 
 ## Audio
 
@@ -49,6 +50,18 @@ Record the device, OS version, browser and the result of each line in the releas
 - [ ] Pause from the phone and wait longer than the tablet's auto-lock: its screen stays on, and Resume from the phone continues.
 - [ ] Turn off Wi-Fi mid-session, finish, turn it on: the session appears in the logbook exactly once and the "changes waiting" pill clears.
 - [ ] Put the phone in a pocket with the screen locked for two minutes: on unlock the session is paused or still running, never jumped ahead.
+
+## Login
+
+- [ ] Sign in on the iPhone, the iPad and the Mac: the password manager offers to save the sign-in, and fills it after Sign out (AT-45).
+- [ ] Typing the username on a phone: no capital first letter, no correction, and the page does not zoom.
+- [ ] Close the app and open it the next day: no sign-in is asked.
+- [ ] Add the app to the Home Screen on an iPhone or iPad that is signed in in Safari: the installed app asks once, then stays signed in.
+- [ ] With a session running on the tablet, scan the Remote code with a phone that never signed in: the sign-in comes first, then the remote (AT-42).
+- [ ] As a member without Edit the library, on a phone: no New workout, no Import, and a workout's page offers Start and Export only (AT-46).
+- [ ] As a member without Household settings, change the theme on the phone: the tablet keeps its own.
+- [ ] Sign the member out everywhere from the admin's device while they train: their clock runs on, and after the workout the sign-in screen says one change waits. After the sign-in the session is in the logbook once (AT-47).
+- [ ] Start the tablet with Wi-Fi off: the library shows and a workout starts, signed in as before.
 
 ## Household
 
