@@ -44,16 +44,8 @@ import { LineupControl } from './LineupControl';
 import type { AthleteData } from './data/use-athletes';
 import { useLoadOf, type LoadOf } from './load-view';
 import styles from './App.module.css';
-import { perimeterPath, useBoxSize } from './perimeter';
+import { Perimeter } from './PerimeterRing';
 import own from './Player.module.css';
-
-function Perimeter({ progress, width }: { progress: RefObject<SVGPathElement | null>; width: number }) {
-  const svg = useRef<SVGSVGElement>(null);
-  // Measured before the first paint, so the ring is never drawn for a frame of a made-up size.
-  const { width: w, height: h } = useBoxSize(svg, { width: 1000, height: 700 });
-  const d = perimeterPath(w, h, width);
-  return <svg className={styles.perimeter} ref={svg} aria-hidden="true" data-perimeter=""><path className={styles.borderTrack} d={d} /><path ref={progress} className={styles.borderProgress} pathLength="1" strokeDasharray="1 1" d={d} /></svg>;
-}
 
 const yamlBlob = (text: string) => new Blob([text], { type: 'application/yaml' });
 
@@ -712,7 +704,7 @@ export function Player({ workout: workoutProp, audio, preferences, catalogue, on
     controls: REMOTE_CONTROLS.filter(control => control === 'pause' || control === 'resume' || control === 'ready' ? controls.includes(control) : stageShows(liveStation, timerOnly, control)),
     doneLabel: doneText(liveStation), switchLabel: clip(`Switch to ${names[liveStation.switchTo ?? 'A']}`, 80),
     ...(counter && stageShows(liveStation, timerOnly, 'count:round') ? { counter: { rounds: counter.rounds, reps: counter.reps } } : {}),
-    clock: status === 'awaitingReady' ? { direction: 'still', ms: firstDisplayMs, caption } : { direction: (clockScope === 'elapsed' || countUp) && !isPrep ? 'up' : 'down', caption },
+    clock: status === 'awaitingReady' ? { direction: 'still', ms: firstDisplayMs, caption } : { direction: (clockScope === 'elapsed' || countUp) && !isPrep ? 'up' : 'down', caption, timed: clockScope !== 'elapsed' },
   };
   const remoteJson = remoteView ? JSON.stringify(remoteView) : '';
   useEffect(() => { if (remoteJson) publishRemote(JSON.parse(remoteJson) as RemoteViewDraft); }, [remoteJson, projection, publishRemote]);

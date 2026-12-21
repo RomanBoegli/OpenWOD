@@ -164,7 +164,11 @@ const ViewSchema = Type.Object({
   controls: Type.Array(Type.Union(REMOTE_CONTROLS.map(control => Type.Literal(control))), { maxItems: REMOTE_CONTROLS.length }),
   doneLabel: text(40), switchLabel: text(80),
   counter: Type.Optional(Type.Object({ rounds: Type.Integer({ minimum: 0 }), reps: Type.Integer({ minimum: 0 }) }, { additionalProperties: false })),
-  clock: Type.Object({ ms: Type.Number({ minimum: 0 }), direction: Type.Union([Type.Literal('down'), Type.Literal('up'), Type.Literal('still')]), running: Type.Boolean(), caption: text(60) }, { additionalProperties: false }),
+  clock: Type.Object({
+    ms: Type.Number({ minimum: 0 }), direction: Type.Union([Type.Literal('down'), Type.Literal('up'), Type.Literal('still')]), running: Type.Boolean(), caption: text(60),
+    // What the colours of the training view follow, since 1.10.0: named here because the schema refuses what it does not know.
+    span: Type.Optional(Type.Object({ remainingMs: Type.Number({ minimum: 0 }), durationMs: Type.Number({ exclusiveMinimum: 0 }) }, { additionalProperties: false })),
+  }, { additionalProperties: false }),
 }, { additionalProperties: false });
 const ReportBody = Type.Object({ deviceId: DEVICE_ID, view: Type.Optional(ViewSchema), handled: Type.Optional(Type.Array(Type.Object({ id: ID, accepted: Type.Boolean() }, { additionalProperties: false }), { maxItems: MAX_PENDING })) }, { additionalProperties: false });
 const CommandBody = Type.Object({

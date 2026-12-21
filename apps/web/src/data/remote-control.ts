@@ -1,4 +1,5 @@
 import { REMOTE_COMMANDS, type RemoteCommand, type RemoteCommandType, type RemoteControl, type RemoteHandled, type RemoteReport, type RemoteSession, type RemoteState, type RemoteView, type RemoteWatchers } from '../../../../packages/household/src/types';
+import { warningLevel, washDrain, washMorph, type WarningMarks } from '../../../../packages/engine/src';
 import { ApiError, isSignedOut, NetworkError, request } from './client';
 import { deviceId, deviceLabel } from './device';
 import { HANDOVER } from './live-sessions';
@@ -26,7 +27,8 @@ export const remoteApi = {
 };
 
 /** The view as the player hands it over: everything but the clock's reading, which is taken when the view is sent. */
-export type RemoteViewDraft = Omit<RemoteView, 'clock'> & { clock: { direction: 'down' | 'up'; caption: string } | { direction: 'still'; ms: number; caption: string } };
+/** `timed` says the screen's colours follow a stretch of time (a slot, an interval, a turn, a cap), which the sender then reads off the engine with the clock. */
+export type RemoteViewDraft = Omit<RemoteView, 'clock'> & { clock: { direction: 'down' | 'up'; caption: string; timed: boolean } | { direction: 'still'; ms: number; caption: string } };
 
 // ---- The device that runs the session ----------------------------------------------------------------------
 
@@ -174,6 +176,23 @@ export function outcomeText(outcome: RemoteOutcome, device: string): string {
 export function clockNow(clock: RemoteView['clock'], elapsedMs: number): number {
   if (!clock.running || clock.direction === 'still') return clock.ms;
   return clock.direction === 'down' ? Math.max(0, clock.ms - elapsedMs) : clock.ms + elapsedMs;
+}
+
+/** How the training view's colours stand: the depth of the pulse, how far it has turned to each mark's colour, the warning level, and the share of the ring that is left. */
+export interface RemoteWash { drained: number; amber: number; red: number; warning: 'normal' | 'amber' | 'red'; fraction: number }
+/**
+ * The colours of the training view for a remote (ENG-16), from the view it was sent and the time since: the same
+ * numbers the running device writes from its own clock (UI-13, UI-15). The span is counted on like the clock while it
+ * runs and stands while it is paused. Without a span (no end to count to, a block that waits for Ready) there is no
+ * pulse, no mark and a full ring.
+ */
+export function remoteWash(clock: RemoteView['clock'], elapsedMs: number, marks: WarningMarks): RemoteWash {
+  const span = clock.span;
+  if (!span || !(span.durationMs > 0)) return { drained: 0, amber: 0, red: 0, warning: 'normal', fraction: 1 };
+  const remaining = Math.max(0, Math.min(span.durationMs, clock.running ? span.remainingMs - Math.max(0, elapsedMs) : span.remainingMs));
+  const warning = warningLevel(remaining, span.durationMs, marks);
+  const morph = warning === 'normal' ? { amber: 0, red: 0 } : washMorph(remaining, span.durationMs, marks);
+  return { drained: washDrain(remaining, span.durationMs), ...morph, warning, fraction: remaining / span.durationMs };
 }
 
 /** The sessions this device can be a remote for: the ones another device runs, as a hand-over offers them. */

@@ -286,7 +286,9 @@ export function useWorkout(workout: Workout, audio: WorkoutAudio, options: Worko
       const { clock, ...rest } = held.view;
       if (clock.direction === 'still') return { ...rest, clock: { ...clock, ms: Math.max(0, Math.round(clock.ms)), running: false } };
       const clocks = engine.readClocks(), status = engine.project().status;
-      return { ...rest, clock: { ...clock, ms: Math.max(0, Math.round(clock.direction === 'down' ? clocks.remainingMs : clocks.sectionMs)), running: status === 'running' || status === 'preparing' } };
+      // What the colours follow is read with the clock, in the same instant: a remote counts both on together.
+      const span = clock.timed && clocks.durationMs > 0 ? { span: { remainingMs: Math.max(0, Math.round(clocks.remainingMs)), durationMs: Math.round(clocks.durationMs) } } : {};
+      return { ...rest, clock: { direction: clock.direction, caption: clock.caption, ms: Math.max(0, Math.round(clock.direction === 'down' ? clocks.remainingMs : clocks.sectionMs)), running: status === 'running' || status === 'preparing', ...span } };
     };
     const opened = hostLink({ sessionId, onCommand: command => remoteCommand.current(command), onWatchers: setWatchers, view, settled: () => uplink.flush() });
     link.current = opened;

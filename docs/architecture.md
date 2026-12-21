@@ -177,6 +177,8 @@ The routes take only the commands a remote has, so ending a session or moving ab
 Both streams go through `openStream` (`apps/web/src/data/stream.ts`): the browser's EventSource, a server ping every ten seconds, a new connection after 25 seconds of silence, after the browser gave up, and when the page comes back into view.
 A test build names its household in the stream's query, because an EventSource sends no header.
 The remote page (`Remote.tsx`, `#/remote`) holds no engine and no plan; it counts the view's clock on from the moment it was read.
+It is drawn like the training view: its frame composes the same `.wash` and the same ring (`PerimeterRing.tsx`), and `remoteWash` in `remote-control.ts` works out the depth of the pulse, the turn to the mark colours and the ring from `clock.span`, the stretch of time the running device read with its clock, using the engine's own `washDrain`, `washMorph` and `warningLevel`.
+The values are written to the frame's custom properties per frame, as in the player (UI-15), and the settings give the pulse's strength, the marks and their colours and the ring's width.
 The QR code of the remote's address is drawn by `uqr`, the one dependency this adds, bundled into the page (`remote-qr.ts`).
 
 ## Login and members

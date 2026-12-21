@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { displayTime } from '../../../packages/engine/src';
-import { clockNow, commandOf, openRemoteFeed, outcomeText, REMOTE, remoteName, sendRemoteCommand, type RemoteControl, type RemoteFeed, type RemoteSession, type RemoteView } from './data/remote-control';
+import { clockNow, commandOf, openRemoteFeed, outcomeText, REMOTE, remoteName, remoteWash, sendRemoteCommand, type RemoteControl, type RemoteFeed, type RemoteSession, type RemoteView } from './data/remote-control';
+import { Perimeter } from './PerimeterRing';
+import type { Preferences } from './preferences';
+import { useResolvedTheme } from './theme';
 import { newId } from './ids';
 import { Icon } from './Icon';
 import shared from './App.module.css';
@@ -10,6 +13,8 @@ import styles from './Remote.module.css';
  * The remote (ENG-16): this device as the buttons of a session another device runs. It shows what that device shows,
  * reduced to a phone's width, and sends Done, Switch, Pause, Resume, Start next block and the round counter. The
  * session stays where it is: this page holds no engine, no plan and no clock of its own, only the last view it was sent.
+ * It looks like the training view it stands for: the same pulse in the phase's colour that deepens as the time runs
+ * down, the same turn to the two mark colours, the same ring, each as the household's settings have them.
  */
 
 /** A second tap that lands on the button the first one brought up is dropped, as on the running device. */
@@ -45,9 +50,40 @@ function useScreenAwake(wanted: boolean) {
   }, [wanted]);
 }
 
+/**
+ * Writes the training view's colours to the remote's frame: the depth of the pulse, the turn to the mark colours, the
+ * warning level and the ring (UI-13, UI-15), counted on from the view in hand like its clock, per frame while it runs
+ * and once while it stands. Straight to the frame's own properties, so no render waits on it.
+ */
+function useWash(view: RemoteView | undefined, readAt: number, live: boolean, marks: { amberMs: number; redMs: number }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const ring = useRef<SVGPathElement>(null);
+  const { amberMs, redMs } = marks;
+  useLayoutEffect(() => {
+    const node = frame.current;
+    if (!node || !view) return;
+    // A device that is not listening sends nothing new: the colours stand with the clock.
+    const clock = live ? view.clock : { ...view.clock, running: false };
+    const write = () => {
+      const look = remoteWash(clock, performance.now() - readAt, { amberMs, redMs });
+      for (const [name, value] of [['--drained', look.drained], ['--to-amber', look.amber], ['--to-red', look.red]] as const) {
+        const text = value.toFixed(3);
+        if (node.style.getPropertyValue(name) !== text) node.style.setProperty(name, text);
+      }
+      if (node.dataset.warning !== look.warning) node.dataset.warning = look.warning;
+      if (ring.current) ring.current.style.strokeDashoffset = String(-(1 - look.fraction));
+    };
+    write();
+    if (!clock.running || !clock.span) return;
+    let next = requestAnimationFrame(function tick() { write(); next = requestAnimationFrame(tick); });
+    return () => cancelAnimationFrame(next);
+  });
+  return { frame, ring };
+}
+
 interface Shown { sessions: RemoteSession[]; at: number }
 
-export function Remote() {
+export function Remote({ preferences }: { /** The household's settings: the remote's colours are the training view's (ENG-16). */ preferences: Preferences }) {
   const [shown, setShown] = useState<Shown>({ sessions: [], at: 0 });
   const [link, setLink] = useState<'connecting' | 'open' | 'down'>('connecting');
   const [chosen, setChosen] = useState<string>();
@@ -86,6 +122,11 @@ export function Remote() {
     <button key={control} type="button" className={className} data-control={control} data-pending={pending === control || undefined} aria-disabled={(isDone(control) && guarded) || undefined} disabled={!live || pending !== undefined} onClick={() => tap(control)}><Icon name={pending === control ? 'loading' : icon} size={className === styles.big ? 26 : 18} />{label}</button>;
 
   const lanes = useMemo(() => (['A', 'B'] as const).flatMap(role => { const lane = view?.lanes?.[role]; return lane ? [{ role, lane }] : []; }), [view]);
+  // The frame is drawn as the training view's: the pulse, its strength, the marks and their colours and the ring's width all come from the settings.
+  const theme = useResolvedTheme(preferences.theme);
+  const { frame, ring } = useWash(view, readAt, live, preferences);
+  const { perimeterWidth, washGain, markColors, pauseColor } = preferences;
+  const look = { '--perimeter-width': `${perimeterWidth}px`, '--wash-gain': String(washGain / 100), '--wash-min': String(washGain / 600), ...(markColors.first[theme] ? { '--phase-amber': markColors.first[theme] } : {}), ...(markColors.second[theme] ? { '--phase-red': markColors.second[theme] } : {}), ...(pauseColor[theme] ? { '--phase-paused': pauseColor[theme] } : {}) } as CSSProperties;
 
   if (!REMOTE) return <section className={styles.remote}><p className={shared.notice} role="status">This copy of OpenWOD keeps everything in this browser, so it has no session on another device to be a remote for. <a href="#/">Back to the library</a>.</p></section>;
 
@@ -94,7 +135,8 @@ export function Remote() {
     {!session ? <div className={styles.empty} role="status">
       <strong>{link === 'down' ? 'The household server is not reachable.' : link === 'connecting' ? 'Connecting…' : 'No session is running.'}</strong>
       {link === 'open' && <p>Start a workout on another device. It shows up here by itself.</p>}
-    </div> : <>
+    </div> : <div ref={frame} className={`${shared.wash} ${styles.frame}`} data-testid="remote-frame" data-phase={view?.tone ?? 'ready'} data-wash={preferences.wash} data-warning="normal" style={look}>
+      {view && <Perimeter progress={ring} width={perimeterWidth} />}
       <header className={styles.head}>
         <span className={styles.eyebrow}>REMOTE · {session.deviceLabel}</span>
         <h1 data-testid="remote-title">{view?.block || session.title}</h1>
@@ -135,6 +177,6 @@ export function Remote() {
         {note && <p className={styles.note} role="alert">{note}</p>}
         {view.next && <div className={styles.next}><span>UP NEXT</span>{view.next}</div>}
       </>}
-    </>}
+    </div>}
   </section>;
 }

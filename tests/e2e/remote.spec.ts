@@ -41,6 +41,44 @@ test.use({ userAgent: IPAD });
 test.describe('a phone as a remote (ENG-16)', () => {
   serverOnly();
 
+  test('the remote is drawn like the training view: the pulse deepens with the slot, the marks turn it, pause and rest take their colours, and the ring runs down', async ({ page, browser, api }) => {
+    await page.goto('/');
+    const { context, page: phone } = await phoneOf(browser, page, api);
+    try {
+      await phone.goto('/#/remote');
+      await start(page, 'partner-circuit');
+      const frame = phone.getByTestId('remote-frame');
+      /** The frame as it is drawn now: its phase and warning, how deep the pulse is, how far it has turned red, and the ring. */
+      const look = () => frame.evaluate(node => ({
+        phase: node.dataset.phase, warning: node.dataset.warning, wash: node.dataset.wash,
+        drained: Number(node.style.getPropertyValue('--drained')), red: Number(node.style.getPropertyValue('--to-red')),
+        ring: parseFloat(node.querySelector<SVGPathElement>('[data-perimeter] path:last-child')!.style.strokeDashoffset),
+      }));
+      // Four seconds into a slot of forty: work, in its own colour, the pulse still faint and counted on by the phone itself.
+      await advance(page, 4000);
+      await expect.poll(async () => { const now = await look(); return now.phase === 'work' && now.warning === 'normal' && now.wash === 'true' && now.drained >= .1 && now.drained < .6 && now.red === 0; }).toBe(true);
+
+      // Paused ten seconds before the end, at the first mark: everything stands, so the numbers are the running device's own.
+      await advance(page, 26_000);
+      await page.getByRole('button', { name: 'Pause workout', exact: true }).click();
+      await expect(phone.getByTestId('remote-phase')).toHaveText('Workout paused');
+      await expect.poll(look).toEqual({ phase: 'paused', warning: 'amber', wash: 'true', drained: .75, red: 0, ring: -.75 });
+      await expect(phone.getByTestId('remote-clock')).toHaveText('00:10');
+
+      // Two seconds before the end: the second mark, and nearly the whole depth.
+      await page.getByRole('button', { name: 'Resume workout', exact: true }).click();
+      await advance(page, 8000);
+      await expect.poll(async () => { const now = await look(); return now.phase === 'work' && now.warning === 'red' && now.drained >= .95 && now.red > 0 && now.ring <= -.95; }).toBe(true);
+
+      // The transition that follows has the rest's colour, and a ring that starts full again.
+      await advance(page, 2500);
+      await expect(phone.getByTestId('remote-phase')).toHaveText('Transition');
+      await expect.poll(async () => { const now = await look(); return now.phase === 'rest' && now.ring > -.9; }).toBe(true);
+      // The frame takes no more room than the phone has.
+      expect(await noSideways(phone)).toBe(true);
+    } finally { await context.close(); }
+  });
+
   test('AT-42: a phone shows the running session, its Done, Pause and Resume act on the device that runs it, and that device keeps the session', async ({ page, browser, api }) => {
     await page.goto('/');
     const { context, page: phone } = await phoneOf(browser, page, api);

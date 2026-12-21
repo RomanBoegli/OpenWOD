@@ -517,3 +517,14 @@ Athletes with their bests, load levels, one-rep maxes and the logbook as CSV (LI
 
 Not recorded: the whole browser suite in six projects, left to GitHub. Chromium, which does not run headless on this machine. `scripts/rehearse-restore.sh` in its Docker stack, which still has to pass once before the tag (DAT-07).
 Not replaceable by a test: changing the lineup and a level with wet hands and at arm's length on the owner's iPhone and iPad, the decimal comma of a phone's keypad in the max form, and the CSV opened in a spreadsheet on a phone (`docs/device-checklist.md`, Athletes).
+
+### The remote drawn like the training view, 21 December 2026
+
+Asked for by the owner after the push: the remote (ENG-16) shows the training view's pulse, colour marks, rest and pause colours and timer ring.
+
+| Check | Result |
+| --- | --- |
+| The numbers | `remote.test.ts`, one new: without a span no pulse, no mark and a full ring. With one, the depth, the turn to amber and red, the warning and the ring are those of the engine's own functions for the time counted on, never past the end, and a paused view stands. The household's marks move the turn. |
+| The server | The same file: a view with a span is taken and relayed, one without it as before, and a span with a negative rest, no length or an unknown field is refused. |
+| In the browser | `tests/e2e/remote.spec.ts`, one new, three times in Firefox and WebKit: four seconds into a slot of forty the frame is in the work colour with a faint pulse. Paused ten seconds before the end it stands at exactly three quarters, amber, with a quarter of the ring. Two seconds before the end it is red and nearly full. The transition takes the rest's colour and a new ring, and nothing scrolls sideways. The six tests the remote had pass unchanged. |
+| Looked at | The phone at 390 px in both themes: paused, mid-slot, at the amber and the red mark, and in the transition. |

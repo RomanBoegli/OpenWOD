@@ -1,6 +1,6 @@
 # Home Workout Player System Requirements and Implementation Plan
 
-Version 1.31 · 21 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
+Version 1.32 · 21 December 2026 · Desktop-first development, portable workout sharing, and two deployment shapes
 
 Build a self-hosted responsive web application for collecting, composing, sharing, and performing home workouts, especially solo and partner CrossFit-style and HYROX-style sessions. Initial development and UX review take place in desktop Safari and Firefox, including a Safari window occupying approximately half a monitor. The same application adapts to iPad, iPhone, and other narrow viewports. A shared iPad placed approximately two metres away remains an intended workout display. The app combines a reusable workout library with an execution engine, a context-sensitive player, a perimeter timer, and spoken cues.
 
@@ -384,6 +384,7 @@ The static shape has no hand-over.
 The remote SHALL send only Done (also for one athlete), Switch, Pause, Resume, Start next block and the round counter with its undo. Starting and ending a session, skipping, nudging and finishing a block stay on the device that runs it.
 A command SHALL name the step its remote showed and carry an id of its own: the running device applies it like a tap of its own, with the same guards, the engine refuses one for a step that has passed, and a repeated id is applied once.
 The remote SHALL show what the running device shows (block, phase, the stations or the block's list, the clock, Up next), written by that device from its own screen, and SHALL count the clock on between that device's reports.
+The remote SHALL be drawn like the training view it stands for: the same pulse in the phase's colour that deepens as the time runs down, the same turn to the two mark colours, the rest's and the pause's colour, and the timer ring (UI-13, UI-15, section 8.3), each as the household's settings have them. The running device sends what those follow with the clock, what is left of the slot, interval, turn or cap and how long it is, and the remote counts it on in the same way. A view without it, from a page loaded before 1.10.0, is drawn without pulse and marks.
 The server SHALL only relay between open connections and store nothing of it: the running device holds one event stream for its session and hears each command at once, a remote holds one stream that carries every live session with its device's view, and a view is accepted from the controlling device alone.
 A tap SHALL be answered with what the running device did with it: taken, not taken, the device not listening (it holds no stream), or no answer within three seconds. The remote SHALL say so, and SHALL keep its buttons out of reach while the device is not listening.
 A stream that dropped SHALL come back by itself: the server pings every ten seconds, a stream that hears nothing for 25 is opened anew, and so is one found down when the page returns to view or the network returns.
@@ -948,7 +949,7 @@ Tests below define release gates at their applicable milestones. Unit tests use 
 
 # 15 Where things stand
 
-Recorded 21 December 2026, plan version 1.31.
+Recorded 21 December 2026, plan version 1.32.
 All P0 requirements and the 52 acceptance scenarios are implemented with automated tests at their applicable layers.
 The detailed change history lives in the git log, the release notes under `docs/releases/` and `docs/validation.md`.
 
@@ -1039,6 +1040,7 @@ A review of the whole codebase in eight areas (engine and compiler, household se
 - The logbook downloads as a CSV file, for the household in Settings → General and per athlete on their page.
 - With no athlete the app is as it was: the lanes of the settings, no lineup, sessions that name nobody.
 - SQLite schema version 6 (`athletes, who trained, block signatures`) and JSON export format version 2. IndexedDB stays at version 3, so a page loaded before the upgrade keeps storing its session (NFR-13).
+- The remote (ENG-16) is drawn like the training view: the pulse, the colour marks, the rest's and the pause's colour and the timer ring, from the household's settings. The running device sends the stretch of time they follow with its clock.
 - The header has a fourth action, and on a phone the wordmark is a size smaller to make room for it.
 - The line under the title of the settings page is one line in every section, so the sections and cards below never move.
 - Left out of this release by decision: a sessions-per-week chart, estimating a max from logged sets (no load is logged), and bests on the finish screen.

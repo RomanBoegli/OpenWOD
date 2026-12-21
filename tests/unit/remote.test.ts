@@ -8,7 +8,7 @@ import { createServer } from '../../apps/server/src/app';
 import { RemoteHub, type Sink } from '../../apps/server/src/remote';
 import { Store } from '../../apps/server/src/store';
 import { ApiError, NetworkError } from '../../apps/web/src/data/client';
-import { clockNow, commandOf, hostLink, outcomeText, remoteSessions, sendRemoteCommand } from '../../apps/web/src/data/remote-control';
+import { clockNow, commandOf, hostLink, outcomeText, remoteSessions, remoteWash, sendRemoteCommand } from '../../apps/web/src/data/remote-control';
 import { openStream, type EventSourceLike } from '../../apps/web/src/data/stream';
 import { onlyHere, qrPath, remoteAddress } from '../../apps/web/src/remote-qr';
 import { parseRoute, REMOTE_HREF } from '../../apps/web/src/router';
@@ -210,6 +210,14 @@ describe('remote routes (ENG-16)', () => {
       expect(await phone.next('state')).toMatchObject({ sessions: [{ listening: true }] });
       expect((await call('PUT', '/live-sessions/s1/remote/view', { deviceId: IPAD.deviceId, view: viewOf() } satisfies RemoteReport)).status).toBe(204);
       expect(await phone.next('state')).toMatchObject({ sessions: [{ listening: true, view: viewOf() }] });
+
+      // Since 1.10.0 the view says what its colours follow, and a view without it, from a page loaded before, is taken as before.
+      const timed = viewOf({ clock: { ...viewOf().clock, span: { remainingMs: 10_000, durationMs: 40_000 } } });
+      expect((await call('PUT', '/live-sessions/s1/remote/view', { deviceId: IPAD.deviceId, view: timed })).status).toBe(204);
+      expect(await phone.next('state')).toMatchObject({ sessions: [{ view: { clock: { span: { remainingMs: 10_000, durationMs: 40_000 } } } }] });
+      for (const span of [{ remainingMs: -1, durationMs: 40_000 }, { remainingMs: 10_000, durationMs: 0 }, { remainingMs: 10_000 }, { remainingMs: 10_000, durationMs: 40_000, extra: 1 }]) {
+        expect((await call('PUT', '/live-sessions/s1/remote/view', { deviceId: IPAD.deviceId, view: { ...viewOf(), clock: { ...viewOf().clock, span } } })).status).toBe(400);
+      }
 
       const tap = call('POST', '/live-sessions/s1/remote/commands', command({ id: 'tap-1', from: 'iPhone' }));
       expect(await ipad.next('command')).toEqual(command({ id: 'tap-1', from: 'iPhone' }));
@@ -465,6 +473,26 @@ describe('remote helpers (ENG-16)', () => {
     expect(commandOf('count:rep')).toEqual({ type: 'count', unit: 'rep' });
     expect(commandOf('undoCount')).toEqual({ type: 'undoCount' });
     expect(commandOf('ready')).toEqual({ type: 'ready' });
+  });
+
+  it('draws the training view\'s colours from the span a view carries: the pulse, the marks and the ring, counted on like the clock', () => {
+    const marks = { amberMs: 10_000, redMs: 3000 };
+    const clock = (remainingMs: number, running = true) => ({ ms: remainingMs, direction: 'down' as const, running, caption: '', span: { remainingMs, durationMs: 40_000 } });
+    // Without a span there is nothing to follow: no pulse, no mark, a full ring.
+    expect(remoteWash({ ms: 30_000, direction: 'up', running: true, caption: '' }, 5000, marks)).toEqual({ drained: 0, amber: 0, red: 0, warning: 'normal', fraction: 1 });
+    expect(remoteWash(clock(30_000), 0, marks)).toEqual({ drained: .25, amber: 0, red: 0, warning: 'normal', fraction: .75 });
+    // Counted on by the time since the view was read, exactly as the running device's own clock would have it.
+    expect(remoteWash(clock(30_000), 10_000, marks)).toMatchObject({ drained: .5, warning: 'normal', fraction: .5 });
+    const marked = remoteWash(clock(30_000), 21_500, marks);
+    expect(marked).toMatchObject({ warning: 'amber', amber: 1, red: 0 });
+    expect(marked.drained).toBeCloseTo(.7875);
+    expect(remoteWash(clock(30_000), 28_500, marks)).toMatchObject({ warning: 'red', amber: 1, red: 1 });
+    // Never past the end, and a paused view stands where it was read.
+    expect(remoteWash(clock(30_000), 90_000, marks)).toMatchObject({ drained: 1, fraction: 0, warning: 'red' });
+    expect(remoteWash(clock(10_000, false), 60_000, marks)).toEqual({ drained: .75, amber: 0, red: 0, warning: 'amber', fraction: .25 });
+    // The household's own marks move the turn: eight seconds before the end is past a mark at ten and before one at five.
+    expect(remoteWash(clock(30_000), 22_000, marks).warning).toBe('amber');
+    expect(remoteWash(clock(30_000), 22_000, { amberMs: 5000, redMs: 3000 }).warning).toBe('normal');
   });
 
   it('counts a view\'s clock on from when it was read, and leaves a standing one alone', () => {

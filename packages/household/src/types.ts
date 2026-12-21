@@ -87,8 +87,13 @@ export const REMOTE_CONTROLS = ['done', 'done:A', 'done:B', 'switch', 'pause', '
 export type RemoteControl = typeof REMOTE_CONTROLS[number];
 /** One athlete's station as the running device shows it: the movement, its target and load as text, and the lane's state ("DONE · WAITING"). */
 export interface RemoteLane { name: string; target?: string; load?: string; note?: string; state?: string; resting?: boolean }
-/** `ms` is the big clock when the view was sent. `down` and `up` move on while `running`; `still` stands. */
-export interface RemoteClock { ms: number; direction: 'down' | 'up' | 'still'; running: boolean; caption: string }
+/**
+ * `ms` is the big clock when the view was sent. `down` and `up` move on while `running`; `still` stands.
+ * `span` is the stretch of time the colours of the training view follow (the slot, the interval, the turn or the cap):
+ * what was left of it when the view was sent, and how long it is. A remote counts it on like the clock and draws the
+ * same pulse, colour marks and ring from it. Absent where the clock has no end, and from a page loaded before 1.10.0.
+ */
+export interface RemoteClock { ms: number; direction: 'down' | 'up' | 'still'; running: boolean; caption: string; span?: { remainingMs: number; durationMs: number } }
 /**
  * The session as its device shows it, reduced to what a remote draws. The running device writes it from what is on its
  * own screen, so the two never disagree about a label; the server only bounds it.
