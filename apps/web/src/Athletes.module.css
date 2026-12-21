@@ -2,6 +2,9 @@
 .form { display: grid; gap: 14px; margin: 14px 0 4px; }
 /* Men or Women in a list row: the two halves keep a width of their own, where the row's cell would shrink them to their words. */
 .loads { flex: 0 1 190px; min-width: 168px; }
+/* In a list row it is as high as the buttons beside it (40 px), where in a form it is as high as a field. */
+.loads[data-compact] { padding: 3px; border-radius: 10px; }
+.loads[data-compact] label { min-height: 32px; border-radius: 7px; }
 /* On a phone the row's actions stand beside it: it takes the room the cell has, and no more. */
 @media (max-width: 760px) { .loads { flex: 1 1 100%; min-width: 0; max-width: 190px; } }
 /* On the narrowest phones Rename is its pencil alone, which leaves the two halves their words. */
