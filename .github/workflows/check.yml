@@ -37,6 +37,12 @@ on:
     - cron: "23 4 * * 1"
 permissions:
   contents: read
+# A newer push to a branch ends the run of the one before it: the planning job compares with the last green Check, so what
+# the ended run left untested is in the next one's list. The group names the event too, so a push never ends the Monday
+# run or one started by hand, and a release's call (the push of a tag) is a group of its own.
+concurrency:
+  group: check-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 env:
   # Set to "false" to pause the browser suite on every push and inside the release.
   BROWSER_SUITE: "true"
