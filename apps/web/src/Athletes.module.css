@@ -1,5 +1,11 @@
 .page { min-height: 60vh; }
 .form { display: grid; gap: 14px; margin: 14px 0 4px; }
+/* Men or Women in a list row: the two halves keep a width of their own, where the row's cell would shrink them to their words. */
+.loads { flex: 0 1 190px; min-width: 168px; }
+/* On a phone the row's actions stand beside it: it takes the room the cell has, and no more. */
+@media (max-width: 760px) { .loads { flex: 1 1 100%; min-width: 0; max-width: 190px; } }
+/* On the narrowest phones Rename is its pencil alone, which leaves the two halves their words. */
+@media (max-width: 380px) { .renameWord { display: none; } }
 .nameLink { color: inherit; text-decoration: none; }
 .nameLink:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* An athlete's page (UI-37): neutral cards, plain numbers. */

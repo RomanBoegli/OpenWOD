@@ -19,7 +19,7 @@ const LOADS: [Sex, string][] = [['men', 'Men'], ['women', 'Women']];
 
 /** Whose amounts an athlete is shown, as two buttons that hold their place: the choice is written at once, like every operation on an athlete. */
 export function LoadsChoice({ athlete, onChange }: { athlete: Pick<Athlete, 'id' | 'name' | 'loads'>; onChange: (loads: Sex) => void }) {
-  return <div className={shared.segmented} data-two role="radiogroup" aria-label={`Loads shown for ${athlete.name}`}>{LOADS.map(([sex, label]) => <label key={sex} data-checked={athlete.loads === sex}><input type="radio" name={`loads-${athlete.id}`} value={sex} checked={athlete.loads === sex} onChange={() => onChange(sex)} />{label}</label>)}</div>;
+  return <div className={`${shared.segmented} ${styles.loads}`} data-two role="radiogroup" aria-label={`Loads shown for ${athlete.name}`}>{LOADS.map(([sex, label]) => <label key={sex} data-checked={athlete.loads === sex}><input type="radio" name={`loads-${athlete.id}`} value={sex} checked={athlete.loads === sex} onChange={() => onChange(sex)} />{label}</label>)}</div>;
 }
 
 /**
@@ -63,7 +63,7 @@ export function Athletes({ athletes, lineup }: { athletes: AthleteData; /** Who 
               loads: <LoadsChoice athlete={athlete} onChange={loads => void athletes.apply({ type: 'loads', id: athlete.id, loads })} />,
             },
             actions: <>
-              {(mayManage || athlete.id === own) && <button type="button" className={shared.quietButton} aria-label={`Rename ${athlete.name}`} onClick={() => setForm({ id: athlete.id, name: athlete.name, loads: athlete.loads })}><Icon name="edit" size={14} />Rename</button>}
+              {(mayManage || athlete.id === own) && <button type="button" className={shared.quietButton} aria-label={`Rename ${athlete.name}`} onClick={() => setForm({ id: athlete.id, name: athlete.name, loads: athlete.loads })}><Icon name="edit" size={14} /><span className={styles.renameWord}>Rename</span></button>}
               {mayManage && <button type="button" className={shared.quietButton} aria-label={`Remove ${athlete.name}`} onClick={() => setRemoving(athlete)}><Icon name="trash" size={14} /></button>}
             </>,
           }))} />
