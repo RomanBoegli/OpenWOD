@@ -128,6 +128,10 @@ describe('local backend: IndexedDB specifics', () => {
     // A session as 1.9 stored it, or as a page from before the upgrade still stores it: no athletes, no signatures.
     await idbPut('sessions', { ...playedSession('old', fran), revision: 1, receivedAt: '2026-10-26T11:00:00.000Z', corrections: [] });
     expect((await backend.listSessions())[0]).toMatchObject({ id: 'old', signatures: blockSignatures(fran) });
+    // Listed once, it is signed where it is stored, with nothing else of it changed.
+    const signed = await idbGet<{ signatures?: unknown; events: unknown[]; revision: number }>('sessions', 'old');
+    expect(signed).toMatchObject({ signatures: blockSignatures(fran), revision: 1 });
+    expect(signed?.events).toHaveLength(playedSession('old', fran).events.length);
     expect((await backend.listSessions({ athleteId: 'none' })).map(item => item.id)).toEqual(['old']);
     // The athletes are one more row of the master store: a write of the master data leaves them, and they leave it.
     await backend.athleteOp({ type: 'create', id: 'a1', name: 'Anna' });

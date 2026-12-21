@@ -161,15 +161,20 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE accounts ADD COLUMN athlete_id TEXT;
     `,
     then(db) {
-      const ids = (db.prepare('SELECT id FROM sessions').all() as unknown as { id: string }[]).map(row => row.id);
+      const ids = (db.prepare('SELECT id FROM sessions ORDER BY workout_id, workout_revision').all() as unknown as { id: string }[]).map(row => row.id);
       const read = db.prepare('SELECT workout_document FROM sessions WHERE id = ?');
       const write = db.prepare('UPDATE sessions SET signatures = ? WHERE id = ?');
-      // One snapshot at a time: a household's years of sessions never sit in memory together.
+      // One snapshot at a time: a household's years of sessions never sit in memory together. A household repeats its
+      // workouts, so the snapshot before is often this one again, and is signed once.
+      let last: { document: string; signatures: string } | undefined;
       for (const id of ids) {
         const { workout_document: document } = read.get(id) as { workout_document: string };
-        let signatures: ReturnType<typeof blockSignatures> = [];
-        try { signatures = blockSignatures(JSON.parse(document) as Parameters<typeof blockSignatures>[0]); } catch { /* a snapshot nobody can read has no scored block to compare */ }
-        write.run(JSON.stringify(signatures), id);
+        if (last?.document !== document) {
+          let signatures: ReturnType<typeof blockSignatures> = [];
+          try { signatures = blockSignatures(JSON.parse(document) as Parameters<typeof blockSignatures>[0]); } catch { /* a snapshot nobody can read has no scored block to compare */ }
+          last = { document, signatures: JSON.stringify(signatures) };
+        }
+        write.run(last.signatures, id);
       }
     },
   },

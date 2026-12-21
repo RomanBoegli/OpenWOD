@@ -109,6 +109,8 @@ class IdbTables implements HouseholdTables {
   /** Ids read one by one, found or not. */
   private loadedIds = new Set<string>();
   private listed?: SessionListItem[];
+  /** The listed sessions that are stored without signatures (from before 1.10.0): the backend signs them where they are stored. */
+  unsigned: string[] = [];
   private allLoaded = false;
   private deleted?: Set<string>;
 
@@ -126,7 +128,7 @@ class IdbTables implements HouseholdTables {
     else if (sessions === 'all') reads.push(settle(store('sessions').getAll() as IDBRequest<StoredSession[]>).then(rows => { tables.allLoaded = true; tables.sessionIds = new Set(rows.map(row => row.id)); for (const row of rows) tables.sessions.set(row.id, row); }));
     else if (sessions && 'ids' in sessions) for (const id of new Set(sessions.ids)) reads.push(settle(store('sessions').get(id) as IDBRequest<StoredSession | undefined>).then(row => { tables.loadedIds.add(id); if (row) tables.sessions.set(row.id, row); }));
     else if (sessions && 'id' in sessions) reads.push(settle(store('sessions').get(sessions.id) as IDBRequest<StoredSession | undefined>).then(row => { tables.loadedIds.add(sessions.id); if (row) tables.sessions.set(row.id, row); }));
-    else if (sessions) reads.push(listRange(store('sessions'), sessions.list).then(rows => { tables.listed = rows.map(toListItem); }));
+    else if (sessions) reads.push(listRange(store('sessions'), sessions.list).then(rows => { tables.listed = rows.map(toListItem); tables.unsigned = rows.filter(row => !row.signatures).map(row => row.id); }));
     if (preload.deleted) reads.push(settle(store('deletedSessions').getAllKeys()).then(keys => { tables.deleted = new Set(keys.map(String)); }));
     await Promise.all(reads);
     return tables;
@@ -179,6 +181,14 @@ class IdbTables implements HouseholdTables {
     this.store('sessions').put(row);
   }
   listSessions(query: { limit: number }) { return this.need(this.listed, 'session lists').slice(0, query.limit); }
+  /** Writes the signatures of a stored session that has none. One a newer write has signed meanwhile is left alone. */
+  signSession(id: string) {
+    const session = this.sessions.get(id);
+    if (!session || session.signatures) return;
+    const row: StoredSession = { ...session, signatures: blockSignatures(session.workout) };
+    this.sessions.set(id, row);
+    this.store('sessions').put(row);
+  }
   setSessionAthletes(id: string, athletes: StoredSession['athletes']) {
     const session = this.sessions.get(id);
     if (!session) return;
@@ -317,9 +327,13 @@ export function createLocalBackend({ sessionLimit = STATIC_SESSION_LIMIT, now = 
     },
     listAthletes: () => run('readonly', { athletes: true }, household => ({ athletes: household.listAthletes(), links: {} })),
     athleteOp: (operation: AthleteOp) => run('readwrite', { athletes: true }, household => household.athleteOp(operation)),
-    listSessions: (query: SessionQuery = {}) => {
+    listSessions: async (query: SessionQuery = {}) => {
       const list = sessionQuery(query);
-      return run('readonly', { sessions: { list } }, household => household.listSessions(list));
+      const { items, unsigned } = await run('readonly', { sessions: { list } }, (household, tables) => ({ items: household.listSessions(list), unsigned: tables.unsigned }));
+      // A session from before 1.10.0 was signed for this answer from its snapshot (toListItem). It is signed where it is
+      // stored as well, once, so the next listing reads it as it is. A browser that cannot write is no reason to fail a read.
+      if (unsigned.length) await run('readwrite', { sessions: { ids: unsigned } }, (_household, tables) => { for (const id of unsigned) tables.signSession(id); }).catch(() => undefined);
+      return items;
     },
     assignSessions: (ids: string[], assignment: SessionAssignment) => run('readwrite', { athletes: true, sessions: { ids } }, household => household.assignSessions(ids, assignment)),
     getSession: (id: string): Promise<StoredSession> => run('readonly', { sessions: { id } }, household => household.getSession(id) ?? notFound(`Session "${id}"`)),

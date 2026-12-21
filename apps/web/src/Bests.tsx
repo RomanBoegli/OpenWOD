@@ -46,10 +46,9 @@ export function useAthleteSessions(workoutId: string, athleteIds: readonly strin
       void load({ workoutId, athleteId }).catch(() => listed.filter(trainedBy(athleteId))).then(sessions => { if (!cancelled) setFound(current => ({ ...current, [`${workoutId}\n${athleteId}`]: sessions })); });
     }
     return () => { cancelled = true; };
-    // `listed` is read as it stands when its stamp changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // `listed` is read as it stands when its stamp changes, and the athletes by their ids.
   }, [workoutId, ids, stamp, load]);
-  return useMemo(() => Object.fromEntries(athleteIds.map(id => [id, found[`${workoutId}\n${id}`]])), [found, workoutId, ids]); // eslint-disable-line react-hooks/exhaustive-deps
+  return useMemo(() => Object.fromEntries((ids ? ids.split('\n') : []).map(id => [id, found[`${workoutId}\n${id}`]])), [found, workoutId, ids]);
 }
 
 /**

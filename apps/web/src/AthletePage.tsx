@@ -79,7 +79,6 @@ export function AthletePage({ athlete, athletes, entries, catalogue, loadUnit, l
     void onSessions({ athleteId: athlete.id }).catch(() => listed.filter(trainedBy(athlete.id))).then(found => { if (!cancelled) setSessions(found); });
     return () => { cancelled = true; };
     // `listed` is read as it stands when its stamp changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [athlete.id, stamp, onSessions]);
 
   const [renaming, setRenaming] = useState<string>();
