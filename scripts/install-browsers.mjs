@@ -9,6 +9,11 @@ const engines = named.length ? named : ['chromium', 'firefox', 'webkit'];
 /** A GitHub runner installing the system packages too: the one place where the install reaches for package servers. */
 const onRunner = process.env.GITHUB_ACTIONS === 'true' && process.platform === 'linux' && args.includes('--with-deps');
 
+/** Whether a package source file has an address on that host: each address is read as one, so a name inside another name is no match. */
+function namesHost(text, host) {
+  return (text.match(/https?:\/\/[^\s\]]+/g) ?? []).some(address => { try { return new URL(address).hostname === host; } catch { return false; } });
+}
+
 /**
  * `--with-deps` refreshes every package list of the runner before it installs, and one source that does not answer fails
  * it: the v1.9.0 tag stopped there, on a 403 from Microsoft's server, which the runner's image lists for its own tools and
@@ -19,7 +24,7 @@ function dropUnneededSources() {
   try {
     for (const name of existsSync(dir) ? readdirSync(dir) : []) {
       const file = join(dir, name);
-      if (!readFileSync(file, 'utf8').includes('packages.microsoft.com')) continue;
+      if (!namesHost(readFileSync(file, 'utf8'), 'packages.microsoft.com')) continue;
       const removed = spawnSync('sudo', ['-n', 'rm', '-f', file], { stdio: 'inherit' });
       console.log(`${removed.status === 0 ? 'Left out' : 'Could not leave out'} the package source ${file}: the browsers need nothing from it.`);
     }
