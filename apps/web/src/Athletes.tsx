@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Sex } from '../../../packages/domain/src/prescription';
 import { ATHLETE_NAME_MAX, type Athlete } from '../../../packages/household/src/athletes';
 import { useAuth } from './data/auth';
+import { athleteHref } from './router';
 import type { AthleteData } from './data/use-athletes';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Icon } from './Icon';
@@ -41,7 +42,7 @@ export function Athletes({ athletes }: { athletes: AthleteData }) {
   };
 
   return <div className={styles.page}>
-    <div className={shared.workoutHeading}><div><div className={shared.eyebrow}><a href="#/">YOUR LIBRARY</a> <span>/</span> ATHLETES</div><h1>Who trains here</h1><p className={shared.description}>The people of this household who train. An athlete needs no login of their own.</p></div></div>
+    <div className={shared.workoutHeading}><div><div className={shared.eyebrow}><a href="#/">YOUR LIBRARY</a> <span>/</span> ATHLETES</div><h1>Who trains here</h1><p className={shared.description}>The people of this household who train, with or without a login. Each has a page with their bests, one-rep maxes and load levels.</p></div></div>
     <div className={settings.content}>
       <section className={settings.card} aria-labelledby="athletes-title">
         <div className={settings.cardHeading}><h2 id="athletes-title">Athletes</h2><span className={settings.hint}>{plural(athletes.active.length, 'athlete')}{athletes.waiting > 0 ? ` · ${plural(athletes.waiting, 'change')} waiting to upload` : ''}</span></div>
@@ -51,7 +52,7 @@ export function Athletes({ athletes }: { athletes: AthleteData }) {
           rows={athletes.active.map(athlete => ({
             id: athlete.id,
             cells: {
-              name: <><strong>{athlete.name}</strong>{athlete.id === own && <Badge>you</Badge>}{athletes.links[athlete.id] && athlete.id !== own && <small>Signs in as {athletes.links[athlete.id].name}</small>}</>,
+              name: <><strong><a className={styles.nameLink} href={athleteHref(athlete.id)}>{athlete.name}</a></strong>{athlete.id === own && <Badge>you</Badge>}{athletes.links[athlete.id] && athlete.id !== own && <small>Signs in as {athletes.links[athlete.id].name}</small>}</>,
               loads: <LoadsChoice athlete={athlete} onChange={loads => void athletes.apply({ type: 'loads', id: athlete.id, loads })} />,
             },
             actions: <>
@@ -64,7 +65,7 @@ export function Athletes({ athletes }: { athletes: AthleteData }) {
         <h2 id="removed-title">Removed</h2>
         <p className={settings.hint}>Gone from every picker, and still named on the sessions they trained in.</p>
         <MasterList label="Removed athletes" actionsWidth="120px" empty="" columns={[{ key: 'name', caption: 'Athlete' }]}
-          rows={removed.map(athlete => ({ id: athlete.id, muted: true, cells: { name: <strong>{athlete.name}</strong> }, actions: <button type="button" className={shared.quietButton} aria-label={`Restore ${athlete.name}`} onClick={() => void athletes.apply({ type: 'restore', id: athlete.id })}><Icon name="undo" size={14} />Restore</button> }))} />
+          rows={removed.map(athlete => ({ id: athlete.id, muted: true, cells: { name: <strong><a className={styles.nameLink} href={athleteHref(athlete.id)}>{athlete.name}</a></strong> }, actions: <button type="button" className={shared.quietButton} aria-label={`Restore ${athlete.name}`} onClick={() => void athletes.apply({ type: 'restore', id: athlete.id })}><Icon name="undo" size={14} />Restore</button> }))} />
       </section>}
     </div>
     <FormDialog open={Boolean(form)} title={form?.id ? `Rename ${athletes.byId(form.id)?.name ?? 'athlete'}` : 'New athlete'} submitLabel={form?.id ? 'Save name' : 'Add athlete'} disabled={!name || saving} onSubmit={() => void save()} onClose={() => setForm(undefined)}>

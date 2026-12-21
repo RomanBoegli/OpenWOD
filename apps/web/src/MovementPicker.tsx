@@ -20,8 +20,8 @@ interface MovementPickerProps {
   catalogue: Catalogue;
   invalid?: boolean;
   onChange: (change: (current: Prescription) => Prescription) => void;
-  /** Adds the typed name to the catalogue; returns the new record. */
-  onAdd: (name: string) => Movement;
+  /** Adds the typed name to the catalogue; returns the new record. Without it a name the catalogue does not know is taken as typed, and nothing is offered. */
+  onAdd?: (name: string) => Movement;
 }
 
 /** The movement name input with a catalogue picker: type, arrow down, Enter. Picking fills the names and links the record. */
@@ -53,7 +53,7 @@ export function MovementPicker({ value, label, catalogue, invalid, onChange, onA
     });
     setOpen(false);
   };
-  const add = () => { const created = onAdd(query); pick(created); };
+  const add = () => { if (onAdd) pick(onAdd(query)); };
   /**
    * A retyped name is another movement: the link goes, and with it the short and spoken names of the picked record. Any
    * change of the text opens the list; Android keyboards, dictation, swipe typing and a paste send no printable key.
@@ -75,7 +75,7 @@ export function MovementPicker({ value, label, catalogue, invalid, onChange, onA
     else onChange(current => ({ ...current, movement: known.id, name: spelling }));
   };
 
-  return <div ref={root} className={styles.picker} data-unmatched={unmatched || undefined}>
+  return <div ref={root} className={styles.picker} data-unmatched={(unmatched && Boolean(onAdd)) || undefined}>
     <input
       role="combobox" aria-label={label} aria-autocomplete="list" aria-expanded={open && options.length > 0} aria-controls={listId} aria-activedescendant={open && options[active] ? `${listId}-${active}` : undefined}
       value={value.name} maxLength={160} placeholder="Movement" autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck={false} aria-invalid={invalid || undefined}
@@ -98,7 +98,7 @@ export function MovementPicker({ value, label, catalogue, invalid, onChange, onA
     </ul>}
     <div className={styles.status} aria-live="polite">
       {record ? <span className={styles.matched}><Icon name="check" size={12} />{record.name}{record.equipment?.length ? ` · ${record.equipment.join(', ')}` : ''}</span>
-        : unmatched ? <span className={styles.unmatchedNote}><Icon name="alert" size={12} />Not in your catalogue<button type="button" onClick={add} aria-label={`Add ${query} to the catalogue`}>Add</button></span>
+        : unmatched && onAdd ? <span className={styles.unmatchedNote}><Icon name="alert" size={12} />Not in your catalogue<button type="button" onClick={add} aria-label={`Add ${query} to the catalogue`}>Add</button></span>
         : null}
     </div>
   </div>;

@@ -1,2 +1,46 @@
 .page { min-height: 60vh; }
 .form { display: grid; gap: 14px; margin: 14px 0 4px; }
+.nameLink { color: inherit; text-decoration: none; }
+.nameLink:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* An athlete's page (UI-37): neutral cards, plain numbers. */
+.profile { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: end; }
+.nameRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 54px; letter-spacing: 0; text-transform: none; }
+.nameRow strong { font-size: 17px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.workouts, .maxes, .levels, .sessions { list-style: none; margin: 0; padding: 0; display: grid; }
+.workouts > li { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.workouts > li:first-child { border-top: 0; padding-top: 0; }
+.workoutHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.workoutHead strong { font-size: 15px; font-weight: 600; }
+.workoutHead a { color: inherit; text-decoration: none; }
+.workoutHead a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.workoutHead span { font-size: 12.5px; color: var(--ink-3); }
+.maxes > li { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
+.maxes > li:first-child { border-top: 0; }
+.maxHead { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(90px, 1fr) auto auto; align-items: center; gap: 8px 16px; }
+.maxHead > strong { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.maxNow { display: grid; }
+.maxNow b { font-size: 20px; font-weight: 600; letter-spacing: -.3px; font-variant-numeric: tabular-nums; }
+.maxNow small, .history small { font-size: 11px; color: var(--ink-3); }
+.history summary { width: fit-content; cursor: pointer; font-size: 12.5px; color: var(--ink-3); padding: 4px 0; }
+.history ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
+.history li { display: grid; grid-template-columns: 90px 1fr auto; align-items: center; gap: 10px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.history li button { min-height: 36px; min-width: 36px; padding: 6px; }
+.wanted { display: grid; gap: 8px; padding-top: 4px; }
+.wanted button { min-height: 40px; padding: 6px 12px; font-weight: 500; }
+.levels > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 260px) auto; align-items: center; gap: 8px 14px; padding: 8px 0; border-top: 1px solid var(--line); }
+.levels > li:first-child { border-top: 0; }
+.levels strong { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.sessions > li { display: grid; grid-template-columns: 110px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr); gap: 4px 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sessions > li:first-child { border-top: 0; }
+.sessions strong { font-weight: 600; }
+.sessions span { color: var(--ink-3); }
+.maxFields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 620px) {
+  .profile { grid-template-columns: 1fr; }
+  .maxHead { grid-template-columns: minmax(0, 1fr) auto; }
+  .levels > li { grid-template-columns: minmax(0, 1fr) auto; }
+  .levels > li > strong { grid-column: 1 / -1; }
+  .sessions > li { grid-template-columns: 1fr 1fr; }
+}
+/* The movement picker inside a labelled field: its list and its note read as text, not as the field's caption. */
+.movementField > div { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 14px; color: var(--ink); }

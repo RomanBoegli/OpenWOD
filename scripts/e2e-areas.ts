@@ -18,7 +18,7 @@ export type Area = typeof AREA_NAMES[number];
 export const AREAS: Record<Area, { entries: readonly string[]; specs: readonly string[] }> = {
   player: { entries: ['apps/web/src/Player.tsx', 'apps/web/src/Remote.tsx'], specs: ['player', 'recovery', 'tabs', 'handover', 'remote', 'quick-timer', 'athletes', 'static/session-layout'] },
   editor: { entries: ['apps/web/src/Editor.tsx'], specs: ['editor', 'static/time-fields'] },
-  library: { entries: ['apps/web/src/Library.tsx', 'apps/web/src/Overview.tsx', 'apps/web/src/History.tsx', 'apps/web/src/ImportPreview.tsx', 'apps/web/src/QuickTimer.tsx', 'apps/web/src/Athletes.tsx'], specs: ['library', 'packs', 'quick-timer', 'athletes', 'static/library', 'static/cards', 'static/history', 'static/packs'] },
+  library: { entries: ['apps/web/src/Library.tsx', 'apps/web/src/Overview.tsx', 'apps/web/src/History.tsx', 'apps/web/src/ImportPreview.tsx', 'apps/web/src/QuickTimer.tsx', 'apps/web/src/Athletes.tsx', 'apps/web/src/AthletePage.tsx'], specs: ['library', 'packs', 'quick-timer', 'athletes', 'static/library', 'static/cards', 'static/history', 'static/packs'] },
   settings: { entries: ['apps/web/src/Settings.tsx'], specs: ['settings', 'athletes', 'static/settings', 'static/strings', 'static/backup'] },
   household: { entries: [], specs: ['household', 'handover', 'remote', 'migration', 'packs', 'login', 'athletes', 'static/migration', 'static/backup'] },
 };

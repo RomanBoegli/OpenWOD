@@ -278,7 +278,7 @@ test.describe('what is kept for an athlete', () => {
     await expect(bests).toContainText('Done 5×');
   });
 
-  test('a load level picked in the training view shows alone from then on, for that athlete and that movement', async ({ page }) => {
+  test('AT-52: a level picked in the training view shows alone from then on, a max turns a percentage into a weight, and the CSV has a row per session with both athletes', async ({ page }) => {
     await household(page, 'Anna', 'Ben');
     await page.goto(OVERVIEW);
     await pick(page, page, { A: 'Anna', B: 'Ben' });
@@ -300,7 +300,13 @@ test.describe('what is kept for an athlete', () => {
     await advance(page, 25 * 60_000);
     await expect(page.getByRole('status')).toHaveText('Workout complete');
 
-    // The next session, after a reload: the household kept it.
+    // The session reaches the household before the page is loaded anew: a reload in the middle of its upload would
+    // leave it waiting for the outbox's next try, and the logbook is read further down.
+    await page.goto(LOGBOOK);
+    await expect(rows(page)).toHaveCount(1);
+    await expect(page.getByText('Not yet uploaded')).toHaveCount(0);
+    // The next session, after a reload: the household kept the level.
+    await page.goto(PLAYER); await ready(page);
     await page.reload(); await ready(page);
     await expect(page.getByRole('status')).toHaveText('Ready when you are');
     await expect(station(page, 'B').getByRole('button', { name: 'Heavy, 24 kg. Change level' })).toBeVisible();
@@ -313,14 +319,32 @@ test.describe('what is kept for an athlete', () => {
     // The workout's page reads the same, lane by lane.
     await page.goto(OVERVIEW);
     await expect(page.getByRole('button', { name: 'Light, 12 kg. Change level' }).first()).toBeVisible();
-  });
 
-  test('the logbook downloads as a CSV file with a row per session and both athletes', async ({ page }) => {
-    await household(page, 'Anna', 'Ben');
-    await page.goto(OVERVIEW);
-    await pick(page, page, { A: 'Anna', B: 'Ben' });
-    await page.goto(PLAYER); await ready(page);
-    await playThrough(page);
+    // A one-rep max: the pause front squat is written as 60, 65 and 70 % of it, and Anna has none yet.
+    const SQUAT = '/#/wod/pause-front-squat-6x3';
+    await page.goto(SQUAT);
+    await expect(page.getByRole('heading', { level: 1, name: 'Pause Front Squat 6 × 3' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Blocks' })).toContainText('% 1RM');
+    await page.goto(ATHLETES);
+    await list(page).getByRole('link', { name: 'Anna', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Anna' })).toBeVisible();
+    // The page lists the movement as one the library asks a percentage of.
+    await page.getByRole('group', { name: 'Movements without a max' }).getByRole('button', { name: 'Pause Front Squat' }).click();
+    const max = page.getByRole('dialog', { name: 'One-rep max of Pause Front Squat' });
+    await max.getByLabel('Weight in kg').fill('100');
+    await max.getByRole('button', { name: 'Add max' }).click();
+    await expect(max).toBeHidden();
+    await expect(page.getByRole('list', { name: 'One-rep maxes' }).getByTestId('max')).toHaveText('100 kg');
+    await expect(page.getByRole('group', { name: 'Movements without a max' }).getByRole('button', { name: 'Pause Front Squat' })).toHaveCount(0);
+    await stored(page);
+    // Now every level reads as the weight it comes to, with its percentage, on the page and in the training view.
+    await page.goto(SQUAT);
+    await expect(page.getByRole('button', { name: 'Heavy, 70 kg, 70 %' }).first()).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Blocks' })).not.toContainText('% 1RM');
+    await page.goto(`${SQUAT}/play`); await ready(page);
+    await expect(page.getByRole('region', { name: 'Station' }).getByRole('group', { name: 'Load level' }).getByRole('button')).toHaveText(['L60 kg60 %', 'M65 kg65 %', 'H70 kg70 %']);
+
+    // The logbook as a CSV file: the one session played, with both athletes.
     await page.goto(LOGBOOK);
     await expect(rows(page)).toHaveCount(1);
     await expect(page.getByText('Not yet uploaded')).toHaveCount(0);
@@ -329,11 +353,97 @@ test.describe('what is kept for an athlete', () => {
     await page.getByRole('button', { name: 'Logbook as CSV' }).click();
     const file = await download;
     expect(file.suggestedFilename()).toMatch(/^openwod-logbook-\d{4}-\d\d-\d\d\.csv$/);
-    const text = (await readFile(await file.path(), 'utf8')).replace(/^\uFEFF/, '');
-    const lines = text.trimEnd().split('\r\n');
+    const lines = (await readFile(await file.path(), 'utf8')).replace(/^\uFEFF/, '').trimEnd().split('\r\n');
     expect(lines[0]).toBe('"Date","Workout","Athlete A","Athlete B","Outcome","Active time","Score"');
     expect(lines).toHaveLength(2);
     expect(lines[1]).toMatch(/^"\d{4}-\d\d-\d\d \d\d:\d\d","Partner Circuit","Anna","Ben","Completed","0:\d\d:\d\d",""$/);
+  });
+
+  test('an athlete’s page holds what is kept for them: totals, bests, one-rep maxes with their history, load levels, and their own CSV', async ({ page }) => {
+    await household(page, 'Anna');
+    await page.goto('/#/wod/fran');
+    await pick(page, page, { A: 'Anna' });
+    // A level for the thrusters, picked on the workout's page: Anna is shown the men's amounts until that is changed.
+    await page.getByRole('button', { name: 'Heavy, 43 kg' }).first().click();
+    await expect(page.getByRole('button', { name: 'Heavy, 43 kg. Change level' }).first()).toBeVisible();
+    await stored(page);
+    await page.goto('/#/wod/fran/play'); await ready(page);
+    await page.getByRole('button', { name: 'Start workout', exact: true }).click();
+    await advance(page, 10_000);
+    for (let set = 0; set < 6; set++) { await advance(page, 40_000); await page.getByTestId('done').click(); }
+    await expect(page.getByRole('status')).toHaveText('Workout complete');
+
+    await page.goto(ATHLETES);
+    await list(page).getByRole('link', { name: 'Anna', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Anna' })).toBeVisible();
+    await expect(page).toHaveURL(/#\/athletes\/[^/]+$/);
+    const totals = page.getByRole('definition');
+    await expect(totals).toHaveText(['1', '04:00', 'today']);
+    const done = page.getByRole('list', { name: 'Workouts done' }).getByRole('listitem').filter({ hasText: 'Fran' });
+    await expect(done).toContainText('Done once');
+    await expect(done.getByTestId('best')).toHaveText('04:00');
+    await expect(page.getByRole('list', { name: 'Recent sessions' }).getByRole('listitem')).toHaveText([/Fran.*04:00/]);
+
+    // Whose loads she is shown, changed here: the workout's page follows.
+    await page.getByRole('radiogroup', { name: 'Loads shown for Anna' }).getByText('Women', { exact: true }).click();
+    await expect(page.getByRole('radiogroup', { name: 'Loads shown for Anna' }).getByRole('radio', { name: 'Women' })).toBeChecked();
+
+    // The level picked for the thrusters is listed, changes here, and is cleared here.
+    const levels = page.getByRole('list', { name: 'Load levels' });
+    await expect(levels.getByRole('listitem')).toHaveText([/^Thrusters/]);
+    await expect(page.getByRole('radiogroup', { name: 'Level for Thrusters' }).getByRole('radio', { name: 'Heavy' })).toBeChecked();
+    await page.getByRole('radiogroup', { name: 'Level for Thrusters' }).getByText('Light', { exact: true }).click();
+    await expect(page.getByRole('radiogroup', { name: 'Level for Thrusters' }).getByRole('radio', { name: 'Light' })).toBeChecked();
+    await stored(page);
+    await page.goto('/#/wod/fran');
+    await expect(page.getByRole('button', { name: 'Light, 15 kg. Change level' }).first()).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('heading', { level: 1, name: 'Anna' })).toBeVisible();
+    await page.getByRole('button', { name: 'Clear the level for Thrusters' }).click();
+    await expect(page.getByText('No level picked yet.')).toBeVisible();
+
+    // One-rep maxes: a movement found in the catalogue, a newer max that becomes the current one, and the earlier one kept.
+    await page.getByRole('button', { name: 'Add max', exact: true }).click();
+    const add = page.getByRole('dialog', { name: 'Add a one-rep max' });
+    await add.getByRole('combobox', { name: 'Movement' }).fill('back squ');
+    await add.getByRole('option', { name: /^Back Squat/ }).first().click();
+    await expect(add.getByRole('combobox', { name: 'Movement' })).toHaveValue('Back Squat');
+    await add.getByLabel('Weight in kg').fill('80');
+    await add.getByLabel('Lifted on').fill('2026-11-01');
+    await add.getByRole('button', { name: 'Add max' }).click();
+    await expect(add).toBeHidden();
+    const maxes = page.getByRole('list', { name: 'One-rep maxes' });
+    await expect(maxes.getByTestId('max')).toHaveText('80 kg');
+    await page.getByRole('button', { name: 'Add a max for Back Squat' }).click();
+    const newer = page.getByRole('dialog', { name: 'One-rep max of Back Squat' });
+    await newer.getByLabel('Weight in kg').fill('85');
+    await newer.getByRole('button', { name: 'Add max' }).click();
+    await expect(newer).toBeHidden();
+    await expect(maxes.getByTestId('max')).toHaveText('85 kg');
+    await expect(maxes.getByRole('img', { name: /^One-rep max of Back Squat: 2 results, from 80 kg on / })).toBeVisible();
+    await maxes.getByText('2 entries').click();
+    await maxes.getByRole('button', { name: /^Remove the max of / }).first().click();
+    await page.getByRole('dialog', { name: 'Remove this max?' }).getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(maxes.getByTestId('max')).toHaveText('80 kg');
+    await stored(page);
+
+    // Her own logbook as CSV, and a new name.
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Logbook as CSV' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(/^openwod-logbook-anna-\d{4}-\d\d-\d\d\.csv$/);
+    expect((await readFile(await file.path(), 'utf8')).trimEnd().split('\r\n')).toHaveLength(2);
+    await page.getByRole('button', { name: 'Rename' }).click();
+    await page.getByRole('dialog', { name: 'Rename Anna' }).getByLabel('Name').fill('Annabel');
+    await page.getByRole('dialog', { name: 'Rename Anna' }).getByRole('button', { name: 'Save name' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Annabel' })).toBeVisible();
+    await stored(page);
+    // It all holds after a reload, and an address of nobody says so.
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: 'Annabel' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'One-rep maxes' }).getByTestId('max')).toHaveText('80 kg');
+    await page.goto('/#/athletes/nobody-here');
+    await expect(page.getByText('That athlete is not in this household.')).toBeVisible();
   });
 });
 

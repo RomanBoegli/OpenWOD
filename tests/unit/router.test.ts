@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { parseRoute, playHref, workoutHref } from '../../apps/web/src/router';
+import { parseRoute, playHref, workoutHref, athleteHref } from '../../apps/web/src/router';
 
 describe('router', () => {
   it('opens the library for an empty hash and the not-found page for an unknown one', () => {
     for (const hash of ['', '#', '#/']) expect(parseRoute(hash)).toEqual({ name: 'library' });
     for (const hash of ['#/nowhere', '#/wod', '#/wod/fran/delete']) expect(parseRoute(hash)).toEqual({ name: 'notFound' });
+    // The athletes of the household, and a page for each of them (UI-37).
+    expect(parseRoute('#/athletes')).toEqual({ name: 'athletes' });
+    expect(parseRoute('#/athletes/')).toEqual({ name: 'athletes' });
+    expect(parseRoute('#/athletes/3f2a-b1')).toEqual({ name: 'athlete', id: '3f2a-b1' });
+    expect(parseRoute(athleteHref('a b/c'))).toEqual({ name: 'athlete', id: 'a b/c' });
+    expect(parseRoute('#/athletes/a1/more')).toEqual({ name: 'notFound' });
     expect(parseRoute('#/wod/fran/play')).toEqual({ name: 'play', id: 'fran' });
     expect(parseRoute('#/wod/fran/copy')).toEqual({ name: 'copy', id: 'fran' });
   });
