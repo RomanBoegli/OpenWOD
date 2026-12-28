@@ -40,7 +40,7 @@ jobs:
       contents: read
       # Check's planning job asks for it, and a called workflow gets no more than its caller holds.
       actions: read
-    uses: ./.github/workflows/check.yml
+    uses: $/.github/workflows/check.yml
     with:
       scope: changed
   image:
